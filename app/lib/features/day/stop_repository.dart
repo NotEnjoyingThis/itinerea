@@ -231,6 +231,22 @@ class StopRepository {
     return changed;
   });
 
+  /// Gives [place], found by the search, to a stop that had none ("Find the
+  /// place", F1.2). A free stop becomes a stop at a place; the name stays
+  /// the one the user gave.
+  Future<void> setPlace(EntityId stopId, PlaceSnapshot place) =>
+      _store.atomically(() async {
+        final stop = await _store.read(stopId);
+        if (stop == null || stop.isDeleted) {
+          throw StateError('Stop ${stopId.value} does not exist');
+        }
+        await _store.set(stopId, {
+          'place': place.toJson(),
+          if (stop.fields['kind'] == StopKind.free.name)
+            'kind': StopKind.place.name,
+        });
+      });
+
   /// Sets the opening hours of the place of a stop as the user wrote them,
   /// in the OpenStreetMap format or not; empty clears them.
   ///

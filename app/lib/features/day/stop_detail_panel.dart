@@ -17,6 +17,7 @@ import '../../core/net/http_transport.dart';
 import '../../core/providers/service_providers.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../trips/trip_providers.dart';
+import 'add_stop_sheet.dart';
 import 'place_details_actions.dart';
 import 'stop_repository.dart';
 
@@ -76,10 +77,9 @@ class StopDetailPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final stop = ref
-        .watch(dayStopsProvider(dayId))
-        .value
-        ?.where((candidate) => candidate.slotId == slotId)
+    final dayStops = ref.watch(dayStopsProvider(dayId)).value ?? const [];
+    final stop = dayStops
+        .where((candidate) => candidate.slotId == slotId)
         .firstOrNull;
     // The stop was deleted or moved to another day: nothing to show.
     if (stop == null) return const SizedBox.shrink();
@@ -99,6 +99,30 @@ class StopDetailPanel extends ConsumerWidget {
         messenger.showSnackBar(SnackBar(content: Text(l10n.changeError)));
       }
       container.invalidate(dayStopsProvider(dayId));
+    }
+
+    final language = Localizations.localeOf(context).languageCode;
+
+    // "Find the place" (F1.2): the stop keeps its name and gets the place,
+    // then its hours and contacts as when a place is added.
+    Future<void> findPlace() async {
+      final place = (await showModalBottomSheet<NewStop>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) =>
+            AddStopSheet(name: stop.name, near: lastPosition(dayStops)),
+      ))?.place;
+      if (place == null) return;
+      await change((stops) => stops.setPlace(stop.stopId, place));
+      if (place.osmId case final String osmId) {
+        fillPlaceDetailsLater(
+          container,
+          slotId: slotId,
+          osmId: osmId,
+          language: language,
+        );
+      }
     }
 
     final digits =
@@ -212,6 +236,17 @@ class StopDetailPanel extends ConsumerWidget {
           if (stop.place case final PlaceSnapshot place) ...[
             const SizedBox(height: 20),
             _PlaceInfo(stop: stop, place: place, change: change),
+          ] else ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const Key('stopFindPlace'),
+                onPressed: findPlace,
+                icon: const Icon(Icons.search_rounded),
+                label: Text(l10n.stopFindPlace),
+              ),
+            ),
           ],
           const SizedBox(height: 20),
           _CommitField(

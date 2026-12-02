@@ -184,10 +184,12 @@ void main() {
       await tapKey(tester, 'addFirstStop');
       await type(tester, 'Uffizi');
       expect(
-        find.text(
-          'No connection: places cannot be searched. You can add just the '
-          'name.',
-        ),
+        find.text('No connection: places cannot be searched.'),
+        findsOneWidget,
+      );
+      // The help under the field says the name alone can be added.
+      expect(
+        find.text('Pick a place found, or add just the name.'),
         findsOneWidget,
       );
       await tapKey(tester, 'newStopAdd');
@@ -206,10 +208,7 @@ void main() {
       await tapKey(tester, 'addFirstStop');
       await type(tester, 'Uffizi');
       expect(
-        find.text(
-          'The search service is busy. Try again in a moment, or add just '
-          'the name.',
-        ),
+        find.text('The search service is busy. Try again in a moment.'),
         findsOneWidget,
       );
       transport.handler = osmServices();
@@ -229,10 +228,7 @@ void main() {
       await tapKey(tester, 'addFirstStop');
       await type(tester, 'Qwxyz');
 
-      expect(
-        find.text('No places found. You can add just the name.'),
-        findsOneWidget,
-      );
+      expect(find.text('No places found.'), findsOneWidget);
     });
 
     testWidgets('a search service that blocks the app leaves a free stop', (
@@ -245,10 +241,7 @@ void main() {
       await tapKey(tester, 'addFirstStop');
       await type(tester, 'Uffizi');
       expect(
-        find.text(
-          'I could not search places. Try again in a moment, or add just '
-          'the name.',
-        ),
+        find.text('I could not search places. Try again in a moment.'),
         findsOneWidget,
       );
       await tapKey(tester, 'newStopAdd');
@@ -452,6 +445,74 @@ void main() {
 
       expect(find.byKey(const Key('stopOpeningHours')), findsNothing);
       expect(find.byKey(const Key('placeDetailsRefresh')), findsNothing);
+    });
+  });
+
+  group('finding the place of a free stop', () {
+    Future<DaySummary> freeStop(WidgetTester tester, String name) async {
+      final trip = await createTrip();
+      await (await stops()).addStop(
+        tripId: trip.trip,
+        dayId: trip.day.id,
+        name: name,
+      );
+      await openTrip(tester, trip.trip);
+      await openDetails(tester, name);
+      return trip.day;
+    }
+
+    testWidgets('the stop gets the place found by its name and keeps it', (
+      tester,
+    ) async {
+      final day = await freeStop(tester, 'Uffizi');
+
+      await tapKey(tester, 'stopFindPlace');
+      // Cursor after the name, without a selection handle over the help.
+      final text = tester.state<EditableTextState>(
+        find.descendant(
+          of: find.byKey(const Key('newStopName')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(
+        text.textEditingValue.selection,
+        const TextSelection.collapsed(offset: 6),
+      );
+      expect(text.selectionOverlay?.handlesAreVisible ?? false, isFalse);
+      // Searched at once, with the name of the stop; places only.
+      expect(transport.requests.single.queryParameters['q'], 'Uffizi');
+      expect(find.text('The name of the stop stays as it is.'), findsOneWidget);
+      expect(find.byKey(const Key('newStopAdd')), findsNothing);
+      await tapKey(tester, 'placeSuggestion-0');
+      await tester.pumpAndSettle();
+
+      final stop = await stored(day);
+      expect(stop.name, 'Uffizi');
+      expect(stop.kind, StopKind.place);
+      expect(stop.place!.osmId, 'W477279033');
+      expect(stop.place!.openingHours, _hours);
+      expect(field(tester, 'stopOpeningHours'), _hours);
+      expect(find.byKey(const Key('stopFindPlace')), findsNothing);
+      expect(transport.requests.map((uri) => uri.path), ['/api/', '/lookup']);
+    });
+
+    testWidgets('offline, the stop stays free', (tester) async {
+      transport.goOffline();
+      final day = await freeStop(tester, 'Uffizi');
+
+      await tapKey(tester, 'stopFindPlace');
+      expect(
+        find.text('No connection: places cannot be searched.'),
+        findsOneWidget,
+      );
+      // Closes the sheet without choosing.
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      final stop = await stored(day);
+      expect(stop.kind, StopKind.free);
+      expect(stop.place, isNull);
+      expect(tester.takeException(), isNull);
     });
   });
 }

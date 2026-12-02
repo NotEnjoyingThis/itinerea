@@ -686,19 +686,27 @@
   "@stopAddNameOnly": {
     "description": "Button: adds a stop with only the name typed, without a place (also works offline)."
   },
-  "placeSearchNoResults": "No places found. You can add just the name.",
+  "stopFindPlace": "Find the place",
+  "@stopFindPlace": {
+    "description": "Button and title in the details of a stop without a place: searches the place of the stop and links it."
+  },
+  "stopFindPlaceHelp": "The name of the stop stays as it is.",
+  "@stopFindPlaceHelp": {
+    "description": "Help under the search field when finding the place of an existing stop: choosing a place does not rename the stop."
+  },
+  "placeSearchNoResults": "No places found.",
   "@placeSearchNoResults": {
     "description": "Shown when the place search finds nothing."
   },
-  "placeSearchOffline": "No connection: places cannot be searched. You can add just the name.",
+  "placeSearchOffline": "No connection: places cannot be searched.",
   "@placeSearchOffline": {
     "description": "Shown when the place search cannot work because there is no network."
   },
-  "placeSearchBusy": "The search service is busy. Try again in a moment, or add just the name.",
+  "placeSearchBusy": "The search service is busy. Try again in a moment.",
   "@placeSearchBusy": {
     "description": "Shown when the place search service asks to slow down."
   },
-  "placeSearchFailed": "I could not search places. Try again in a moment, or add just the name.",
+  "placeSearchFailed": "I could not search places. Try again in a moment.",
   "@placeSearchFailed": {
     "description": "Shown when the place search service gives an error. No technical codes."
   },

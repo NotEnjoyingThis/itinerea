@@ -9,6 +9,12 @@ import '../../core/models/place.dart';
 import '../../core/net/http_transport.dart';
 import '../../core/providers/service_providers.dart';
 import '../../l10n/generated/app_localizations.dart';
+import 'stop_repository.dart';
+
+/// Position of the last of [stops] that has one: the search prefers places
+/// near it.
+Coordinates? lastPosition(Iterable<DayStop> stops) =>
+    [for (final stop in stops) ?stop.place?.coordinates].lastOrNull;
 
 /// What the user chose in the sheet that adds a stop.
 class NewStop {
@@ -65,12 +71,19 @@ IconData placeIcon(String? category) {
 ///
 /// The search starts 300 ms after the last key and only from a few letters
 /// (PRD 5.4): the public services run by volunteers ask for fair use.
+///
+/// With [name] the same sheet finds the place of a stop that has none
+/// ("Find the place", F1.2): it searches the name at once and offers only
+/// places.
 class AddStopSheet extends ConsumerStatefulWidget {
   /// Creates the sheet; [near] steers the search towards the day.
-  const AddStopSheet({this.near, super.key});
+  const AddStopSheet({this.near, this.name, super.key});
 
   /// Where the day takes place, to find nearby places first.
   final Coordinates? near;
+
+  /// Name of the stop whose place is searched; null to add a new stop.
+  final String? name;
 
   @override
   ConsumerState<AddStopSheet> createState() => _AddStopSheetState();
@@ -88,6 +101,22 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
   List<PlaceSuggestion> _places = const [];
   ServiceFailureKind? _failure;
   bool _tried = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final name = widget.name?.trim();
+    if (name == null) return;
+    // With a valid selection the focus places no handle under the text.
+    _text.value = TextEditingValue(
+      text: name,
+      selection: TextSelection.collapsed(offset: name.length),
+    );
+    // After the first frame: the search needs the locale of the context.
+    if (name.length >= ref.read(placeSearchProvider).minimumQueryLength) {
+      _pause = Timer(Duration.zero, () => _find(name));
+    }
+  }
 
   @override
   void dispose() {
@@ -170,7 +199,10 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(l10n.stopAdd, style: theme.textTheme.titleMedium),
+          Text(
+            widget.name == null ? l10n.stopAdd : l10n.stopFindPlace,
+            style: theme.textTheme.titleMedium,
+          ),
           const SizedBox(height: 12),
           TextField(
             key: const Key('newStopName'),
@@ -183,7 +215,9 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
             decoration: InputDecoration(
               labelText: l10n.stopSearchLabel,
               hintText: l10n.stopNameHint,
-              helperText: l10n.stopSearchHelp,
+              helperText: widget.name == null
+                  ? l10n.stopSearchHelp
+                  : l10n.stopFindPlaceHelp,
               helperMaxLines: 3,
               errorText: _tried && query.isEmpty ? l10n.stopNameMissing : null,
               prefixIcon: const Icon(Icons.search_rounded),
@@ -271,13 +305,15 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
               ],
             ),
           ),
-          const SizedBox(height: 12),
-          FilledButton.tonalIcon(
-            key: const Key('newStopAdd'),
-            onPressed: _addNameOnly,
-            icon: const Icon(Icons.edit_note_rounded),
-            label: Text(l10n.stopAddNameOnly),
-          ),
+          if (widget.name == null) ...[
+            const SizedBox(height: 12),
+            FilledButton.tonalIcon(
+              key: const Key('newStopAdd'),
+              onPressed: _addNameOnly,
+              icon: const Icon(Icons.edit_note_rounded),
+              label: Text(l10n.stopAddNameOnly),
+            ),
+          ],
         ],
       ),
     );
