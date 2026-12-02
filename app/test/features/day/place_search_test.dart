@@ -467,6 +467,18 @@ void main() {
       final day = await freeStop(tester, 'Uffizi');
 
       await tapKey(tester, 'stopFindPlace');
+      // Cursor after the name, without a selection handle over the help.
+      final text = tester.state<EditableTextState>(
+        find.descendant(
+          of: find.byKey(const Key('newStopName')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(
+        text.textEditingValue.selection,
+        const TextSelection.collapsed(offset: 6),
+      );
+      expect(text.selectionOverlay?.handlesAreVisible ?? false, isFalse);
       // Searched at once, with the name of the stop; places only.
       expect(transport.requests.single.queryParameters['q'], 'Uffizi');
       expect(find.text('The name of the stop stays as it is.'), findsOneWidget);

@@ -107,7 +107,11 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
     super.initState();
     final name = widget.name?.trim();
     if (name == null) return;
-    _text.text = name;
+    // With a valid selection the focus places no handle under the text.
+    _text.value = TextEditingValue(
+      text: name,
+      selection: TextSelection.collapsed(offset: name.length),
+    );
     // After the first frame: the search needs the locale of the context.
     if (name.length >= ref.read(placeSearchProvider).minimumQueryLength) {
       _pause = Timer(Duration.zero, () => _find(name));
