@@ -595,6 +595,29 @@ void main() {
           throwsStateError,
         );
       });
+
+      test('a free stop gets a place and keeps its name', () async {
+        final stop = await stopOf(await add('Pranzo'));
+
+        await stops.setPlace(stop.stopId, uffizi);
+
+        final after = await stopOf(stop.slotId);
+        expect(after.name, 'Pranzo');
+        expect(after.kind, StopKind.place);
+        expect(after.place!.osmId, 'W477279033');
+        expect(after.place!.unknown, {'fromANewerVersion': 1});
+      });
+
+      test('a deleted stop cannot get a place', () async {
+        final slot = await add('Pranzo');
+        final stop = await stopOf(slot);
+        await stops.deleteStop(slot);
+
+        await expectLater(
+          stops.setPlace(stop.stopId, uffizi),
+          throwsStateError,
+        );
+      });
     });
   });
 }

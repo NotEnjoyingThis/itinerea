@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/ids.dart';
+import '../../core/net/http_transport.dart';
 import '../../core/providers/service_providers.dart';
 import '../trips/trip_providers.dart';
 
@@ -38,3 +41,20 @@ Future<bool> fillPlaceDetails(
   if (changed) container.invalidate(dayStopsProvider);
   return changed;
 }
+
+/// Starts [fillPlaceDetails] without waiting, for a place the user has just
+/// chosen. The stop is complete without the details, so a service that
+/// fails says nothing here: the details of the stop offer to try again.
+void fillPlaceDetailsLater(
+  ProviderContainer container, {
+  required EntityId slotId,
+  required String osmId,
+  required String language,
+}) => unawaited(
+  fillPlaceDetails(
+    container,
+    slotId: slotId,
+    osmId: osmId,
+    language: language,
+  ).catchError((Object _) => false, test: (error) => error is ServiceFailure),
+);

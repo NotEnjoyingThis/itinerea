@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models/ids.dart';
 import '../../core/models/stop.dart';
 import '../../core/models/trip.dart';
-import '../../core/net/http_transport.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/time/timezones.dart';
 import '../../l10n/generated/app_localizations.dart';
@@ -103,12 +102,9 @@ class DayViewState extends ConsumerState<DayView> {
 
   /// Opens the "add stop" sheet (flow FL1).
   Future<void> addStop() async {
-    // The search prefers places near the last located stop of the day.
-    final near = [
-      for (final stop
-          in ref.read(dayStopsProvider(_dayId)).value ?? const <DayStop>[])
-        ?stop.place?.coordinates,
-    ].lastOrNull;
+    final near = lastPosition(
+      ref.read(dayStopsProvider(_dayId)).value ?? const [],
+    );
     final choice = await showModalBottomSheet<NewStop>(
       context: context,
       isScrollControlled: true,
@@ -127,16 +123,11 @@ class DayViewState extends ConsumerState<DayView> {
       );
       ref.invalidate(dayStopsProvider(_dayId));
       if (choice.place?.osmId case final String osmId) {
-        // Opening hours and contacts arrive a moment later. The stop is
-        // complete without them, so a failure says nothing here: the
-        // details of the stop offer to try again (F1.2).
-        unawaited(
-          fillPlaceDetails(
-            container,
-            slotId: slotId,
-            osmId: osmId,
-            language: language,
-          ).catchError((Object _) => false, test: (e) => e is ServiceFailure),
+        fillPlaceDetailsLater(
+          container,
+          slotId: slotId,
+          osmId: osmId,
+          language: language,
         );
       }
     });
