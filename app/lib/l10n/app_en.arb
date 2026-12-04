@@ -805,5 +805,203 @@
   "changeError": "The change could not be saved. Try again.",
   "@changeError": {
     "description": "Shown when saving a change fails. No technical codes."
+  },
+  "dayStartsAt": "Starts at {time}",
+  "@dayStartsAt": {
+    "description": "Fact in the heading of a day: when its first stop starts.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "9:00 AM"
+      }
+    }
+  },
+  "dayStart": "Start of the day",
+  "@dayStart": {
+    "description": "Menu entry of a day and title of the time picker: when the first stop of the day starts."
+  },
+  "dayTimesNote": "Times do not count travel",
+  "@dayTimesNote": {
+    "description": "Fact in the heading of a day: the times count only the length of the stops, not the time to go from one to the next (shown until legs exist)."
+  },
+  "stopTimes": "{start}–{end}",
+  "@stopTimes": {
+    "description": "When a stop starts and ends.",
+    "placeholders": {
+      "start": {
+        "type": "String",
+        "example": "9:00 AM"
+      },
+      "end": {
+        "type": "String",
+        "example": "10:00 AM"
+      }
+    }
+  },
+  "timeNextDay": "{time} +1",
+  "@timeNextDay": {
+    "description": "A time after midnight, on the next day.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "12:30 AM"
+      }
+    }
+  },
+  "stopFreeTime": "Free time: {duration}",
+  "@stopFreeTime": {
+    "description": "Time left before a stop with a fixed time.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "40 min"
+      }
+    }
+  },
+  "stopTime": "Time",
+  "@stopTime": {
+    "description": "Label of the time of a stop in its details, and title of the time picker."
+  },
+  "stopTimeFixed": "Fixed time",
+  "@stopTimeFixed": {
+    "description": "Screen reader label of the lock next to a time fixed by hand."
+  },
+  "stopFixTime": "Fix the time",
+  "@stopFixTime": {
+    "description": "Tooltip of the open lock: keeps the stop at this time whatever happens before it."
+  },
+  "stopUnfixTime": "Unlock the time",
+  "@stopUnfixTime": {
+    "description": "Tooltip of the closed lock: the time of the stop follows the stops before it again."
+  },
+  "stopSetTime": "Choose the time",
+  "@stopSetTime": {
+    "description": "Tooltip of the time of a stop in its details: opens a time picker and fixes the time chosen."
+  },
+  "warningLabel": "Warning",
+  "@warningLabel": {
+    "description": "Screen reader label of the warning icon."
+  },
+  "warningLate": "You may not make it by {time}",
+  "@warningLate": {
+    "description": "Warning on a stop with a fixed time: the stops before it end later.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "3:00 PM"
+      }
+    }
+  },
+  "warningOpens": "You arrive at {arrival}, but it opens at {opening}",
+  "@warningOpens": {
+    "description": "Warning: the place is still closed when the user arrives.",
+    "placeholders": {
+      "arrival": {
+        "type": "String",
+        "example": "8:00 AM"
+      },
+      "opening": {
+        "type": "String",
+        "example": "8:15 AM"
+      }
+    }
+  },
+  "warningCloses": "You arrive at {arrival}, but it closes at {closing}",
+  "@warningCloses": {
+    "description": "Warning: the place has already closed when the user arrives.",
+    "placeholders": {
+      "arrival": {
+        "type": "String",
+        "example": "6:30 PM"
+      },
+      "closing": {
+        "type": "String",
+        "example": "6:00 PM"
+      }
+    }
+  },
+  "warningClosedAllDay": "It is closed on this day",
+  "@warningClosedAllDay": {
+    "description": "Warning: the place does not open on the date of the day."
+  },
+  "placeHoursUnverified": "Not verified: no closing warnings for these hours",
+  "@placeHoursUnverified": {
+    "description": "Under opening hours the app cannot read: they are shown as written and give no warning."
+  },
+  "placeHoursNeedDates": "Set the dates of the trip to check them",
+  "@placeHoursNeedDates": {
+    "description": "Under opening hours of a stop in a trip without dates: they cannot be checked against a weekday."
+  },
+  "todayTitle": "Today",
+  "@todayTitle": {
+    "description": "Title of the card of the trip in progress on the home screen."
+  },
+  "todayTrip": "{trip}, day {index}",
+  "@todayTrip": {
+    "description": "Name of the trip in progress and number of today's day in it.",
+    "placeholders": {
+      "trip": {
+        "type": "String",
+        "example": "Tuscany"
+      },
+      "index": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "todayNextAt": "{stop} at {time}, in {duration}",
+  "@todayNextAt": {
+    "description": "Next stop of today, when it starts and how long until then.",
+    "placeholders": {
+      "stop": {
+        "type": "String",
+        "example": "Uffizi"
+      },
+      "time": {
+        "type": "String",
+        "example": "10:00 AM"
+      },
+      "duration": {
+        "type": "String",
+        "example": "25 min"
+      }
+    }
+  },
+  "todayNow": "{stop}, since {time}",
+  "@todayNow": {
+    "description": "The stop of today in progress now, and when it started.",
+    "placeholders": {
+      "stop": {
+        "type": "String",
+        "example": "Uffizi"
+      },
+      "time": {
+        "type": "String",
+        "example": "9:00 AM"
+      }
+    }
+  },
+  "todayNoMore": "No more stops today",
+  "@todayNoMore": {
+    "description": "Card of today when every stop of the day is over."
+  },
+  "todayNoStops": "No stops today",
+  "@todayNoStops": {
+    "description": "Card of today when today's day has no stops."
+  },
+  "todayWarning": "{stop}: {warning}",
+  "@todayWarning": {
+    "description": "A warning of today on the card of today: the stop and the sentence of the warning.",
+    "placeholders": {
+      "stop": {
+        "type": "String",
+        "example": "Uffizi"
+      },
+      "warning": {
+        "type": "String",
+        "example": "You arrive at 6:30 PM, but it closes at 6:00 PM"
+      }
+    }
   }
 }

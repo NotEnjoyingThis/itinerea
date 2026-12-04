@@ -35,6 +35,7 @@ Future<void> pumpItinerea(
   DataDatabase? database,
   HttpTransport? transport,
   LocalDate? today,
+  LocalTime now = const LocalTime(9, 30),
   String deviceTimezone = 'Europe/Rome',
   bool scaffoldCatalog = false,
 }) async {
@@ -58,6 +59,7 @@ Future<void> pumpItinerea(
           ),
         deviceTimezoneProvider.overrideWith((ref) => deviceTimezone),
         todayProvider.overrideWithValue(() => today ?? LocalDate(2026, 3, 10)),
+        timeNowProvider.overrideWithValue((_) => now),
         scaffoldCatalogEnabledProvider.overrideWithValue(scaffoldCatalog),
       ],
       child: const ItinereaApp(),

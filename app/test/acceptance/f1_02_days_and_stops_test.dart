@@ -17,17 +17,11 @@
 //    network. test/features/day/stop_repository_test.dart covers the same
 //    rule without the screen, including two stops with the same order key.
 //
-// Criterion 3 needs the times of the day, the next step of milestone M3.
+// 3. "Moving a stop to another day updates the times of both days (F1.3)":
+//    test/features/day/day_times_test.dart ("moving a stop to another day
+//    updates both days") moves the first stop of day 1 to day 2 and reads
+//    the new times of both days on screen.
+//
+// Every criterion is tested in the files above: this file only says where.
 
-import 'package:flutter_test/flutter_test.dart';
-
-void main() {
-  group('F1.2 Days and stops', () {
-    // TODO(M3 F1.3): times of the day.
-    test(
-      'moving a stop to another day updates the times of both days',
-      () {},
-      skip: 'M3 – F1.3',
-    );
-  });
-}
+void main() {}

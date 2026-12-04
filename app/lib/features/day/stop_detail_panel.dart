@@ -12,13 +12,17 @@ import '../../core/models/money.dart';
 import '../../core/models/money_text.dart';
 import '../../core/models/place.dart';
 import '../../core/models/stop.dart';
+import '../../core/models/time.dart';
 import '../../core/models/web_address.dart';
 import '../../core/net/http_transport.dart';
 import '../../core/providers/service_providers.dart';
+import '../../core/theme/app_theme.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../trips/trip_providers.dart';
 import 'add_stop_sheet.dart';
+import 'day_schedule.dart';
 import 'place_details_actions.dart';
+import 'schedule_text.dart';
 import 'stop_repository.dart';
 
 /// A duration in words: "45 min", "2 h", "1 h 30 min".
@@ -30,13 +34,13 @@ String formatDuration(AppLocalizations l10n, int minutes) {
   return l10n.durationHoursMinutes(hours, rest);
 }
 
-/// Details of a stop (S04): name, duration, status, opening hours and
-/// contacts of its place, estimated cost, note and links, each saved as soon
-/// as it changes; and the actions on the stop.
+/// Details of a stop (S04): its warnings, name, duration, time and the lock
+/// that fixes it, status, opening hours and contacts of its place,
+/// estimated cost, note and links, each saved as soon as it changes; and the
+/// actions on the stop.
 ///
 /// Shown as a panel from the bottom on phones and beside the day on wide
 /// screens (PRD 7.1).
-// TODO(M3 F1.3): start time and the lock that fixes it.
 // TODO(M3 F1.6): plans A-D.
 // TODO(M5 F1.8): attachments.
 class StopDetailPanel extends ConsumerWidget {
@@ -83,6 +87,17 @@ class StopDetailPanel extends ConsumerWidget {
         .firstOrNull;
     // The stop was deleted or moved to another day: nothing to show.
     if (stop == null) return const SizedBox.shrink();
+    final day = ref
+        .watch(tripDaysProvider(tripId))
+        .value
+        ?.where((candidate) => candidate.id == dayId)
+        .firstOrNull;
+    final scheduled = scheduleDay(
+      stops: dayStops,
+      date: day?.date,
+      dayStart: day?.startTime,
+    ).firstWhere((candidate) => candidate.stop.slotId == slotId);
+    final start = scheduled.start;
 
     // Taken now, not when the change is saved: a field also saves when it
     // loses the focus, which happens while the panel is being closed, and
@@ -125,6 +140,22 @@ class StopDetailPanel extends ConsumerWidget {
       }
     }
 
+    // A time chosen by hand fixes the stop there (F1.3).
+    Future<void> chooseTime(int start) async {
+      final picked = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay(hour: start ~/ 60 % 24, minute: start % 60),
+        helpText: l10n.stopTime,
+      );
+      if (picked == null) return;
+      await change(
+        (stops) => stops.setStartTime(
+          stop.stopId,
+          LocalTime(picked.hour, picked.minute),
+        ),
+      );
+    }
+
     final digits =
         NumberFormat.simpleCurrency(name: currency).decimalDigits ?? 2;
 
@@ -158,6 +189,8 @@ class StopDetailPanel extends ConsumerWidget {
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
+          for (final warning in scheduled.warnings)
+            WarningLine(warningText(context, warning)),
           const SizedBox(height: 8),
           _CommitField(
             key: const Key('stopName'),
@@ -211,6 +244,54 @@ class StopDetailPanel extends ConsumerWidget {
               ),
             ],
           ),
+          // A skipped stop takes no time: it has none to show.
+          if (start != null) ...[
+            const SizedBox(height: 20),
+            Text(l10n.stopTime, style: theme.textTheme.labelSmall),
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                // With large text the times may need two lines.
+                Flexible(
+                  child: Tooltip(
+                    message: l10n.stopSetTime,
+                    child: TextButton(
+                      key: const Key('stopTime'),
+                      onPressed: () => chooseTime(start),
+                      child: Text(
+                        l10n.stopTimes(
+                          formatClock(context, start),
+                          formatClock(context, scheduled.end!),
+                        ),
+                        style: AppTheme.numbers(context),
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const Key('stopTimeLock'),
+                  tooltip: stop.timeFixed
+                      ? l10n.stopUnfixTime
+                      : l10n.stopFixTime,
+                  isSelected: stop.timeFixed,
+                  // A time after midnight cannot be fixed on this day.
+                  onPressed: stop.timeFixed || start < 24 * 60
+                      ? () => change(
+                          (stops) => stops.setStartTime(
+                            stop.stopId,
+                            stop.timeFixed
+                                ? null
+                                : LocalTime(start ~/ 60, start % 60),
+                          ),
+                        )
+                      : null,
+                  icon: const Icon(Icons.lock_open_rounded),
+                  selectedIcon: const Icon(Icons.lock_rounded),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 20),
           Text(l10n.stopStatus, style: theme.textTheme.labelSmall),
           const SizedBox(height: 4),
@@ -235,7 +316,12 @@ class StopDetailPanel extends ConsumerWidget {
           ),
           if (stop.place case final PlaceSnapshot place) ...[
             const SizedBox(height: 20),
-            _PlaceInfo(stop: stop, place: place, change: change),
+            _PlaceInfo(
+              stop: stop,
+              place: place,
+              hours: scheduled.hours,
+              change: change,
+            ),
           ] else ...[
             const SizedBox(height: 12),
             Align(
@@ -374,11 +460,13 @@ class _PlaceInfo extends ConsumerStatefulWidget {
   const _PlaceInfo({
     required this.stop,
     required this.place,
+    required this.hours,
     required this.change,
   });
 
   final DayStop stop;
   final PlaceSnapshot place;
+  final HoursCheck hours;
   final Future<void> Function(
     Future<void> Function(StopRepository stops) action,
   )
@@ -458,8 +546,13 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
         _CommitField(
           key: const Key('stopOpeningHours'),
           label: l10n.placeOpeningHours,
-          // The text as it is: reading it comes with the warnings (F1.3).
-          helper: l10n.placeOpeningHoursHelp,
+          // Hours the app cannot read stay as written, "not verified", and
+          // give no warning (F1.3).
+          helper: switch (widget.hours) {
+            HoursCheck.unverified => l10n.placeHoursUnverified,
+            HoursCheck.needsDate => l10n.placeHoursNeedDates,
+            HoursCheck.checked || HoursCheck.none => l10n.placeOpeningHoursHelp,
+          },
           value: place.openingHours ?? '',
           lines: 2,
           formatters: limit,
