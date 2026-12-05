@@ -2,7 +2,7 @@
 
 Question (PRD R14): is `vector_map_tiles` (beta line) good enough to draw the OpenFreeMap vector map on Windows, Linux and Android?
 
-It shows the OpenFreeMap "liberty" and "dark" styles with `flutter_map` 8.3.2 and `vector_map_tiles` 9.0.0-beta.13, draws a line and three markers above the map, and can switch between the two rendering modes of the tile layer.
+It shows the OpenFreeMap "liberty" and "dark" styles with `flutter_map` 8.4.0 (8.3.2 in M1; updated for the measures of M4, step 1) and `vector_map_tiles` 9.0.0-beta.13, draws a line and three markers above the map, and can switch between the two rendering modes of the tile layer.
 
 ## Run
 

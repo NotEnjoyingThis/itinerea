@@ -4,6 +4,13 @@ name: Prototypes
 # only proves that a prototype builds and runs on Linux, and keeps screenshots.
 on:
   workflow_dispatch:
+    inputs:
+      prototype:
+        # One prototype per run: the others would repeat tile requests for nothing.
+        description: Prototype to run
+        type: choice
+        options: ['01', '02', '05', all]
+        default: all
   pull_request:
     paths:
       - app/prototypes/**
@@ -23,7 +30,7 @@ jobs:
   vector-map-linux:
     name: 01 vector map (Linux)
     # Verified on 2026-11-13: manual runs only, to avoid needless tile requests.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && (inputs.prototype == '01' || inputs.prototype == 'all')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -67,7 +74,7 @@ jobs:
   offline-map-linux:
     name: 02 offline map (Linux)
     # Verified on 2026-11-13: manual runs only, to avoid needless tile requests.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && (inputs.prototype == '02' || inputs.prototype == 'all')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -114,7 +121,7 @@ jobs:
   region-extract-size:
     name: 02 regional extract size (dry run)
     # Measured on 2026-11-13: manual runs only.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && (inputs.prototype == '02' || inputs.prototype == 'all')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -141,7 +148,7 @@ jobs:
   notifications-linux:
     name: 05 notifications (Linux)
     # Measured on 2026-11-14: manual runs only.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && (inputs.prototype == '05' || inputs.prototype == 'all')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -196,7 +203,7 @@ jobs:
   notifications-windows:
     name: 05 notifications (Windows)
     # Measured on 2026-11-14: manual runs only.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && (inputs.prototype == '05' || inputs.prototype == 'all')
     runs-on: windows-latest
     timeout-minutes: 25
     defaults:

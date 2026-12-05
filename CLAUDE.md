@@ -48,12 +48,12 @@ Prima di aggiungere un pacchetto verifica e riporta: licenza compatibile con GPL
 ## 4. Convenzioni di codice
 
 - **Struttura:** `app/lib/core/` (modelli, database, sync, fornitori, utilità) e `app/lib/features/<funzione>/` (UI, stato, logica della funzione). Nessuna logica di dominio nei widget.
-- **Nomi:** quelli del glossario (PRD 3) in inglese: `Trip`, `Day`, `Segment`, `StopSlot`, `Stop`, `LegSlot`, `Leg`, `Route`, `Booking`, `Lodging`, `Expense`, `Split`, `Loan`, `Participant`, `SyncSpace`, `Provider`, `DataPack`…
+- **Nomi:** quelli del glossario (PRD 3) in inglese: `Trip`, `Day`, `Segment`, `StopSlot`, `Stop`, `LegSlot`, `Leg`, `Route`, `Booking`, `Lodging`, `Expense`, `Split`, `Loan`, `Participant`, `SyncSpace`, `ServiceProvider`, `DataPack`… Il "Fornitore" del glossario nel codice si chiama `ServiceProvider`, perché `Provider` è già una classe di Riverpod.
 - **ID:** UUID v7 generati sul dispositivo.
 - **Denaro:** sempre `Money` (intero in unità minime + ISO 4217). **Mai `double` per importi.**
 - **Date e ore:** data/ora locale + fuso IANA del luogo; istanti assoluti in UTC (PRD 8.1).
 - **Testi:** mai stringhe visibili nel codice; sempre ARB con descrizione per i traduttori, plurali ICU, nessuna frase composta a pezzi.
-- **Servizi esterni:** sempre tramite l'interfaccia `Provider` della categoria (mappa, percorsi, ricerca, mezzi, meteo, cambi, carburante…), con URL configurabile, **User-Agent** `Itinerea/<versione> (+<url del repository>)`, cache, limiti di frequenza e gestione dell'assenza di rete (PRD 5.4).
+- **Servizi esterni:** sempre tramite l'interfaccia `ServiceProvider` della categoria (mappa, percorsi, ricerca, mezzi, meteo, cambi, carburante…), con URL configurabile, **User-Agent** `Itinerea/<versione> (+<url del repository>)`, cache, limiti di frequenza e gestione dell'assenza di rete (PRD 5.4).
 - **Segreti:** nessuna chiave o token nel repository. Le chiavi personali degli utenti vanno in `flutter_secure_storage`.
 - **Licenza:** GPL-3.0-or-later (decisione presa, D1). Ogni nuovo file sorgente inizia con `// SPDX-License-Identifier: GPL-3.0-or-later`.
 - **Lingua:** nomi, commenti e messaggi di commit in **inglese**; README in inglese con una sezione in italiano; CONTRIBUTING e CODE_OF_CONDUCT in inglese; documenti in `docs/` (PRD, DECISIONS, DESIGN, ROADMAP) in **italiano**. Con l'utente parla in italiano.

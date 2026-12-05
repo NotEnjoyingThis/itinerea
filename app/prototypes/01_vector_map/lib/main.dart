@@ -304,8 +304,8 @@ class _MapPageState extends State<MapPage> {
                         ),
                     ],
                   ),
-                  const SimpleAttributionWidget(
-                    source: Text(
+                  SimpleAttributionLayer(
+                    builder: (context) => const Text(
                       'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
                     ),
                   ),
