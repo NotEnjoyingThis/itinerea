@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Accessibility of the screens of M3 (PRD T7, S01-S04 and their sheets):
+// targets to touch, labels and contrast in both themes, and no overflow
+// with system text at 200%, on a small phone and on a desktop. The whole
+// app on a database in memory.
+
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:itinerea/core/database/data_database.dart';
+import 'package:itinerea/core/database/entity_store.dart';
+import 'package:itinerea/core/models/ids.dart';
+import 'package:itinerea/core/models/place.dart';
+import 'package:itinerea/core/models/time.dart';
+import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/features/day/add_stop_sheet.dart';
+import 'package:itinerea/features/day/plans_sheet.dart';
+import 'package:itinerea/features/day/stop_detail_panel.dart';
+import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/settings/settings_screen.dart';
+import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_repository.dart';
+import 'package:itinerea/features/trips/trip_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/fake_transport.dart';
+import '../support/osm_samples.dart';
+import '../support/test_app.dart';
+
+// The trip starts today (the date of the tests), so the home shows the
+// card of today.
+final LocalDate _today = LocalDate(2026, 3, 10);
+
+void main() {
+  late DataDatabase database;
+  late EntityId tripId;
+  late EntityId uffizi;
+
+  /// A day with every kind of row: a fixed time, opening hours, a warning,
+  /// free time, and a stop with an alternative.
+  Future<void> createTrip() async {
+    final trips = TripRepository(await EntityStore.open(database));
+    tripId = await trips.createTrip(
+      TripDraft(
+        type: SegmentType.itinerary,
+        name: 'Toscana',
+        dayCount: 3,
+        startDate: _today,
+        timezone: 'Europe/Rome',
+        currency: 'EUR',
+      ),
+    );
+    final day = (await trips.days(tripId)).first.id;
+    final stops = StopRepository(await EntityStore.open(database));
+    Future<EntityId> add(
+      String name, {
+      int minutes = 60,
+      LocalTime? fixedAt,
+      String? hours,
+    }) async {
+      final slot = await stops.addStop(
+        tripId: tripId,
+        dayId: day,
+        name: name,
+        durationMin: minutes,
+        place: hours == null
+            ? null
+            : PlaceSnapshot(name: name, openingHours: hours),
+      );
+      if (fixedAt != null) {
+        final stop = (await stops.stopsOfDay(day))
+            .firstWhere((stop) => stop.slotId == slot);
+        await stops.setStartTime(stop.stopId, fixedAt);
+      }
+      return slot;
+    }
+
+    await add('Colazione', minutes: 45, fixedAt: const LocalTime(8, 30));
+    uffizi = await add(
+      'Galleria degli Uffizi',
+      minutes: 120,
+      hours: 'Tu-Su 08:15-18:30; Mo off',
+    );
+    await stops.addPlan(tripId: tripId, slotId: uffizi, name: 'Bargello');
+    await add('Museo di San Marco', hours: 'Mo-Su 08:15-10:30');
+    await add('Cena da Mario', fixedAt: const LocalTime(11, 0));
+    await add('Duomo', fixedAt: const LocalTime(16, 0));
+  }
+
+  setUp(() async {
+    database = DataDatabase(NativeDatabase.memory());
+    await createTrip();
+  });
+  tearDown(() => database.close());
+
+  // From the title of the card of today, at the top: with large text the
+  // row of the trip, and even the middle of the card, may be below the fold.
+  Future<void> openTrip(WidgetTester tester) async {
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byKey(Key('today-${tripId.value}')),
+            matching: find.byType(Text),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(TripScreen), findsOneWidget);
+  }
+
+  /// Scrolls the day until [finder] is built and visible: with large text
+  /// on a small phone the rows below the fold do not exist yet.
+  Future<void> reach(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(
+      finder,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openDetails(WidgetTester tester) async {
+    await openTrip(tester);
+    await reach(tester, find.text('Galleria degli Uffizi'));
+    await tester.tap(find.text('Galleria degli Uffizi').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(StopDetailPanel), findsOneWidget);
+  }
+
+  /// How to reach each screen and sheet of M3 from the home.
+  final scenes = <String, Future<void> Function(WidgetTester tester)>{
+    'home': (tester) async {},
+    'settings': (tester) async {
+      await tapKey(tester, 'openSettings');
+      expect(find.byType(SettingsScreen), findsOneWidget);
+    },
+    'new trip, step 1': (tester) async {
+      await tapKey(tester, 'newTrip');
+      expect(find.byKey(const Key('kindItinerary')), findsOneWidget);
+    },
+    'new trip, step 2': (tester) async {
+      await tapKey(tester, 'newTrip');
+      await tapKey(tester, 'newTripNext');
+      expect(find.byKey(const Key('tripName')), findsOneWidget);
+    },
+    'new trip, step 3': (tester) async {
+      await tapKey(tester, 'newTrip');
+      await tapKey(tester, 'newTripNext');
+      await tester.enterText(find.byKey(const Key('tripName')), 'Sicilia');
+      await tester.ensureVisible(find.text('Solo i giorni'));
+      await tester.tap(find.text('Solo i giorni'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'newTripNext');
+      expect(find.byKey(const Key('newTripCreate')), findsOneWidget);
+    },
+    'day': openTrip,
+    'stop details': openDetails,
+    'sheet to add a stop': (tester) async {
+      await openTrip(tester);
+      await tapKey(tester, 'addStop');
+      await tester.enterText(find.byKey(const Key('newStopName')), 'Uffizi');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddStopSheet), findsOneWidget);
+    },
+    'sheet of the plans': (tester) async {
+      await openTrip(tester);
+      await reach(tester, find.byKey(Key('plans-${uffizi.value}')));
+      await tapKey(tester, 'plans-${uffizi.value}');
+      expect(find.byType(PlansSheet), findsOneWidget);
+    },
+    'time picker': (tester) async {
+      await openDetails(tester);
+      await tapKey(tester, 'stopTime');
+      expect(find.byType(TimePickerDialog), findsOneWidget);
+    },
+  };
+
+  Future<void> show(
+    WidgetTester tester,
+    Future<void> Function(WidgetTester tester) scene, {
+    required Size size,
+    Brightness brightness = Brightness.light,
+    double textScale = 1,
+    Locale locale = const Locale('it'),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.view.reset);
+    await pumpItinerea(
+      tester,
+      database: database,
+      transport: FakeTransport(osmServices()),
+      systemLocale: locale,
+      systemBrightness: brightness,
+      today: _today,
+    );
+    await scene(tester);
+  }
+
+  group('targets, labels and contrast (T7)', () {
+    for (final MapEntry(key: name, value: scene) in scenes.entries) {
+      // The time picker is Flutter's own: its sizes are not ours to choose.
+      if (name == 'time picker') continue;
+      for (final brightness in Brightness.values) {
+        testWidgets('$name, ${brightness.name}', (tester) async {
+          final semantics = tester.ensureSemantics();
+          await show(
+            tester,
+            scene,
+            size: const Size(390, 844),
+            brightness: brightness,
+          );
+
+          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(textContrastGuideline));
+          semantics.dispose();
+        });
+      }
+    }
+  });
+
+  group('system text at 200%: no overflow', () {
+    for (final MapEntry(key: name, value: scene) in scenes.entries) {
+      for (final (device, size) in [
+        ('small phone', const Size(320, 640)),
+        ('desktop', const Size(1440, 900)),
+      ]) {
+        testWidgets('$name, $device', (tester) async {
+          await show(tester, scene, size: size, textScale: 2);
+
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+  });
+}

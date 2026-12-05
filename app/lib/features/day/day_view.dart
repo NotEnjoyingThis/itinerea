@@ -661,6 +661,23 @@ class _StopRow extends StatelessWidget {
             onPressed: onOpenPlans,
           )
         : null;
+    final clock = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (start != null)
+          Text(
+            formatClock(context, start),
+            key: Key('stopStart-${stop.slotId.value}'),
+            style: AppTheme.numbers(context)
+                .copyWith(color: done ? quiet : null),
+          ),
+        if (marks.isNotEmpty) ...[const SizedBox(width: 4), ...marks],
+      ],
+    );
+    final name = Text(
+      stop.name,
+      style: done ? theme.textTheme.titleSmall!.copyWith(color: quiet) : null,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         // A row narrow for its text keeps the width for the name: the chip
@@ -705,33 +722,26 @@ class _StopRow extends StatelessWidget {
                 contentPadding: const EdgeInsets.only(left: 16, right: 4),
                 // The time first, in a column of its own, so that the times of a
                 // day line up: travellers look for "when" (docs/DESIGN.md).
-                leading: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minWidth: MediaQuery.textScalerOf(context)
-                        .scale(twelveHours ? 80 : 56),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (start != null)
-                        Text(
-                          formatClock(context, start),
-                          key: Key('stopStart-${stop.slotId.value}'),
-                          style: AppTheme.numbers(context)
-                              .copyWith(color: done ? quiet : null),
+                // The lock and the status go beside the time (DESIGN §6): under
+                // it they would not fit the height of a row with large text.
+                // In a row narrow for its text the time goes above the name,
+                // which then has the whole width and wraps by words.
+                leading: narrow
+                    ? null
+                    : ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minWidth: MediaQuery.textScalerOf(context)
+                              .scale(twelveHours ? 96 : 72),
                         ),
-                      if (marks.isNotEmpty)
-                        Row(mainAxisSize: MainAxisSize.min, children: marks),
-                    ],
-                  ),
-                ),
-                title: Text(
-                  stop.name,
-                  style: done
-                      ? theme.textTheme.titleSmall!.copyWith(color: quiet)
-                      : null,
-                ),
+                        child: clock,
+                      ),
+                title: narrow
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [clock, name],
+                      )
+                    : name,
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,

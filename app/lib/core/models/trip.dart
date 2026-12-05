@@ -88,7 +88,9 @@ class SyncSpaceRef {
 }
 
 /// A trip (PRD 8.3).
-// TODO(M3 F1.1): creation, validation and generation of the days.
+///
+/// The screens create and change trips through TripRepository; the rules of
+/// a new trip and of its days are in trip_plan.dart (F1.1).
 class Trip extends SyncedEntity {
   /// Creates a trip.
   const Trip({
@@ -210,7 +212,8 @@ class VehicleSnapshot {
 }
 
 /// A run of consecutive days of the same kind (PRD 3, 8.3).
-// TODO(M3 F1.1): split a trip into segments (flow FL8).
+///
+/// How a trip is split into segments (flow FL8) is in trip_plan.dart.
 class Segment extends SyncedEntity {
   /// Creates a segment.
   const Segment({
@@ -250,7 +253,10 @@ class Segment extends SyncedEntity {
 }
 
 /// A day of a trip (PRD 8.3).
-// TODO(M3 F1.2): day list, start time and main place.
+///
+/// The screens read days through TripRepository (DaySummary), with their
+/// start time (F1.3).
+// TODO(M5 F1.11): the main place of the day, for weather and time zone.
 class Day extends SyncedEntity {
   /// Creates a day.
   const Day({

@@ -4,7 +4,7 @@
 
 No ads, no payments, no accounts, no telemetry and no central server: your trips live on your device. Sync, when you want it, goes through a space you choose (Google Drive, OneDrive, Dropbox, WebDAV, a local folder or a self-hosted server).
 
-> **Status: in development.** Nothing is released yet. The repository currently contains the project foundations (milestone M0): an empty app with language and theme selection. See the [product requirements](docs/PRD.md) (in Italian) for the full plan.
+> **Status: in development.** Nothing is released yet. With milestone M3 done, the app plans a trip without a map: trips and days, stops found with place search (opening hours and contacts from OpenStreetMap), automatic times with warnings, fixed times, plans A–D for a stop and a "Today" card, in Italian and English, with light and dark themes. Next comes the map with routes (M4). See the [product requirements](docs/PRD.md) (in Italian) for the full plan and the [roadmap](docs/ROADMAP.md) for progress.
 
 ## Platforms
 
@@ -32,6 +32,7 @@ You need the [Flutter SDK](https://docs.flutter.dev/get-started/install) (stable
 ```sh
 cd app
 flutter pub get
+dart run tool/generate.dart      # create the generated files (translations, database code)
 flutter run                      # run on the connected device or desktop
 flutter test                     # run the tests
 flutter build apk                # Android
@@ -41,7 +42,7 @@ flutter build linux              # Linux
 flutter build ios --no-codesign  # iOS, unsigned (not distributed)
 ```
 
-Translations are generated from the ARB files in `app/lib/l10n/` by `flutter pub get` (or `flutter gen-l10n`).
+Generated files are not committed: `dart run tool/generate.dart` creates the translations (from the ARB files in `app/lib/l10n/`) and the database code. Run it again after changing an ARB file or a database table.
 
 ## Contributing
 
@@ -61,9 +62,9 @@ Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributor
 
 Niente pubblicità, pagamenti, account, telemetria o server centrale: i viaggi restano sul tuo dispositivo. La sincronizzazione, se la vuoi, passa da uno spazio scelto da te (Google Drive, OneDrive, Dropbox, WebDAV, una cartella locale o un server self-hosted).
 
-- **Stato:** in sviluppo, nessuna versione pubblicata. Oggi il repository contiene le fondamenta del progetto (milestone M0).
+- **Stato:** in sviluppo, nessuna versione pubblicata. Con la milestone M3 conclusa l'app pianifica un viaggio senza mappa: viaggi e giorni, tappe trovate con la ricerca dei luoghi (orari di apertura e contatti da OpenStreetMap), orari automatici con avvisi, orari fissi, piani A–D di una tappa e card "Oggi", in italiano e in inglese, con tema chiaro e scuro. Poi arriva la mappa con i percorsi (M4). L'avanzamento è in [ROADMAP](docs/ROADMAP.md).
 - **Piattaforme:** Android, Windows 11, macOS e Linux. iOS non è distribuito, ma il codice resta compilabile.
 - **Licenza:** GPL-3.0-or-later (vedi [LICENSE](LICENSE)).
-- **Come compilare:** installa Flutter (canale stable, 3.50 o successivo), poi `cd app`, `flutter pub get` e `flutter run`. I comandi di build per ogni piattaforma sono nella sezione [Building](#building).
+- **Come compilare:** installa Flutter (canale stable, 3.50 o successivo), poi `cd app`, `flutter pub get`, `dart run tool/generate.dart` e `flutter run`. I comandi di build per ogni piattaforma sono nella sezione [Building](#building).
 - **Documenti di progetto** (in italiano): [PRD](docs/PRD.md), [decisioni](docs/DECISIONS.md), [stile](docs/DESIGN.md).
 - **Contribuire:** leggi [CONTRIBUTING.md](CONTRIBUTING.md) (in inglese).
