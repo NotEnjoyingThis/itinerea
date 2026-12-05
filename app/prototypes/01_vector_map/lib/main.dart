@@ -264,6 +264,10 @@ class _MapPageState extends State<MapPage> {
                   initialCenter: florence,
                   initialZoom: 13,
                   maxZoom: 20,
+                  // flutter_map 8.4 draws a grid behind the layers by default.
+                  // The vector layer covers it, so it would only cost drawing
+                  // time (PRD 16.3, "Prova 1 bis").
+                  backgroundGridOptions: null,
                 ),
                 children: [
                   VectorTileLayer(
