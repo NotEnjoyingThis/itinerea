@@ -428,6 +428,20 @@ void main() {
       },
     );
 
+    test(
+      'a day can start at its own time; the others keep the default',
+      () async {
+        final id = await repository.createTrip(draft(dayCount: 2));
+        final first = (await repository.days(id)).first;
+
+        await repository.setDayStart(first.id, const LocalTime(7, 30));
+
+        final days = await repository.days(id);
+        expect(days.first.startTime, const LocalTime(7, 30));
+        expect(days.last.startTime, isNull);
+      },
+    );
+
     test('days added later take the zone of the trip and its origin', () async {
       final id = await repository.createTrip(draft(dayCount: 1));
       await repository.setTripTimezone(id, 'Europe/Dublin');

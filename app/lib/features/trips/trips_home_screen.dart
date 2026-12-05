@@ -11,13 +11,14 @@ import '../../l10n/generated/app_localizations.dart';
 import '../scaffold/scaffold_catalog_screen.dart';
 import '../settings/settings_screen.dart';
 import 'new_trip_screen.dart';
+import 'today_card.dart';
 import 'trip_list.dart';
 import 'trip_screen.dart';
 
-/// Home of the app (S01): the trip happening today first, then the upcoming
-/// ones, those without dates and the past ones; or an invitation to create
-/// the first trip. There is no login and no account (PRD 7.1, 7.6).
-// TODO(M3 F1.2): the "today" card of the trip in progress (PRD 7.4).
+/// Home of the app (S01): the card "Today" of the trip in progress, then
+/// the trips happening today, the upcoming ones, those without dates and the
+/// past ones; or an invitation to create the first trip. There is no login
+/// and no account (PRD 7.1, 7.4, 7.6).
 class TripsHomeScreen extends ConsumerWidget {
   /// Creates the home screen.
   const TripsHomeScreen({super.key});
@@ -67,7 +68,8 @@ class TripsHomeScreen extends ConsumerWidget {
             trips: value,
             today: ref.watch(todayProvider)(),
             margin: margin,
-            onOpen: (trip) => open(TripScreen(tripId: trip.id)),
+            onOpen: (trip, {int day = 1}) =>
+                open(TripScreen(tripId: trip.id, initialDayIndex: day)),
           ),
           AsyncError() => _Message(
             icon: Icons.error_outline_rounded,
@@ -104,7 +106,7 @@ class _TripList extends StatelessWidget {
   final List<TripSummary> trips;
   final LocalDate today;
   final double margin;
-  final ValueChanged<TripSummary> onOpen;
+  final void Function(TripSummary trip, {int day}) onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -139,6 +141,16 @@ class _TripList extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.only(top: 8, bottom: 88),
       children: [
+        // What matters during the trip, one tap from the start (PRD 7.4).
+        for (final trip in groups.first.$2)
+          Padding(
+            padding: EdgeInsets.fromLTRB(margin, 8, margin, 8),
+            child: TodayCard(
+              trip: trip,
+              today: today,
+              onOpenDay: (day) => onOpen(trip, day: day),
+            ),
+          ),
         for (final (title, group) in groups)
           if (group.isNotEmpty) ...[
             Padding(

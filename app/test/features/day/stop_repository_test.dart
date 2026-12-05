@@ -9,6 +9,7 @@ import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/money.dart';
 import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/stop.dart';
+import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/sync/fractional_index.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 
@@ -164,6 +165,20 @@ void main() {
 
       expect(await stops.stopsOfDay(day), isEmpty);
       expect(await store.pendingOperations(), isEmpty);
+    });
+
+    test('a start time can be fixed and unfixed', () async {
+      final stop = await stopOf(await add('Uffizi'));
+
+      await stops.setStartTime(stop.stopId, const LocalTime(15, 0));
+      var stored = await stopOf(stop.slotId);
+      expect(stored.startTime, const LocalTime(15, 0));
+      expect(stored.timeFixed, isTrue);
+
+      await stops.setStartTime(stop.stopId, null);
+      stored = await stopOf(stop.slotId);
+      expect(stored.startTime, isNull);
+      expect(stored.timeFixed, isFalse);
     });
 
     test('name, duration, status, cost and links can be changed', () async {

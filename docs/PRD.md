@@ -608,6 +608,15 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - "Rischi di non arrivare in tempo per [prenotazione] delle 15:00".
   - "Il luogo è chiuso in questo giorno della settimana".
 - **Orari di apertura non interpretabili:** se il testo degli orari non si riesce a leggere, la tappa lo mostra così com'è con l'etichetta "non verificato" e **non genera avvisi di chiusura**. Meglio nessun avviso che un avviso sbagliato.
+- **Come funziona in M3 (04/12/2026):**
+  - gli orari si calcolano a ogni visualizzazione e non si salvano; si salva solo l'orario fissato a mano;
+  - l'inizio della giornata si cambia dal menu "⋯" del giorno ("Inizio della giornata"); se la prima tappa ha l'orario fissato, il giorno parte da lì;
+  - nel dettaglio della tappa si tocca l'orario per sceglierne uno (la tappa resta fissata lì), oppure il lucchetto per fissare l'orario calcolato o sbloccarlo. In M3 il lucchetto fa le veci della prenotazione, che arriva in M5;
+  - una tappa **saltata** non occupa tempo e non dà avvisi;
+  - dopo mezzanotte gli orari proseguono con "+1"; un orario dopo mezzanotte non si può fissare;
+  - avvisi: "Rischi di non arrivare in tempo per le 15:00" (tappa fissata), "Arrivi alle 12:45, ma il luogo chiude alle 12:30", "Arrivi alle 8:00, ma il luogo apre alle 8:15" (anche durante una pausa, con l'orario di riapertura), "Il luogo è chiuso in questo giorno". Si controlla solo l'ora di arrivo, non la fine della visita;
+  - lettura degli orari di apertura: `24/7`; giorni della settimana, anche a intervalli e in elenco; mesi e date (`Apr-Oct`, `Dec 25`, `Dec 24-26`, `Dec 31-Jan 1`); una o più fasce, anche oltre mezzanotte; `off` e `closed`; regole separate da `;`, dove una regola successiva sostituisce le precedenti nei giorni che nomina. Le festività (`PH`, `SH`) sono ignorate e non danno mai avvisi. Tutto il resto è "non verificato";
+  - in un viaggio senza date gli orari non si controllano: sotto gli orari compare "Imposta le date del viaggio per controllarli".
 
 **CA**
 - Aumentando di 30 minuti la durata della tappa 2, le tappe 3 e 4 (non prenotate) slittano di 30 minuti, mentre la tappa 5 (prenotata alle 15:00) resta ferma e, se serve, compare l'avviso di ritardo.
@@ -1044,7 +1053,7 @@ Quando un viaggio è in corso, la home (S01) apre la card **"Oggi"** in cima:
 
 Così le cose che servono in viaggio sono a **1 tocco** dall'apertura dell'app.
 
-**Deciso il 16/11/2026:** la card "Oggi" entra nel passo 5 di M3; quali parti ci sono già si stabilisce nel piano di quel passo.
+**Deciso il 16/11/2026:** la card "Oggi" entra nel passo 5 di M3. **Fatta il 04/12/2026:** per ogni viaggio in corso, in cima alla home, mostra il giorno di oggi, la prossima tappa con l'orario e "tra X min" (oppure la tappa in corso), la nota "Gli orari non contano gli spostamenti" e gli avvisi del giorno; un tocco apre il giorno di oggi. "Naviga" arriva con M4 (F1.12), biglietto e meteo con M5 (F1.8, F1.11).
 
 ### 7.5 Flussi principali e numero di tocchi
 
@@ -1179,7 +1188,7 @@ Una modifica locale scrive entità, HLC dei campi e operazione **in un'unica tra
 | `timezoneSource` | `device` \| `user` \| `place` | Origine del fuso, come per il viaggio. Un fuso `device` è solo un'ipotesi e da M5 si può ricalcolare dal luogo principale; un fuso `user` non si tocca mai da solo |
 | `mainPlace` | `PlaceSnapshot?` | Luogo principale, usato per meteo e fuso (F1.11). Di default l'alloggio della notte, altrimenti la prima tappa |
 | `budget` | `Money?` | Se `budgetMode = perDay` |
-| `startTime` | ora? | Orario di inizio della giornata; se vuoto vale quello delle impostazioni (default 9:00) |
+| `startTime` | ora? | Orario di inizio della giornata; se vuoto vale quello delle impostazioni (default 9:00; fino a M6 sempre 9:00) |
 | `noteId` | ID? | |
 
 **Slot e Stop** (posizione nel giorno e Tappa)
@@ -1196,7 +1205,7 @@ Una posizione senza alternative ha una sola tappa con `plan = A`.
 | `kind` | `place` \| `free` \| `refuel` \| `charge` \| `rest` | |
 | `place` | `PlaceSnapshot?` | Copia dei dati del luogo al momento dell'aggiunta |
 | `name` | testo | |
-| `startTime` | ora locale? | Nel fuso del giorno (`Day.timezone`); calcolato se `timeFixed = false` |
+| `startTime` | ora locale? | Nel fuso del giorno (`Day.timezone`). Salvato solo se `timeFixed = true`; altrimenti vuoto, e l'orario si calcola a ogni visualizzazione (F1.3) |
 | `timeFixed` | booleano | `true` se collegato a una prenotazione o fissato a mano |
 | `durationMin` | intero | |
 | `estimatedCost` | `Money?` | Solo stima, non entra nel budget (F1.6) |

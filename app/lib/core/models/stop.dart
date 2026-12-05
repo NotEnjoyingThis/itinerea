@@ -117,7 +117,9 @@ class StopSlot extends SyncedEntity {
 }
 
 /// A stop: what fills a position under one plan (PRD 8.3).
-// TODO(M3 F1.2): editing. TODO(M3 F1.3): calculated start times.
+///
+/// The screens read and change stops through StopRepository, and their
+/// times are worked out by scheduleDay (F1.3).
 class Stop extends SyncedEntity {
   /// Creates a stop.
   const Stop({

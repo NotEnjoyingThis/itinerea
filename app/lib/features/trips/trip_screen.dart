@@ -25,11 +25,14 @@ import 'trip_repository.dart';
 // TODO(M4 F1.7): the map beside the day, and the tabs of the trip (map,
 // budget, bookings) as they come to exist.
 class TripScreen extends ConsumerStatefulWidget {
-  /// Creates the screen of the trip [tripId].
-  const TripScreen({required this.tripId, super.key});
+  /// Creates the screen of the trip [tripId], open on day [initialDayIndex].
+  const TripScreen({required this.tripId, this.initialDayIndex = 1, super.key});
 
   /// Trip shown.
   final EntityId tripId;
+
+  /// Day shown first, from 1.
+  final int initialDayIndex;
 
   @override
   ConsumerState<TripScreen> createState() => _TripScreenState();
@@ -43,7 +46,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   static const double _dayColumnWidth = 400;
 
   final _dayView = GlobalKey<DayViewState>();
-  int _dayIndex = 1;
+  late int _dayIndex = widget.initialDayIndex;
   // Stop whose details are open beside the day, on wide screens.
   EntityId? _openSlot;
 

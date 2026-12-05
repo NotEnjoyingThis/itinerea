@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/ids.dart';
 import '../../core/models/stop.dart';
+import '../../core/models/time.dart';
 import '../../core/models/trip.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/time/timezones.dart';
@@ -18,7 +19,9 @@ import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import '../trips/trip_repository.dart';
 import 'add_stop_sheet.dart';
+import 'day_schedule.dart';
 import 'place_details_actions.dart';
+import 'schedule_text.dart';
 import 'stop_detail_panel.dart';
 import 'stop_repository.dart';
 
@@ -34,9 +37,10 @@ String dayTitle(BuildContext context, DaySummary day) {
   );
 }
 
-/// The day (S03): its heading and its stops in order. Everything in a trip
-/// starts from here and comes back here (PRD 7.1).
-// TODO(M3 F1.3): times and warnings. TODO(M4 F1.4): legs between stops.
+/// The day (S03): its heading and its stops in order, with their times and
+/// warnings (F1.3). Everything in a trip starts from here and comes back
+/// here (PRD 7.1).
+// TODO(M4 F1.4): legs between stops, counted in the times.
 // TODO(M5 F1.11): weather in the heading.
 class DayView extends ConsumerStatefulWidget {
   /// Creates the view of [day].
@@ -312,6 +316,21 @@ class DayViewState extends ConsumerState<DayView> {
     });
   }
 
+  Future<void> _changeDayStart() async {
+    final current = widget.day.startTime ?? defaultDayStart;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: current.hour, minute: current.minute),
+      helpText: AppLocalizations.of(context).dayStart,
+    );
+    if (picked == null) return;
+    await _run(() async {
+      final trips = await ref.read(tripRepositoryProvider.future);
+      await trips.setDayStart(_dayId, LocalTime(picked.hour, picked.minute));
+      ref.invalidate(tripDaysProvider(widget.tripId));
+    });
+  }
+
   Future<void> _changeTimezone() async {
     final picked = await Navigator.of(context).push(
       MaterialPageRoute<String>(
@@ -335,12 +354,17 @@ class DayViewState extends ConsumerState<DayView> {
     final isRoadtrip = segment.type == SegmentType.roadtrip;
     final deviceTimezone = ref.watch(deviceTimezoneProvider).value;
     final shown = _reordered ?? stops.value ?? const <DayStop>[];
+    final schedule = scheduleDay(
+      stops: shown,
+      date: widget.day.date,
+      dayStart: widget.day.startTime,
+    );
 
     // Heading of the day. The rows under the title hold what is known about
-    // the day: the kind of trip, the time zone and, from M5, the weather and
-    // the lodging of the night ("to be decided" when there is none, never a
-    // warning). It scrolls with the stops: on a small phone with large text
-    // a fixed heading would take half of the screen.
+    // the day: when it starts, the kind of trip, the time zone and, from M5,
+    // the weather and the lodging of the night ("to be decided" when there
+    // is none, never a warning). It scrolls with the stops: on a small phone
+    // with large text a fixed heading would take half of the screen.
     final heading = Container(
       color: theme.colorScheme.surface,
       padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
@@ -359,36 +383,49 @@ class DayViewState extends ConsumerState<DayView> {
                     style: theme.textTheme.titleLarge,
                   ),
                 ),
-                if (isRoadtrip ||
-                    (deviceTimezone != null &&
-                        widget.day.timezone != deviceTimezone)) ...[
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 4,
-                    children: [
-                      if (isRoadtrip)
-                        _Fact(
-                          key: const Key('dayRoadtrip'),
-                          icon: segment.vehicleKind == VehicleKind.motorbike
-                              ? Icons.two_wheeler_rounded
-                              : Icons.directions_car_rounded,
-                          text: segment.vehicleKind == VehicleKind.motorbike
-                              ? l10n.dayRoadtripMotorbike
-                              : l10n.dayRoadtripCar,
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    _Fact(
+                      key: const Key('dayStart'),
+                      icon: Icons.wb_sunny_outlined,
+                      text: l10n.dayStartsAt(
+                        formatClock(
+                          context,
+                          (widget.day.startTime ?? defaultDayStart).minuteOfDay,
                         ),
-                      if (deviceTimezone != null &&
-                          widget.day.timezone != deviceTimezone)
-                        _Fact(
-                          key: const Key('dayTimezoneNote'),
-                          icon: Icons.schedule_rounded,
-                          text: l10n.dayTimezoneNote(
-                            widget.day.timezone.replaceAll('_', ' '),
-                          ),
+                      ),
+                    ),
+                    // Until legs exist the times are only the stops (T4).
+                    if (shown.isNotEmpty)
+                      _Fact(
+                        key: const Key('dayTimesNote'),
+                        icon: Icons.info_outline_rounded,
+                        text: l10n.dayTimesNote,
+                      ),
+                    if (isRoadtrip)
+                      _Fact(
+                        key: const Key('dayRoadtrip'),
+                        icon: segment.vehicleKind == VehicleKind.motorbike
+                            ? Icons.two_wheeler_rounded
+                            : Icons.directions_car_rounded,
+                        text: segment.vehicleKind == VehicleKind.motorbike
+                            ? l10n.dayRoadtripMotorbike
+                            : l10n.dayRoadtripCar,
+                      ),
+                    if (deviceTimezone != null &&
+                        widget.day.timezone != deviceTimezone)
+                      _Fact(
+                        key: const Key('dayTimezoneNote'),
+                        icon: Icons.schedule_rounded,
+                        text: l10n.dayTimezoneNote(
+                          widget.day.timezone.replaceAll('_', ' '),
                         ),
-                    ],
-                  ),
-                ],
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -408,6 +445,11 @@ class DayViewState extends ConsumerState<DayView> {
                       ? l10n.dayFromHereItinerary
                       : l10n.dayFromHereRoadtrip,
                 ),
+              ),
+              PopupMenuItem(
+                key: const Key('dayChangeStart'),
+                value: _changeDayStart,
+                child: Text(l10n.dayStart),
               ),
               PopupMenuItem(
                 key: const Key('dayChangeTimezone'),
@@ -450,7 +492,7 @@ class DayViewState extends ConsumerState<DayView> {
                 final stop = shown[index];
                 return _StopRow(
                   key: ValueKey(stop.slotId.value),
-                  stop: stop,
+                  scheduled: schedule[index],
                   index: index,
                   selected: stop.slotId == widget.selectedSlot,
                   onTap: () => widget.onOpenStop(stop),
@@ -538,10 +580,11 @@ class _EmptyDay extends StatelessWidget {
   }
 }
 
-/// A stop in the day: one row, not a card (docs/DESIGN.md).
+/// A stop in the day: one row, not a card, that starts with its time; free
+/// time before it and its warnings go with it (docs/DESIGN.md, F1.3).
 class _StopRow extends StatelessWidget {
   const _StopRow({
-    required this.stop,
+    required this.scheduled,
     required this.index,
     required this.selected,
     required this.onTap,
@@ -549,7 +592,7 @@ class _StopRow extends StatelessWidget {
     super.key,
   });
 
-  final DayStop stop;
+  final ScheduledStop scheduled;
   final int index;
   final bool selected;
   final VoidCallback onTap;
@@ -560,66 +603,136 @@ class _StopRow extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final colors = ItinereaColors.of(context);
+    final stop = scheduled.stop;
+    final start = scheduled.start;
+    final quiet = theme.colorScheme.onSurfaceVariant;
     final done = stop.status != StopStatus.planned;
+    // Room for the widest time: "10:00 AM" needs more than "10:00".
+    final twelveHours =
+        hourFormat(
+          of: MaterialLocalizations.of(context).timeOfDayFormat(
+            alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+          ),
+        ) ==
+        HourFormat.h;
+    final marks = [
+      if (stop.timeFixed && start != null)
+        Icon(Icons.lock_rounded, size: 14, semanticLabel: l10n.stopTimeFixed),
+      if (stop.status == StopStatus.visited)
+        Icon(
+          Icons.check_circle_rounded,
+          size: 14,
+          color: colors.done,
+          semanticLabel: l10n.stopStatusVisited,
+        ),
+      if (stop.status == StopStatus.skipped)
+        Icon(
+          Icons.remove_circle_outline_rounded,
+          size: 18,
+          color: quiet,
+          semanticLabel: l10n.stopStatusSkipped,
+        ),
+    ];
     return Material(
       color: selected
           ? theme.colorScheme.surfaceContainerHighest
           : theme.colorScheme.surface,
-      child: ListTile(
-        key: Key('stop-${stop.slotId.value}'),
-        contentPadding: const EdgeInsets.only(left: 16, right: 4),
-        leading: switch (stop.status) {
-          StopStatus.visited => Icon(
-            Icons.check_circle_rounded,
-            color: colors.done,
-            semanticLabel: l10n.stopStatusVisited,
-          ),
-          StopStatus.skipped => Icon(
-            Icons.remove_circle_outline_rounded,
-            semanticLabel: l10n.stopStatusSkipped,
-          ),
-          StopStatus.planned => const Icon(Icons.circle_outlined),
-        },
-        title: Text(
-          stop.name,
-          style: done
-              ? theme.textTheme.titleSmall!.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                )
-              : null,
-        ),
-        subtitle: Text(formatDuration(l10n, stop.durationMin)),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (stop.planCount > 1)
-              Semantics(
-                label: l10n.stopAlternatives(stop.planCount - 1),
-                child: Chip(
-                  avatar: const Icon(Icons.swap_horiz_rounded, size: 18),
-                  label: Text('+${stop.planCount - 1}'),
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ReorderableDragStartListener(
-              index: index,
-              child: Tooltip(
-                message: l10n.stopDragHandle,
-                child: SizedBox(
-                  key: Key('drag-${stop.slotId.value}'),
-                  width: 48,
-                  height: 48,
-                  child: Icon(
-                    Icons.drag_handle_rounded,
-                    semanticLabel: l10n.stopDragHandle,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (scheduled.freeBefore > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Row(
+                children: [
+                  Icon(Icons.hourglass_empty_rounded, size: 16, color: quiet),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      l10n.stopFreeTime(
+                        formatDuration(l10n, scheduled.freeBefore),
+                      ),
+                      key: Key('freeTime-${stop.slotId.value}'),
+                      style: theme.textTheme.bodySmall?.copyWith(color: quiet),
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
-          ],
-        ),
-        onTap: onTap,
-        onLongPress: onLongPress,
+          ListTile(
+            key: Key('stop-${stop.slotId.value}'),
+            contentPadding: const EdgeInsets.only(left: 16, right: 4),
+            // The time first, in a column of its own, so that the times of a
+            // day line up: travellers look for "when" (docs/DESIGN.md).
+            leading: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: MediaQuery.textScalerOf(context)
+                    .scale(twelveHours ? 80 : 56),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (start != null)
+                    Text(
+                      formatClock(context, start),
+                      key: Key('stopStart-${stop.slotId.value}'),
+                      style: AppTheme.numbers(context)
+                          .copyWith(color: done ? quiet : null),
+                    ),
+                  if (marks.isNotEmpty)
+                    Row(mainAxisSize: MainAxisSize.min, children: marks),
+                ],
+              ),
+            ),
+            title: Text(
+              stop.name,
+              style: done
+                  ? theme.textTheme.titleSmall!.copyWith(color: quiet)
+                  : null,
+            ),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(formatDuration(l10n, stop.durationMin)),
+                for (final warning in scheduled.warnings)
+                  WarningLine(warningText(context, warning)),
+              ],
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (stop.planCount > 1)
+                  Semantics(
+                    label: l10n.stopAlternatives(stop.planCount - 1),
+                    child: Chip(
+                      avatar: const Icon(Icons.swap_horiz_rounded, size: 18),
+                      label: Text('+${stop.planCount - 1}'),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ReorderableDragStartListener(
+                  index: index,
+                  child: Tooltip(
+                    message: l10n.stopDragHandle,
+                    child: SizedBox(
+                      key: Key('drag-${stop.slotId.value}'),
+                      width: 48,
+                      height: 48,
+                      child: Icon(
+                        Icons.drag_handle_rounded,
+                        semanticLabel: l10n.stopDragHandle,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            onTap: onTap,
+            onLongPress: onLongPress,
+          ),
+        ],
       ),
     );
   }

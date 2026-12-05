@@ -698,9 +698,16 @@ void main() {
           expect(tester.takeException(), isNull);
 
           // The day scrolls as a whole: on a small phone with large text
-          // the second stop is below the fold.
-          await tester.ensureVisible(
-            find.text('Pranzo al Mercato Centrale', skipOffstage: false),
+          // the second stop is below the fold, not even built yet.
+          await tester.scrollUntilVisible(
+            find.text('Pranzo al Mercato Centrale'),
+            200,
+            scrollable: find
+                .descendant(
+                  of: find.byType(CustomScrollView),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
           );
           await tester.pumpAndSettle();
           await tester.tap(find.text('Pranzo al Mercato Centrale'));

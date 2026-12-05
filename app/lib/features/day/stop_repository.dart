@@ -184,6 +184,13 @@ class StopRepository {
     return _store.set(stopId, {'durationMin': durationMin});
   }
 
+  /// Fixes the start of a stop at [time], or unfixes it when null: then its
+  /// time is worked out from the stops before it again (F1.3).
+  Future<void> setStartTime(EntityId stopId, LocalTime? time) => _store.set(
+    stopId,
+    {'startTime': time?.toIso(), 'timeFixed': time != null},
+  );
+
   /// Marks a stop as planned, visited or skipped. A visited stop records
   /// when it was marked.
   Future<void> setStatus(EntityId stopId, StopStatus status, {DateTime? now}) =>

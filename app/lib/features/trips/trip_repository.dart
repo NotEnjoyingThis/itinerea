@@ -82,10 +82,14 @@ class DaySummary {
     required this.timezone,
     required this.timezoneSource,
     this.date,
+    this.startTime,
   });
 
   /// Identifier of the day.
   final EntityId id;
+
+  /// Start of the day chosen for this day; null for the default (F1.3).
+  final LocalTime? startTime;
 
   /// Position in the trip, from 1.
   final int index;
@@ -223,6 +227,10 @@ class TripRepository {
           date: _date(day.fields['date']),
           timezone: day.fields['timezone']! as String,
           timezoneSource: _source(day.fields['timezoneSource']),
+          startTime: switch (day.fields['startTime']) {
+            final String time => LocalTime.parse(time),
+            _ => null,
+          },
         ),
     ];
     return days..sort((a, b) => a.index.compareTo(b.index));
@@ -407,6 +415,10 @@ class TripRepository {
     dayId,
     {'timezone': timezone, 'timezoneSource': TimezoneSource.user.name},
   );
+
+  /// Sets the start of one day: its first stop starts then (F1.3).
+  Future<void> setDayStart(EntityId dayId, LocalTime time) =>
+      _store.set(dayId, {'startTime': time.toIso()});
 
   Future<void> _createDay({
     required EntityId tripId,

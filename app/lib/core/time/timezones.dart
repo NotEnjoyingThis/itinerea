@@ -37,3 +37,19 @@ final todayProvider = Provider<LocalDate Function()>(
   (ref) =>
       () => LocalDate.of(DateTime.now()),
 );
+
+/// The time now on the clocks of an IANA time zone, for the card of today
+/// (PRD 7.4). The time of the device if the zone is unknown. Tests override
+/// it.
+final timeNowProvider = Provider<LocalTime Function(String timezone)>((ref) {
+  ref.watch(timezoneNamesProvider); // Loads the time zone data.
+  return (timezone) {
+    try {
+      final now = tz.TZDateTime.now(tz.getLocation(timezone));
+      return LocalTime(now.hour, now.minute);
+    } on Exception {
+      final now = DateTime.now();
+      return LocalTime(now.hour, now.minute);
+    }
+  };
+});
