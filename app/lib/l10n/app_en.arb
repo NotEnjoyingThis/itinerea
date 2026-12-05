@@ -770,9 +770,9 @@
   "@placeDetailsFailed": {
     "description": "Shown when the service of opening hours and contacts gives an error. No technical codes."
   },
-  "stopAlternatives": "{count, plural, =1{1 alternative} other{{count} alternatives}}",
+  "stopAlternatives": "{count, plural, =1{1 alternative, change plan} other{{count} alternatives, change plan}}",
   "@stopAlternatives": {
-    "description": "Screen reader label of the chip that shows how many alternative plans a stop has.",
+    "description": "Screen reader label of the chip that shows how many alternative plans a stop has; tapping it opens the plans.",
     "placeholders": {
       "count": {
         "type": "int",
@@ -1003,5 +1003,83 @@
         "example": "You arrive at 6:30 PM, but it closes at 6:00 PM"
       }
     }
+  },
+  "plansTitle": "Plans for {stop}",
+  "@plansTitle": {
+    "description": "Title of the list of the plans (A to D) of a stop.",
+    "placeholders": {
+      "stop": {
+        "type": "String",
+        "example": "Cliff walk"
+      }
+    }
+  },
+  "planLabel": "Plan {letter}",
+  "@planLabel": {
+    "description": "Name of one plan of a stop, by its letter.",
+    "placeholders": {
+      "letter": {
+        "type": "String",
+        "example": "B"
+      }
+    }
+  },
+  "planInUse": "In use",
+  "@planInUse": {
+    "description": "Marks the plan of a stop that is in use."
+  },
+  "planAdd": "Add an alternative",
+  "@planAdd": {
+    "description": "Button and title: adds an alternative plan to a stop."
+  },
+  "planRemove": "Remove this alternative",
+  "@planRemove": {
+    "description": "Tooltip of the button that removes a plan that is not in use."
+  },
+  "planRemoved": "Plan {letter} removed",
+  "@planRemoved": {
+    "description": "Shown after an alternative plan is removed, next to the Restore button.",
+    "placeholders": {
+      "letter": {
+        "type": "String",
+        "example": "B"
+      }
+    }
+  },
+  "planRestoreFull": "There are already 4 plans: remove one to restore this one",
+  "@planRestoreFull": {
+    "description": "Shown when a removed plan cannot come back because the stop has 4 plans again."
+  },
+  "planVisitedTitle": "Change plan?",
+  "@planVisitedTitle": {
+    "description": "Title of the question asked before changing the plan of a stop already visited."
+  },
+  "planVisitedBody": "You visited this stop with plan {letter}. Use another plan anyway?",
+  "@planVisitedBody": {
+    "description": "Question asked before changing the plan of a stop already visited.",
+    "placeholders": {
+      "letter": {
+        "type": "String",
+        "example": "A"
+      }
+    }
+  },
+  "planChange": "Change plan",
+  "@planChange": {
+    "description": "Button that confirms changing the plan of a stop already visited."
+  },
+  "stopPlans": "{count, plural, =0{Alternatives} other{Alternatives ({count})}}",
+  "@stopPlans": {
+    "description": "Button in the details of a stop: opens its plans; count is the number of alternatives besides the plan in use.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "stopDeleteAllPlans": "Delete stop (all plans)",
+  "@stopDeleteAllPlans": {
+    "description": "Button that deletes a stop with every one of its plans, shown when the stop has alternatives."
   }
 }

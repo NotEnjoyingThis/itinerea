@@ -21,6 +21,7 @@ import '../trips/trip_repository.dart';
 import 'add_stop_sheet.dart';
 import 'day_schedule.dart';
 import 'place_details_actions.dart';
+import 'plans_sheet.dart';
 import 'schedule_text.dart';
 import 'stop_detail_panel.dart';
 import 'stop_repository.dart';
@@ -259,7 +260,11 @@ class DayViewState extends ConsumerState<DayView> {
             ListTile(
               key: const Key('menuDeleteStop'),
               leading: const Icon(Icons.delete_outline_rounded),
-              title: Text(l10n.actionDelete),
+              title: Text(
+                stop.planCount > 1
+                    ? l10n.stopDeleteAllPlans
+                    : l10n.actionDelete,
+              ),
               onTap: () => Navigator.of(context).pop(() => deleteStop(stop)),
             ),
           ],
@@ -497,6 +502,12 @@ class DayViewState extends ConsumerState<DayView> {
                   selected: stop.slotId == widget.selectedSlot,
                   onTap: () => widget.onOpenStop(stop),
                   onLongPress: () => _stopMenu(stop),
+                  onOpenPlans: () => showPlans(
+                    context,
+                    tripId: widget.tripId,
+                    dayId: _dayId,
+                    stop: stop,
+                  ),
                 );
               },
             ),
@@ -589,6 +600,7 @@ class _StopRow extends StatelessWidget {
     required this.selected,
     required this.onTap,
     required this.onLongPress,
+    required this.onOpenPlans,
     super.key,
   });
 
@@ -597,6 +609,7 @@ class _StopRow extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+  final VoidCallback onOpenPlans;
 
   @override
   Widget build(BuildContext context) {
@@ -633,107 +646,130 @@ class _StopRow extends StatelessWidget {
           semanticLabel: l10n.stopStatusSkipped,
         ),
     ];
-    return Material(
-      color: selected
-          ? theme.colorScheme.surfaceContainerHighest
-          : theme.colorScheme.surface,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (scheduled.freeBefore > 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Row(
-                children: [
-                  Icon(Icons.hourglass_empty_rounded, size: 16, color: quiet),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      l10n.stopFreeTime(
-                        formatDuration(l10n, scheduled.freeBefore),
+    // Opens the plans (flow FL2): 48 dp to touch, and a name that says what
+    // it does to screen readers.
+    final plansChip = stop.planCount > 1
+        ? ActionChip(
+            key: Key('plans-${stop.slotId.value}'),
+            avatar: const Icon(Icons.swap_horiz_rounded, size: 18),
+            label: Text(
+              '+${stop.planCount - 1}',
+              semanticsLabel: l10n.stopAlternatives(stop.planCount - 1),
+            ),
+            // A compact density would cut the 48 dp to 40.
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            onPressed: onOpenPlans,
+          )
+        : null;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // A row narrow for its text keeps the width for the name: the chip
+        // goes under the duration instead of beside the handle.
+        final narrow =
+            constraints.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
+            300;
+        return Material(
+          color: selected
+              ? theme.colorScheme.surfaceContainerHighest
+              : theme.colorScheme.surface,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (scheduled.freeBefore > 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.hourglass_empty_rounded,
+                        size: 16,
+                        color: quiet,
                       ),
-                      key: Key('freeTime-${stop.slotId.value}'),
-                      style: theme.textTheme.bodySmall?.copyWith(color: quiet),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ListTile(
-            key: Key('stop-${stop.slotId.value}'),
-            contentPadding: const EdgeInsets.only(left: 16, right: 4),
-            // The time first, in a column of its own, so that the times of a
-            // day line up: travellers look for "when" (docs/DESIGN.md).
-            leading: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: MediaQuery.textScalerOf(context)
-                    .scale(twelveHours ? 80 : 56),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (start != null)
-                    Text(
-                      formatClock(context, start),
-                      key: Key('stopStart-${stop.slotId.value}'),
-                      style: AppTheme.numbers(context)
-                          .copyWith(color: done ? quiet : null),
-                    ),
-                  if (marks.isNotEmpty)
-                    Row(mainAxisSize: MainAxisSize.min, children: marks),
-                ],
-              ),
-            ),
-            title: Text(
-              stop.name,
-              style: done
-                  ? theme.textTheme.titleSmall!.copyWith(color: quiet)
-                  : null,
-            ),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(formatDuration(l10n, stop.durationMin)),
-                for (final warning in scheduled.warnings)
-                  WarningLine(warningText(context, warning)),
-              ],
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (stop.planCount > 1)
-                  Semantics(
-                    label: l10n.stopAlternatives(stop.planCount - 1),
-                    child: Chip(
-                      avatar: const Icon(Icons.swap_horiz_rounded, size: 18),
-                      label: Text('+${stop.planCount - 1}'),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ),
-                ReorderableDragStartListener(
-                  index: index,
-                  child: Tooltip(
-                    message: l10n.stopDragHandle,
-                    child: SizedBox(
-                      key: Key('drag-${stop.slotId.value}'),
-                      width: 48,
-                      height: 48,
-                      child: Icon(
-                        Icons.drag_handle_rounded,
-                        semanticLabel: l10n.stopDragHandle,
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          l10n.stopFreeTime(
+                            formatDuration(l10n, scheduled.freeBefore),
+                          ),
+                          key: Key('freeTime-${stop.slotId.value}'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: quiet,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-            onTap: onTap,
-            onLongPress: onLongPress,
+              ListTile(
+                key: Key('stop-${stop.slotId.value}'),
+                contentPadding: const EdgeInsets.only(left: 16, right: 4),
+                // The time first, in a column of its own, so that the times of a
+                // day line up: travellers look for "when" (docs/DESIGN.md).
+                leading: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: MediaQuery.textScalerOf(context)
+                        .scale(twelveHours ? 80 : 56),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (start != null)
+                        Text(
+                          formatClock(context, start),
+                          key: Key('stopStart-${stop.slotId.value}'),
+                          style: AppTheme.numbers(context)
+                              .copyWith(color: done ? quiet : null),
+                        ),
+                      if (marks.isNotEmpty)
+                        Row(mainAxisSize: MainAxisSize.min, children: marks),
+                    ],
+                  ),
+                ),
+                title: Text(
+                  stop.name,
+                  style: done
+                      ? theme.textTheme.titleSmall!.copyWith(color: quiet)
+                      : null,
+                ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(formatDuration(l10n, stop.durationMin)),
+                    if (narrow) ?plansChip,
+                    for (final warning in scheduled.warnings)
+                      WarningLine(warningText(context, warning)),
+                  ],
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!narrow) ?plansChip,
+                    ReorderableDragStartListener(
+                      index: index,
+                      child: Tooltip(
+                        message: l10n.stopDragHandle,
+                        child: SizedBox(
+                          key: Key('drag-${stop.slotId.value}'),
+                          width: 48,
+                          height: 48,
+                          child: Icon(
+                            Icons.drag_handle_rounded,
+                            semanticLabel: l10n.stopDragHandle,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                onTap: onTap,
+                onLongPress: onLongPress,
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

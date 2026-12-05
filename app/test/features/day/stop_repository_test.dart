@@ -442,6 +442,102 @@ void main() {
       expect(await names(), ['Uffizi']);
     });
 
+    group('plans of a stop (F1.6)', () {
+      Future<Plan> addPlan(EntityId slot, String name) =>
+          stops.addPlan(tripId: trip, slotId: slot, name: name);
+
+      Future<List<String>> letters(EntityId slot) async => [
+        for (final plan in await stops.plansOf(slot)) plan.plan.name,
+      ];
+
+      test('an alternative takes the first free letter, not in use', () async {
+        final slot = await add('Gita alle scogliere');
+
+        expect(await addPlan(slot, 'Museo in centro'), Plan.b);
+        expect(await addPlan(slot, 'Mercato'), Plan.c);
+
+        expect(await letters(slot), ['a', 'b', 'c']);
+        expect(await names(), ['Gita alle scogliere']);
+        expect((await stopOf(slot)).planCount, 3);
+      });
+
+      test('a stop has at most 4 plans', () async {
+        final slot = await add('A');
+        for (final name in ['B', 'C', 'D']) {
+          await addPlan(slot, name);
+        }
+
+        await expectLater(addPlan(slot, 'E'), throwsStateError);
+        expect(await letters(slot), ['a', 'b', 'c', 'd']);
+      });
+
+      test('a plan in use takes the place of the other in the day', () async {
+        final slot = await add('Gita alle scogliere');
+        await addPlan(slot, 'Museo in centro');
+
+        await stops.setActivePlan(slot, Plan.b);
+        expect(await names(), ['Museo in centro']);
+        expect((await stopOf(slot)).plan, Plan.b);
+
+        await stops.setActivePlan(slot, Plan.a);
+        expect(await names(), ['Gita alle scogliere']);
+        await expectLater(stops.setActivePlan(slot, Plan.d), throwsStateError);
+      });
+
+      test(
+        'an alternative is removed and comes back; the one in use stays',
+        () async {
+          final slot = await add('Gita alle scogliere');
+          await addPlan(slot, 'Museo in centro');
+          final plans = await stops.plansOf(slot);
+
+          await expectLater(
+            stops.deletePlan(plans.first.stopId),
+            throwsStateError,
+          );
+          await stops.deletePlan(plans.last.stopId);
+          expect(await letters(slot), ['a']);
+
+          expect(await stops.restorePlan(plans.last.stopId), isTrue);
+          expect(await letters(slot), ['a', 'b']);
+        },
+      );
+
+      test(
+        'a plan whose letter was reused comes back with a free one',
+        () async {
+          final slot = await add('A');
+          await addPlan(slot, 'B');
+          final removed = (await stops.plansOf(slot)).last;
+          await stops.deletePlan(removed.stopId);
+          await addPlan(slot, 'Another B');
+
+          expect(await stops.restorePlan(removed.stopId), isTrue);
+
+          final plans = await stops.plansOf(slot);
+          expect(await letters(slot), ['a', 'b', 'c']);
+          expect(plans.last.name, 'B');
+        },
+      );
+
+      test('with 4 plans a removed one cannot come back', () async {
+        final slot = await add('A');
+        for (final name in ['B', 'C', 'D']) {
+          await addPlan(slot, name);
+        }
+        final removed = (await stops.plansOf(slot)).last;
+        await stops.deletePlan(removed.stopId);
+        await addPlan(slot, 'Another D');
+
+        expect(await stops.restorePlan(removed.stopId), isFalse);
+        expect(await letters(slot), ['a', 'b', 'c', 'd']);
+        expect(
+          (await stops.plansOf(slot)).map((plan) => plan.name),
+          isNot(contains('D')),
+        );
+      });
+    });
+
     test('shows the stop of the active plan and counts the plans', () async {
       final uffizi = await add('Uffizi');
       await store.create(
