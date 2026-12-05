@@ -19,12 +19,7 @@ const List<String> _databases = ['data', 'cache'];
 
 Future<void> main() async {
   await _run('flutter', ['gen-l10n']);
-  await _run('dart', [
-    'run',
-    'build_runner',
-    'build',
-    '--delete-conflicting-outputs',
-  ]);
+  await _run('dart', ['run', 'build_runner', 'build']);
   for (final database in _databases) {
     final output = 'test/generated_migrations/$database/';
     Directory(output).createSync(recursive: true);

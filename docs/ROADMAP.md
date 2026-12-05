@@ -1,11 +1,13 @@
 # Itinerea — Avanzamento
 
 > Questo documento dice **a che punto siamo**. Che cosa va costruito e perché sta in [`PRD.md`](PRD.md); le decisioni prese e i punti aperti stanno in [`DECISIONS.md`](DECISIONS.md).
-> Si aggiorna alla fine di ogni milestone. Ultimo aggiornamento: **14/11/2026**.
+> Si aggiorna alla fine di ogni milestone. Ultimo aggiornamento: **05/12/2026**.
 
 ## Dove siamo
 
-**M0, M1 e M2 sono concluse. È in corso M3 (viaggio, giorni e tappe):** la prima milestone con schermate vere.
+**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto.
+
+Con M3 l'app pianifica un viaggio senza mappa: viaggi e giorni, tappe trovate con la ricerca dei luoghi, orari automatici con avvisi, orari fissi, piani A–D delle tappe e la card "Oggi".
 
 Tra M1 e M2 è stata preparata l'**impalcatura** di tutto il progetto (PRD 15.1): cartelle, modelli senza logica, interfacce, schermate segnaposto e test segnaposto. L'impalcatura **non è funzionalità**: ogni elemento porta un commento `TODO` con la milestone o la fase in cui diventa vero.
 
@@ -26,8 +28,8 @@ Si procede in ordine: le funzioni di una milestone successiva non si iniziano pr
 | **M0 — Fondamenta** | **Conclusa** il 13/11/2026 | Progetto Flutter, CI, localizzazione it/en, tema chiaro e scuro | segnaposto iniziale | App vuota che parte su tutte le piattaforme |
 | **M1 — Prototipi di rischio** | **Conclusa** il 14/11/2026 | Cinque prove isolate (esiti in PRD 16.3) | — | Per ogni rischio: funziona, funziona con limiti o non funziona |
 | **M2 — Nucleo dei dati** | **Conclusa** il 14/11/2026 | Modello dati (PRD 8), database drift, log delle operazioni, regole CRDT | — | Test che simulano modifiche concorrenti e offline |
-| **M3 — Viaggio, giorni e tappe** | **In corso** | F1.1, F1.2, F1.3, F1.6 (tappe) | S01–S04 | Si pianifica un viaggio senza mappa |
-| **M4 — Mappa e percorsi** | Da fare | F1.4, F1.5, F1.6 (tratte), F1.7, F1.12 | S05–S07 | Si pianifica un roadtrip con percorsi e alternative |
+| **M3 — Viaggio, giorni e tappe** | **Conclusa** il 05/12/2026 | F1.1, F1.2, F1.3, F1.6 (tappe) | S01–S04 | Si pianifica un viaggio senza mappa |
+| **M4 — Mappa e percorsi** | **In corso** | F1.4, F1.5, F1.6 (tratte), F1.7, F1.12, destinazioni con la ricerca (da F1.1) | S05–S07 | Si pianifica un roadtrip con percorsi e alternative |
 | **M5 — Prenotazioni, biglietti, budget, meteo** | Da fare | F1.8, F1.9, F1.10, F1.11, alloggio della notte (da F1.2) | S08–S12 | Un viaggio completo da usare davvero |
 | **M6 — Sync personale, backup, PDF, impostazioni** | Da fare | F1.13, F1.14, F1.15 | S20, S21 | **v0.1 beta** su GitHub Releases |
 | **M7 — Rilascio 1.0** | Da fare | Correzioni dalla beta, accessibilità, prestazioni, privacy policy, schede degli store | — | **v1.0** |
@@ -46,7 +48,7 @@ Si procede in ordine: le funzioni di una milestone successiva non si iniziano pr
 
 | Codice | Funzionalità | Milestone |
 |---|---|---|
-| F1.1 | Creazione del viaggio | M3 |
+| F1.1 | Creazione del viaggio | M3 (destinazioni con la ricerca: M4) |
 | F1.2 | Giorni e tappe | M3 (alloggio della notte: M5) |
 | F1.3 | Orari automatici e avvisi | M3 |
 | F1.4 | Tratte e mezzi | M4 |
@@ -106,7 +108,6 @@ L'elenco completo, con il motivo di ognuna, è nei **punti aperti** di [`DECISIO
 | Entro | Che cosa |
 |---|---|
 | Prime issue | Creare nel repository le etichette usate dai modelli di issue |
-| M3 | Includere nell'app i caratteri Inter e Manrope e applicare lo stile approvato |
 | Inizio di M4 | Misurare la mappa su un telefono Android reale e su un PC Linux con scheda grafica; allineare `CLAUDE.md` al nome `ServiceProvider` |
 | M4 (F1.5) | Trovare un caso reale per "evita sterrato", oppure presentarlo come "segnala lo sterrato" |
 | Milestone che introduce le notifiche | Scrivere in CONTRIBUTING il requisito C++ ATL per compilare su Windows; risolvere il clic sulla notifica |
