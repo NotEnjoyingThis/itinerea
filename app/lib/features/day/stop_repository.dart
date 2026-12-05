@@ -152,27 +152,114 @@ class StopRepository {
         entity: EntityKinds.stop,
         id: EntityId.generate(),
         tripId: tripId,
-        fields: {
-          'slotId': slotId.value,
-          'plan': Plan.a.name,
-          'kind':
-              (kind ?? (place == null ? StopKind.free : StopKind.place)).name,
-          'place': place?.toJson(),
-          'name': trimmed,
-          'startTime': null,
-          'timeFixed': false,
-          'durationMin': durationMin,
-          'estimatedCost': null,
-          'links': const <String>[],
-          'status': StopStatus.planned.name,
-          'visitedAt': null,
-          'noteId': null,
-          'createdAt': createdAt,
-        },
+        fields: _newStop(
+          slotId: slotId,
+          plan: Plan.a,
+          name: trimmed,
+          place: place,
+          kind: kind,
+          durationMin: durationMin,
+          createdAt: createdAt,
+        ),
       );
       return slotId;
     });
   }
+
+  /// Every plan of the position [slotId], by letter (F1.6). The one in use
+  /// is the one [stopsOfDay] shows.
+  Future<List<DayStop>> plansOf(EntityId slotId) async {
+    final slot = await _store.read(slotId);
+    if (slot == null || slot.isDeleted) return const [];
+    final plans = await _store.list(EntityKinds.stop, parentId: slotId);
+    return [
+      for (final stop in plans) await _toDayStop(slot, stop, plans.length),
+    ]..sort((a, b) => a.plan.index.compareTo(b.plan.index));
+  }
+
+  /// Adds an alternative to the position [slotId], with the first free
+  /// letter, and returns that letter. The plan in use does not change
+  /// (F1.6).
+  ///
+  /// Throws a [StateError] if the position already has 4 plans.
+  Future<Plan> addPlan({
+    required EntityId tripId,
+    required EntityId slotId,
+    required String name,
+    PlaceSnapshot? place,
+    DateTime? now,
+  }) {
+    final trimmed = _checkedName(name);
+    final createdAt = (now ?? DateTime.now()).toUtc().toIso8601String();
+    return _store.atomically(() async {
+      final plan =
+          _freePlan(await _store.list(EntityKinds.stop, parentId: slotId)) ??
+          (throw StateError('A stop has at most ${Plan.values.length} plans'));
+      await _store.create(
+        entity: EntityKinds.stop,
+        id: EntityId.generate(),
+        tripId: tripId,
+        fields: _newStop(
+          slotId: slotId,
+          plan: plan,
+          name: trimmed,
+          place: place,
+          durationMin: defaultDurationMin,
+          createdAt: createdAt,
+        ),
+      );
+      return plan;
+    });
+  }
+
+  /// Puts [plan] in use at the position [slotId]: its stop takes the place
+  /// of the other one in the day, and the times follow (F1.3, F1.6).
+  ///
+  /// Throws a [StateError] if the position has no such plan.
+  Future<void> setActivePlan(EntityId slotId, Plan plan) =>
+      _store.atomically(() async {
+        final plans = await _store.list(EntityKinds.stop, parentId: slotId);
+        if (!plans.any((stop) => _plan(stop.fields['plan']) == plan)) {
+          throw StateError('No plan ${plan.name} at ${slotId.value}');
+        }
+        await _store.set(slotId, {'activePlan': plan.name});
+      });
+
+  /// Removes the alternative [stopId]; [restorePlan] brings it back.
+  ///
+  /// Throws a [StateError] for the plan in use: another one is chosen first.
+  Future<void> deletePlan(EntityId stopId) => _store.atomically(() async {
+    final stop = await _store.read(stopId);
+    if (stop == null || stop.isDeleted) {
+      throw StateError('Plan ${stopId.value} does not exist');
+    }
+    final slot = await _store.read(_slotOf(stop));
+    if (slot != null &&
+        _plan(slot.fields['activePlan']) == _plan(stop.fields['plan'])) {
+      throw StateError('The plan in use cannot be removed');
+    }
+    await _store.delete(stopId);
+  });
+
+  /// Brings back the removed alternative [stopId] (PRD 9.5). If its letter
+  /// went to another plan in the meantime, it takes the first free one.
+  ///
+  /// Returns false, changing nothing, if the position already has 4 plans.
+  Future<bool> restorePlan(EntityId stopId) => _store.atomically(() async {
+    final stop = await _store.read(stopId);
+    if (stop == null || !stop.isDeleted) {
+      throw StateError('Plan ${stopId.value} is not removed');
+    }
+    final others = await _store.list(EntityKinds.stop, parentId: _slotOf(stop));
+    final letter = _plan(stop.fields['plan']);
+    final plan = others.any((other) => _plan(other.fields['plan']) == letter)
+        ? _freePlan(others)
+        : letter;
+    if (plan == null) return false;
+    await _store.restore(stopId);
+    if (plan != letter) await _store.set(stopId, {'plan': plan.name});
+    return true;
+  });
 
   /// Changes the name of a stop.
   Future<void> rename(EntityId stopId, String name) =>
@@ -494,6 +581,41 @@ class StopRepository {
   }
 
   static Plan _plan(Object? value) => Plan.values.asNameMap()[value] ?? Plan.a;
+
+  /// The first letter no plan of [stops] has; null when all are taken.
+  static Plan? _freePlan(List<StoredEntity> stops) {
+    final taken = {for (final stop in stops) _plan(stop.fields['plan'])};
+    return Plan.values.where((plan) => !taken.contains(plan)).firstOrNull;
+  }
+
+  static EntityId _slotOf(StoredEntity stop) =>
+      EntityId(stop.fields['slotId']! as String);
+
+  /// The fields of a new stop under one plan of a position.
+  static Map<String, Object?> _newStop({
+    required EntityId slotId,
+    required Plan plan,
+    required String name,
+    required int durationMin,
+    required String createdAt,
+    PlaceSnapshot? place,
+    StopKind? kind,
+  }) => {
+    'slotId': slotId.value,
+    'plan': plan.name,
+    'kind': (kind ?? (place == null ? StopKind.free : StopKind.place)).name,
+    'place': place?.toJson(),
+    'name': name,
+    'startTime': null,
+    'timeFixed': false,
+    'durationMin': durationMin,
+    'estimatedCost': null,
+    'links': const <String>[],
+    'status': StopStatus.planned.name,
+    'visitedAt': null,
+    'noteId': null,
+    'createdAt': createdAt,
+  };
 
   static String _checkedName(String name) {
     final trimmed = name.trim();

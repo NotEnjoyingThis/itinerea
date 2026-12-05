@@ -77,10 +77,13 @@ IconData placeIcon(String? category) {
 /// places.
 class AddStopSheet extends ConsumerStatefulWidget {
   /// Creates the sheet; [near] steers the search towards the day.
-  const AddStopSheet({this.near, this.name, super.key});
+  const AddStopSheet({this.near, this.name, this.title, super.key});
 
   /// Where the day takes place, to find nearby places first.
   final Coordinates? near;
+
+  /// Title of the sheet; by default it says what the sheet does.
+  final String? title;
 
   /// Name of the stop whose place is searched; null to add a new stop.
   final String? name;
@@ -200,7 +203,8 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            widget.name == null ? l10n.stopAdd : l10n.stopFindPlace,
+            widget.title ??
+                (widget.name == null ? l10n.stopAdd : l10n.stopFindPlace),
             style: theme.textTheme.titleMedium,
           ),
           const SizedBox(height: 12),

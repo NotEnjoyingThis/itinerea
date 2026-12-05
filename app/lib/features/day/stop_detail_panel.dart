@@ -22,6 +22,7 @@ import '../trips/trip_providers.dart';
 import 'add_stop_sheet.dart';
 import 'day_schedule.dart';
 import 'place_details_actions.dart';
+import 'plans_sheet.dart';
 import 'schedule_text.dart';
 import 'stop_repository.dart';
 
@@ -168,9 +169,24 @@ class StopDetailPanel extends ConsumerWidget {
           Row(
             children: [
               Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(stop.name, style: theme.textTheme.titleMedium),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // With alternatives, which plan these details are of.
+                    if (stop.planCount > 1)
+                      Text(
+                        l10n.planLabel(stop.plan.name.toUpperCase()),
+                        key: const Key('stopPlanLetter'),
+                        style: theme.textTheme.labelSmall,
+                      ),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        stop.name,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               IconButton(
@@ -314,6 +330,18 @@ class StopDetailPanel extends ConsumerWidget {
                 ),
             ],
           ),
+          const SizedBox(height: 12),
+          // The plans of the stop, also to add the first alternative (F1.6).
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('stopPlans'),
+              onPressed: () =>
+                  showPlans(context, tripId: tripId, dayId: dayId, stop: stop),
+              icon: const Icon(Icons.swap_horiz_rounded),
+              label: Text(l10n.stopPlans(stop.planCount - 1)),
+            ),
+          ),
           if (stop.place case final PlaceSnapshot place) ...[
             const SizedBox(height: 20),
             _PlaceInfo(
@@ -443,7 +471,11 @@ class StopDetailPanel extends ConsumerWidget {
                   foregroundColor: theme.colorScheme.error,
                 ),
                 icon: const Icon(Icons.delete_outline_rounded),
-                label: Text(l10n.actionDelete),
+                label: Text(
+                  stop.planCount > 1
+                      ? l10n.stopDeleteAllPlans
+                      : l10n.actionDelete,
+                ),
               ),
             ],
           ),

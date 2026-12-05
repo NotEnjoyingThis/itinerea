@@ -654,6 +654,14 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - **Regola dei costi:** il budget si aggiorna in automatico **solo per gli elementi prenotati o già pagati**. Il costo stimato di un piano non prenotato resta visibile come stima, ma entra nel budget solo quando l'utente registra una spesa.
 - Una spesa già sostenuta (per esempio il biglietto pagato del piano A) **resta nel budget** anche se si passa a un altro piano: i soldi sono comunque spesi.
 - I piani non attivi restano visibili in modo discreto, per esempio "+2 alternative".
+- **Come funziona in M3, per le tappe (05/12/2026):**
+  - un solo foglio "Piani", aperto dal chip "+N ⇄" sulla riga della tappa (FL2: chip → piano = 2 tocchi) o da "Alternative" nel dettaglio, che c'è anche senza alternative; il piano in uso ha l'accento tenue;
+  - "Aggiungi un'alternativa" usa la ricerca delle tappe (luogo trovato o solo nome); la nuova alternativa prende la prima lettera libera e **non diventa attiva**;
+  - un'alternativa non attiva si rimuove con "Ripristina"; se nel frattempo la sua lettera è stata riusata torna con la prima libera, e con 4 piani già presenti il ripristino è rifiutato con un messaggio. Il piano in uso non si rimuove dal foglio;
+  - ogni piano ha i suoi dati, stato compreso: una tappa **visitata** resta sul suo piano, e cambiarlo chiede conferma;
+  - con alternative, il dettaglio dice quale piano mostra ("Piano B") e "Elimina" diventa **"Elimina tappa (tutti i piani)"**;
+  - il chip ha un'etichetta per gli screen reader ("2 alternative, cambia piano") e un'area da toccare di 48 dp; in una riga stretta per il testo grande va sotto la durata.
+  - Piani delle tratte: M4. Regola dei costi sul budget: M5, con le spese.
 
 **CA**
 - Passando dal piano A al piano B su una tappa, gli orari successivi si ricalcolano e il budget cambia solo se il piano B ha una prenotazione o una spesa registrata.
@@ -1070,7 +1078,7 @@ Il conteggio parte dalla schermata del Giorno (S03), salvo dove indicato. La dig
 | FL7 | **Cambiare percorso a una tratta** | Tocco la tratta → "Modifica percorso" → trascino → "Salva" | 3 + trascinamento |
 | FL8 | **Da un giorno in poi: Roadtrip** | Menu del giorno "⋯" → "Da qui: Roadtrip" → scelgo auto o moto (dalla Fase 2: il veicolo salvato, F2.5) | 3 |
 | FL9 | **Spostare una tappa in un altro giorno** | Tengo premuto sulla tappa → "Sposta a…" → scelgo il giorno (su desktop: trascino sul giorno nella colonna a sinistra) | 2–3 |
-**Verificati con test automatici (M3, 16/11/2026):** FL8 in 3 tocchi e FL9 in 3 tocchi su telefono. **FL1 in M3** è "+" → scrivo il nome → tocco il luogo trovato (2 tocchi più la digitazione; una tappa libera: "+" → nome → "Aggiungi solo il nome", sempre 2). Manca il menu a tre scelte del "+", che arriva con spese e prenotazioni (M5); a quel punto FL1 torna ai 3 tocchi previsti.
+**Verificati con test automatici (M3, 16/11/2026):** FL8 in 3 tocchi e FL9 in 3 tocchi su telefono. **FL2** in 2 tocchi (05/12/2026). **FL1 in M3** è "+" → scrivo il nome → tocco il luogo trovato (2 tocchi più la digitazione; una tappa libera: "+" → nome → "Aggiungi solo il nome", sempre 2). Manca il menu a tre scelte del "+", che arriva con spese e prenotazioni (M5); a quel punto FL1 torna ai 3 tocchi previsti.
 
 ### 7.6 Prima apertura
 

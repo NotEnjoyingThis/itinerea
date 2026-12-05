@@ -38,6 +38,12 @@ final dayStopsProvider = FutureProvider.family<List<DayStop>, EntityId>(
       (await ref.watch(stopRepositoryProvider.future)).stopsOfDay(dayId),
 );
 
+/// The plans (A to D) of a position of a day, by letter (F1.6).
+final stopPlansProvider = FutureProvider.family<List<DayStop>, EntityId>(
+  (ref, slotId) async =>
+      (await ref.watch(stopRepositoryProvider.future)).plansOf(slotId),
+);
+
 /// Refreshes everything shown about a trip after its dates, its time zone or
 /// its segments changed. The stops of every day are read again too: days
 /// may have been removed and their stops moved.

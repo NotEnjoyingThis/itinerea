@@ -160,7 +160,7 @@
   "placeDetailsOffline": "Senza connessione non si possono scaricare orari e contatti.",
   "placeDetailsBusy": "Il servizio è occupato. Riprova tra poco.",
   "placeDetailsFailed": "Non sono riuscito a scaricare orari e contatti. Riprova tra poco.",
-  "stopAlternatives": "{count, plural, =1{1 alternativa} other{{count} alternative}}",
+  "stopAlternatives": "{count, plural, =1{1 alternativa, cambia piano} other{{count} alternative, cambia piano}}",
   "datesChangeStopsTitle": "Tappe nei giorni che togli",
   "datesChangeStopsBody": "{count, plural, =1{1 tappa è nei giorni che verranno tolti. Cosa ne faccio?} other{{count} tappe sono nei giorni che verranno tolti. Cosa ne faccio?}}",
   "datesChangeMove": "Sposta nell'ultimo giorno",
@@ -190,5 +190,17 @@
   "todayNow": "{stop}, dalle {time}",
   "todayNoMore": "Nessun'altra tappa oggi",
   "todayNoStops": "Nessuna tappa oggi",
-  "todayWarning": "{stop}: {warning}"
+  "todayWarning": "{stop}: {warning}",
+  "plansTitle": "Piani per {stop}",
+  "planLabel": "Piano {letter}",
+  "planInUse": "In uso",
+  "planAdd": "Aggiungi un'alternativa",
+  "planRemove": "Rimuovi questa alternativa",
+  "planRemoved": "Piano {letter} rimosso",
+  "planRestoreFull": "Ci sono già 4 piani: rimuovine uno per ripristinare questo",
+  "planVisitedTitle": "Cambiare piano?",
+  "planVisitedBody": "Hai visitato questa tappa con il piano {letter}. Vuoi usare comunque un altro piano?",
+  "planChange": "Cambia piano",
+  "stopPlans": "{count, plural, =0{Alternative} other{Alternative ({count})}}",
+  "stopDeleteAllPlans": "Elimina tappa (tutti i piani)"
 }
