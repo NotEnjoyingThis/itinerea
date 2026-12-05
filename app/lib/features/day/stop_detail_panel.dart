@@ -42,7 +42,6 @@ String formatDuration(AppLocalizations l10n, int minutes) {
 ///
 /// Shown as a panel from the bottom on phones and beside the day on wide
 /// screens (PRD 7.1).
-// TODO(M3 F1.6): plans A-D.
 // TODO(M5 F1.8): attachments.
 class StopDetailPanel extends ConsumerWidget {
   /// Creates the details of the stop at [slotId] of [dayId].

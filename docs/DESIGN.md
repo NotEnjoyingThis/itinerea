@@ -119,7 +119,7 @@ Un'icona non compare mai da sola quando il significato non è ovvio: ha un testo
 - **Eliminare e riordinare una tappa.** Il **trascinamento** parte dalla maniglia a destra della riga; la **pressione prolungata** sulla riga apre "Sposta a…" ed "Elimina" (FL9). Eliminare non chiede conferma: compare un messaggio con **"Ripristina"**, che rimette la tappa dov'era (PRD 9.5).
 - **Etichette di onestà (T4).** Un chip con bordo tratteggiato e testo secondario: "Stima", "Inserito a mano", "Orari salvati il 12/03". Stesso aspetto in tutta l'app. Per i dati offline il chip usa il colore "Offline".
 - **Indicatore dei piani A–D.** Un chip "+2" con l'icona delle **due frecce di scambio** sulla riga della tappa; toccandolo si apre l'elenco dei piani e il piano attivo ha l'accento tenue (FL2 resta a 2 tocchi). Non si usa un'icona a forma di biforcazione, che farebbe pensare al percorso: i piani alternativi di una tappa e i percorsi alternativi di una tratta sono due cose diverse e hanno segni diversi.
-- **Avvisi del giorno.** Una fascia in cima alla lista con il colore "Avviso": una frase, un'azione ("Mostra", "Sistema").
+- **Avvisi del giorno.** Una fascia in cima alla lista con il colore "Avviso": una frase, un'azione ("Mostra", "Sistema"). **Arriva in M5** con meteo e prenotazioni (deciso il 05/12/2026); fino ad allora gli avvisi stanno nelle righe delle tappe, nel loro dettaglio e nella card "Oggi".
 - **Stati vuoti ed errori (PRD 7.7).** Un'icona, una frase che dice cosa manca, un'azione. Mai una schermata bianca, mai un errore senza indicare cosa fare.
 
 ## 7. Layout adattivo

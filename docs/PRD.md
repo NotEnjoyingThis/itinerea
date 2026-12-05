@@ -1078,7 +1078,7 @@ Il conteggio parte dalla schermata del Giorno (S03), salvo dove indicato. La dig
 | FL7 | **Cambiare percorso a una tratta** | Tocco la tratta → "Modifica percorso" → trascino → "Salva" | 3 + trascinamento |
 | FL8 | **Da un giorno in poi: Roadtrip** | Menu del giorno "⋯" → "Da qui: Roadtrip" → scelgo auto o moto (dalla Fase 2: il veicolo salvato, F2.5) | 3 |
 | FL9 | **Spostare una tappa in un altro giorno** | Tengo premuto sulla tappa → "Sposta a…" → scelgo il giorno (su desktop: trascino sul giorno nella colonna a sinistra) | 2–3 |
-**Verificati con test automatici (M3, 16/11/2026):** FL8 in 3 tocchi e FL9 in 3 tocchi su telefono. **FL2** in 2 tocchi (05/12/2026). **FL1 in M3** è "+" → scrivo il nome → tocco il luogo trovato (2 tocchi più la digitazione; una tappa libera: "+" → nome → "Aggiungi solo il nome", sempre 2). Manca il menu a tre scelte del "+", che arriva con spese e prenotazioni (M5); a quel punto FL1 torna ai 3 tocchi previsti.
+**Verificati con test automatici (M3, 16/11/2026):** FL8 in 3 tocchi e FL9 in 3 tocchi su telefono. **FL2** in 2 tocchi (05/12/2026). **FL1 in M3** è "+" → scrivo il nome → tocco il luogo trovato (2 tocchi più la digitazione; una tappa libera: "+" → nome → "Aggiungi solo il nome", sempre 2). Manca il menu a tre scelte del "+", che arriva con spese e prenotazioni (M5); a quel punto FL1 torna ai 3 tocchi previsti. **Chiusura di M3 (05/12/2026):** i conteggi di FL1, FL2, FL8 e FL9 sono verificati insieme da `app/test/acceptance/flows_test.dart`, che segna anche i flussi delle milestone successive. **FL9 su desktop** (trascinare la tappa sul giorno nella colonna a sinistra) arriva con M4 (deciso il 05/12/2026); fino ad allora anche su desktop si usa "Sposta a…", in 3 tocchi.
 
 ### 7.6 Prima apertura
 

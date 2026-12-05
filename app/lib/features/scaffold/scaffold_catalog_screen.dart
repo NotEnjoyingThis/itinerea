@@ -14,8 +14,9 @@ import 'scaffold_entries.dart';
 final scaffoldCatalogEnabledProvider = Provider<bool>((ref) => kDebugMode);
 
 /// Developer list of every placeholder screen. Debug builds only.
-// TODO(M3 F1.1): the real navigation replaces this list for phase 1 screens;
-// the screens of phases 2-4 stay here until their phase starts.
+///
+/// A screen leaves the list when its milestone or phase builds it and the
+/// real navigation reaches it: S01-S04 left with M3.
 class ScaffoldCatalogScreen extends StatelessWidget {
   /// Creates the developer list.
   const ScaffoldCatalogScreen({super.key});

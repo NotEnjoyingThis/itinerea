@@ -93,7 +93,9 @@ enum LegMode {
 
 /// A position in a day, separate from the stop that fills it so that a
 /// position can have alternative plans (PRD 8.3).
-// TODO(M3 F1.2): ordering with fractional keys. TODO(M3 F1.6): plans.
+///
+/// StopRepository orders positions with fractional keys (F1.2) and keeps
+/// their plans A to D (F1.6).
 class StopSlot extends SyncedEntity {
   /// Creates a position.
   const StopSlot({
