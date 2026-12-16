@@ -1749,7 +1749,7 @@ Le milestone delle Fasi 2–4 si definiscono alla fine della Fase 1, con lo stes
 | R11 | Progetto molto grande per una persona sola | Alto | Ordine rigoroso delle fasi, MVP piccolo, CLAUDE.md che vieta di anticipare le fasi |
 | R12 | Google Play: trovare 12 tester per 14 giorni | Basso | Cercarli durante la beta (M6) |
 | R13 | Nome "Itinerea" troppo simile a marchi esistenti, in particolare "Itinera" (app di viaggio, marchio registrato negli USA per servizi di viaggio) | Medio | Controllo su TMview (UE e Italia) prima della 1.0; l'app è distribuita in Europa e non negli store Apple |
-| R14 | `vector_map_tiles`: ultima versione stabile dell'agosto 2024, sviluppo attuale solo in beta | Medio (mappa) | **Provato in M1: funziona con limiti** (16.3). Si usa la 9.0.0-beta.13 in modalità `raster`, con versione fissata. Resta il rischio di dipendere da una beta mantenuta da una sola persona; piano B: pacchetto `maplibre` o tile raster per la mappa online |
+| R14 | `vector_map_tiles`: ultima versione stabile dell'agosto 2024, sviluppo attuale solo in beta | Medio (mappa) | **Provato in M1: funziona con limiti** (16.3). Si usa la 9.0.0-beta.13 in modalità `raster`, con versione fissata. Resta il rischio di dipendere da una beta mantenuta da una sola persona; piano B: tile raster per la mappa online. **`maplibre` 0.4.1 valutato ed escluso il 06/12/2026** (16.3): si riconsidera all'inizio di F2.8 con tre condizioni (User-Agent impostabile, riserva per i PC senza Vulkan, compilazione dal sorgente provata) |
 | R15 | Schemi di tile diversi tra mappa online e offline | Medio | Usare OpenFreeMap sia online sia offline (stesso schema OpenMapTiles e stesso stile). **Verificato in M1** (16.3): con le tile di OpenFreeMap salvate in locale e lo stile `liberty` salvato in locale la mappa offline è identica a quella online. Offline manca solo il rilievo ombreggiato (livello raster visibile sotto lo zoom 7) |
 | R16 | Identificativo dell'app Android (`applicationId`) non modificabile dopo la pubblicazione su Google Play e F-Droid | Medio | Deciso: `io.github.notenjoyingthis.itinerea` (12/11/2026). Non va più cambiato. |
 | R17 | Nominatim pubblico: il limite di una richiesta al secondo vale per la **somma di tutti gli utenti** dell'app, e il servizio deve potersi cambiare **senza aggiornare l'app** (5.6) | Medio (orari e contatti) | Da M3: una sola richiesta per luogo scelto, cache di 30 giorni, nessuna richiesta automatica. Prima della beta (M6), **senza server centrale e senza identificativi dell'utente** (vincolo dell'utente, 16/11/2026): un modo per cambiare o spegnere il servizio, per esempio un file di configurazione statico nel repository letto al massimo una volta al giorno; la soluzione si propone all'utente quando ci si arriva. Indirizzo configurabile dall'utente (F1.15). Con molti utenti: istanza dell'utente, oppure tag dei luoghi da un'altra fonte (Overpass, pacchetti dati). Senza Nominatim la ricerca funziona lo stesso: mancano solo orari e contatti, che restano scrivibili a mano |
@@ -1800,16 +1800,24 @@ Proposta: tenere `flutter_map` + `vector_map_tiles` 9 beta in modalità `raster`
 
 Obiettivo: rimisurare la mappa su un telefono Android vero, con `flutter_map` 8.4.0 (uscito il 01/12/2026) e `vector_map_tiles` 9.0.0-beta.13, ancora l'ultima versione utilizzabile: la 10.0.0-beta richiede `latlong2` ^0.9. Poi confrontarla con `maplibre` 0.4.1, che dal 18/11/2026 funziona anche su Windows, Linux e macOS. Criteri di esclusione di `maplibre` decisi dall'utente: la libreria nativa deve compilarsi dal sorgente per F-Droid, e deve esserci un piano di riserva per i PC senza Vulkan.
 
-`flutter_map` 8.4.0 + `vector_map_tiles` 9.0.0-beta.13 in modalità `raster`, stessa misura automatica di M1:
+`flutter_map` 8.4.0 + `vector_map_tiles` 9.0.0-beta.13 in modalità `raster`, stessa misura automatica di M1, **senza la griglia di sfondo** (vedi sotto):
 
-| Misura | Windows (PC di sviluppo) | Telefono Android vero | Linux (runner CI) |
+| Misura | Windows (PC di sviluppo) | Telefono Android vero | Linux (runner CI, senza scheda grafica) |
 |---|---|---|---|
-| Caricamento dello stile | 0,42–0,49 s | da misurare | da misurare |
-| Spostamento | 51 fps | da misurare | da misurare |
-| Zoom continuo | 51 fps | da misurare | da misurare |
-| Memoria del processo (inizio → fine) | 155 → 225 MB | da misurare | da misurare |
+| Caricamento dello stile | 0,40–0,55 s | da misurare | 0,16–0,34 s |
+| Spostamento | 55 fps, nessun fotogramma oltre 16 ms | da misurare | 21 fps |
+| Zoom continuo | 55 fps | da misurare | 33 fps |
+| Memoria del processo (inizio → fine) | 149 → 218 MB | da misurare | 602 → 1.024 MB |
 
-Su Windows la mappa è nitida, con etichette, tracciato, segnaposto e attribuzione. I numeri sono vicini a quelli di M1 (53–61 fps, 165 → 220 MB); lo zoom risulta un po' più lento (51 fps contro 58–61), misurato con altri programmi aperti.
+**Griglia di sfondo di `flutter_map` 8.4.** La nuova versione disegna di default una griglia sotto i livelli (`MapOptions.backgroundGridOptions`). Sotto la mappa vettoriale non si vede, ma rallenta il disegno:
+- Windows: con la griglia 51 fps e 60 fotogrammi oltre 16 ms in 10 s di spostamento; senza, 55 fps e nessuno;
+- Linux (CI): con la griglia 6,6 fps in spostamento e 21,5 in zoom; senza, 21 e 33 fps, come in M1 (23 e 32).
+
+Nell'app la mappa si crea quindi con `backgroundGridOptions: null`.
+
+Su Windows la mappa è nitida, con etichette, tracciato, segnaposto e attribuzione; i numeri sono vicini a quelli di M1 (53–61 fps, 165 → 220 MB). Su Linux la modalità `vector` resta inutilizzabile (1,3 fps in spostamento, 8 in zoom).
+
+Peso nell'APK (build `release` arm64 del prototipo, 16,3 MB in tutto): il codice dei pacchetti della mappa vale circa 0,6 MB non compressi (`vector_tile_renderer` 218 KB, `flutter_map` 179 KB, `vector_map_tiles` 140 KB, `protobuf` 66 KB).
 
 Cosa dicono la documentazione e il codice di `maplibre` 0.4.1, letti il 05/12/2026 (nessuna build ancora):
 - **Motore:** `mln-rs`, porting in Rust di MapLibre Native, raggiunto da una C API che il suo progetto chiama "experimental" (`maplibre-native-ffi`). Versioni 0.x: "any release can break the API, the ABI, or documented behavior".
@@ -1821,7 +1829,7 @@ Cosa dicono la documentazione e il codice di `maplibre` 0.4.1, letti il 05/12/20
   - **nessuna riserva documentata.**
 - **User-Agent:** la documentazione del plugin dice "Headers that the platform manages, such as `Host`, `User-Agent` or `Range`, can't be set". La C API ha l'opzione `user_agent`, ma il plugin non la espone. È in conflitto con 5.4 (User-Agent identificativo in ogni richiesta) e con le condizioni di OpenFreeMap per i download offline (5.6).
 
-Proposta, da decidere: **escludere `maplibre` per M4**, per lo User-Agent e per la mancanza di una riserva senza Vulkan. Va ricontrollato all'inizio di F2.8, o quando il plugin esporrà lo User-Agent e un'alternativa a Vulkan.
+**Deciso dall'utente (06/12/2026): `maplibre` è escluso.** Si resta su `flutter_map` + `vector_map_tiles` 9.0.0-beta.13 in modalità `raster`, con versione fissata; R14 resta aperto. `maplibre` si riconsidera all'inizio di F2.8, solo se valgono tre condizioni: lo User-Agent si può impostare; c'è una riserva per i PC senza Vulkan; la compilazione della libreria nativa dal sorgente è stata provata.
 
 **Prova 2 — Mappa offline di una piccola regione (R3, R15) — 13/11/2026 — funziona con limiti; strada da decidere**
 
