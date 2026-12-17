@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import '../../core/database/entity_store.dart';
+import '../../core/models/entity_kinds.dart';
+import '../../core/models/ids.dart';
+import '../../core/models/place.dart';
+import '../../core/models/stop.dart';
+import '../../core/models/time.dart';
+import '../../core/models/trip.dart';
+import '../trips/trip_plan.dart';
+import 'stop_repository.dart';
+
+/// What is known about a duration entered by hand (F1.4).
+enum ManualDuration {
+  /// The duration was not entered by hand.
+  none,
+
+  /// Entered for the stops the leg links now.
+  valid,
+
+  /// Entered for other stops or other places: it still counts in the times,
+  /// but is to be checked again.
+  toCheck,
+}
+
+/// A leg as the day shows it: from one stop to the next one, with what is
+/// saved about it, if anything (PRD 8.3).
+class DayLeg {
+  /// Creates the leg from [from] to [to].
+  const DayLeg({
+    required this.from,
+    required this.to,
+    this.legId,
+    this.chosenMode,
+    this.durationMin,
+    this.manual = false,
+    this.manualFor,
+    this.departureTime,
+  });
+
+  /// Straight-line distance above which a leg of an itinerary is no longer
+  /// a walk by default: its means is to be chosen.
+  static const double walkLimitM = 3000;
+
+  /// Stop the leg starts from: the one of the active plan of its position.
+  final DayStop from;
+
+  /// Stop the leg ends at.
+  final DayStop to;
+
+  /// Saved leg; null if nothing is saved about it.
+  final EntityId? legId;
+
+  /// Means chosen by the user; null for the one of the day ([modeIn]).
+  final LegMode? chosenMode;
+
+  /// Duration in minutes; null when unknown.
+  final int? durationMin;
+
+  /// True if [durationMin] was entered by hand.
+  final bool manual;
+
+  /// What the duration entered by hand was written for.
+  final LegEndpoints? manualFor;
+
+  /// Departure entered by hand, for a means with a timetable.
+  final LocalTime? departureTime;
+
+  /// The means of the leg when the user did not choose one (F1.4): car or
+  /// motorbike in a roadtrip; on foot in an itinerary, unless both stops
+  /// have coordinates more than [walkLimitM] apart in a straight line.
+  /// Null: to be chosen.
+  LegMode? defaultModeIn(SegmentInfo segment) {
+    if (segment.type == SegmentType.roadtrip) {
+      return segment.vehicleKind == VehicleKind.motorbike
+          ? LegMode.motorbike
+          : LegMode.car;
+    }
+    final a = from.place?.coordinates;
+    final b = to.place?.coordinates;
+    return a != null && b != null && a.distanceTo(b) > walkLimitM
+        ? null
+        : LegMode.walk;
+  }
+
+  /// How the leg is travelled in [segment]: the means chosen, otherwise the
+  /// one of the day. Null: to be chosen.
+  LegMode? modeIn(SegmentInfo segment) => chosenMode ?? defaultModeIn(segment);
+
+  /// Whether the duration entered by hand still fits the stops of now.
+  ManualDuration get manualDuration {
+    if (!manual || durationMin == null) return ManualDuration.none;
+    final written = manualFor;
+    return written == null || written == _endpointsNow
+        ? ManualDuration.valid
+        : ManualDuration.toCheck;
+  }
+
+  /// The stops of the leg and their places, as they are now.
+  LegEndpoints get _endpointsNow => LegEndpoints(
+    fromStopId: from.stopId,
+    toStopId: to.stopId,
+    fromPlace: _placeKey(from.place),
+    toPlace: _placeKey(to.place),
+  );
+
+  /// Identity of a place: its OpenStreetMap identifier, otherwise its
+  /// coordinates to about a metre; null without a place.
+  static String? _placeKey(PlaceSnapshot? place) {
+    if (place == null) return null;
+    if (place.osmId case final String osmId) return osmId;
+    final at = place.coordinates;
+    return at == null
+        ? null
+        : '${at.lat.toStringAsFixed(5)},${at.lon.toStringAsFixed(5)}';
+  }
+}
+
+/// Reads and writes the legs of a day (F1.4).
+///
+/// A leg is two entities, like a stop: the link between two positions
+/// (`LegSlot`) and the leg under one plan (`Leg`). They are saved only when
+/// the leg gets some data; a leg nobody changed is worked out from the order
+/// of the stops. A saved leg stays when the stops move, and is used again
+/// when the same two positions are neighbours again, in the same order and
+/// in the same day (PRD 8.3).
+class LegRepository {
+  /// Creates the repository on [_store].
+  const LegRepository(this._store);
+
+  /// Longest duration of a leg entered by hand: one day.
+  static const int maxDurationMin = 24 * 60;
+
+  final EntityStore _store;
+
+  /// The legs between the neighbouring [stops] of day [dayId], in order:
+  /// one less than the stops.
+  Future<List<DayLeg>> legsOfDay(EntityId dayId, List<DayStop> stops) async {
+    if (stops.length < 2) return const [];
+    final slots = await _slotsByPair(dayId);
+    return [
+      for (var i = 1; i < stops.length; i++)
+        await _toDayLeg(
+          stops[i - 1],
+          stops[i],
+          slots[(stops[i - 1].slotId, stops[i].slotId)],
+        ),
+    ];
+  }
+
+  /// Chooses how [leg] is travelled (F1.4). What was entered by hand for
+  /// the old means goes: the duration, and the departure if the new means
+  /// has no timetable.
+  ///
+  /// Returns the leg as it was if something entered by hand went, for
+  /// [restore]; otherwise null.
+  Future<DayLeg?> setMode({
+    required EntityId tripId,
+    required EntityId dayId,
+    required DayLeg leg,
+    required LegMode mode,
+    DateTime? now,
+  }) async {
+    if (mode == leg.chosenMode) return null;
+    final dropsDeparture = leg.departureTime != null && !mode.hasTimetable;
+    await _store.atomically(() async {
+      final id = await _legFor(tripId, dayId, leg, now);
+      await _store.set(id, {
+        'mode': mode.name,
+        'durationMin': null,
+        'manual': false,
+        'manualFor': null,
+        if (dropsDeparture) 'departureTime': null,
+      });
+    });
+    return leg.manualDuration != ManualDuration.none || dropsDeparture
+        ? leg
+        : null;
+  }
+
+  /// Puts back [previous], the leg as [setMode] returned it ("Restore",
+  /// PRD 9.5): means, duration and departure.
+  Future<void> restore({
+    required EntityId tripId,
+    required EntityId dayId,
+    required DayLeg previous,
+  }) => _store.atomically(() async {
+    final id = await _legFor(tripId, dayId, previous, null);
+    await _store.set(id, {
+      'mode': previous.chosenMode?.name,
+      'durationMin': previous.durationMin,
+      'manual': previous.manual,
+      'manualFor': _endpointsJson(previous.manualFor),
+      'departureTime': previous.departureTime?.toIso(),
+    });
+  });
+
+  /// Enters the duration of [leg] by hand, in minutes, for the stops it
+  /// links now. The duration is for [mode], which the leg keeps from now on.
+  ///
+  /// Throws an [ArgumentError] for a duration outside 0–24 hours.
+  Future<void> setDuration({
+    required EntityId tripId,
+    required EntityId dayId,
+    required DayLeg leg,
+    required LegMode mode,
+    required int minutes,
+    DateTime? now,
+  }) async {
+    if (minutes < 0 || minutes > maxDurationMin) {
+      throw ArgumentError.value(minutes, 'minutes', 'Not a duration');
+    }
+    await _store.atomically(() async {
+      final id = await _legFor(tripId, dayId, leg, now);
+      await _store.set(id, {
+        'mode': mode.name,
+        'durationMin': minutes,
+        'manual': true,
+        'manualFor': _endpointsJson(leg._endpointsNow),
+      });
+    });
+  }
+
+  /// Removes the duration of [leg] entered by hand; the means stays.
+  Future<void> clearDuration(DayLeg leg) async {
+    final id = leg.legId;
+    if (id == null) return;
+    await _store.set(id, {
+      'durationMin': null,
+      'manual': false,
+      'manualFor': null,
+    });
+  }
+
+  /// Confirms the duration of [leg] entered by hand for the stops it links
+  /// now ("It is still right"): it is no longer to be checked.
+  Future<void> confirmDuration(DayLeg leg) async {
+    final id = leg.legId;
+    if (id == null || leg.manualDuration == ManualDuration.none) return;
+    await _store.set(id, {'manualFor': _endpointsJson(leg._endpointsNow)});
+  }
+
+  /// Sets the departure of [leg] by hand, or removes it with null.
+  ///
+  /// Throws a [StateError] if the means chosen for the leg has no timetable.
+  Future<void> setDepartureTime(DayLeg leg, LocalTime? time) async {
+    final id = leg.legId;
+    if (id == null || !(leg.chosenMode?.hasTimetable ?? false)) {
+      throw StateError('Only a means with a timetable has a departure');
+    }
+    await _store.set(id, {'departureTime': time?.toIso()});
+  }
+
+  /// The saved leg of the active plan between the positions of [leg],
+  /// created with its link if missing.
+  Future<EntityId> _legFor(
+    EntityId tripId,
+    EntityId dayId,
+    DayLeg leg,
+    DateTime? now,
+  ) async {
+    final createdAt = (now ?? DateTime.now()).toUtc().toIso8601String();
+    // Read again: the leg may have been saved since the day was read.
+    final slot = (await _slotsByPair(dayId))[(leg.from.slotId, leg.to.slotId)];
+    final EntityId slotId;
+    final Plan plan;
+    if (slot != null) {
+      if (await _activeLeg(slot) case final saved?) return saved.id;
+      slotId = slot.id;
+      plan = _plan(slot.fields['activePlan']);
+    } else {
+      slotId = EntityId.generate();
+      plan = Plan.a;
+      await _store.create(
+        entity: EntityKinds.legSlot,
+        id: slotId,
+        tripId: tripId,
+        fields: {
+          'dayId': dayId.value,
+          'fromSlotId': leg.from.slotId.value,
+          'toSlotId': leg.to.slotId.value,
+          'activePlan': plan.name,
+          'createdAt': createdAt,
+        },
+      );
+    }
+    final id = EntityId.generate();
+    await _store.create(
+      entity: EntityKinds.leg,
+      id: id,
+      tripId: tripId,
+      fields: {
+        'legSlotId': slotId.value,
+        'plan': plan.name,
+        'mode': null,
+        'routeProfile': null,
+        'route': null,
+        'transitSolution': null,
+        'durationMin': null,
+        'distanceM': null,
+        'manual': false,
+        'manualFor': null,
+        'departureTime': null,
+        'fuelCostEstimate': null,
+        'tollEstimate': null,
+        'bookingId': null,
+        'createdAt': createdAt,
+      },
+    );
+    return id;
+  }
+
+  /// The saved links of day [dayId], by pair of positions. If two devices
+  /// saved the same link offline, the first one created is used: the
+  /// identifiers are UUID v7, which grow with time.
+  // TODO(M6 F1.13): review this rule with the sync between devices.
+  Future<Map<(EntityId, EntityId), StoredEntity>> _slotsByPair(
+    EntityId dayId,
+  ) async {
+    final slots = await _store.list(EntityKinds.legSlot, parentId: dayId);
+    final byPair = <(EntityId, EntityId), StoredEntity>{};
+    for (final slot in slots..sort(_firstCreated)) {
+      if ((slot.fields['fromSlotId'], slot.fields['toSlotId']) case (
+        final String from,
+        final String to,
+      )) {
+        byPair.putIfAbsent((EntityId(from), EntityId(to)), () => slot);
+      }
+    }
+    return byPair;
+  }
+
+  /// The leg of the plan in use of [slot]; the first one created if two
+  /// devices saved one each.
+  Future<StoredEntity?> _activeLeg(StoredEntity slot) async {
+    final active = _plan(slot.fields['activePlan']);
+    final legs = await _store.list(EntityKinds.leg, parentId: slot.id);
+    return (legs.where((leg) => _plan(leg.fields['plan']) == active).toList()
+          ..sort(_firstCreated))
+        .firstOrNull;
+  }
+
+  Future<DayLeg> _toDayLeg(DayStop from, DayStop to, StoredEntity? slot) async {
+    final leg = slot == null ? null : await _activeLeg(slot);
+    if (leg == null) return DayLeg(from: from, to: to);
+    final fields = leg.fields;
+    return DayLeg(
+      from: from,
+      to: to,
+      legId: leg.id,
+      chosenMode: LegMode.values.asNameMap()[fields['mode']],
+      durationMin: switch (fields['durationMin']) {
+        final int minutes => minutes,
+        _ => null,
+      },
+      manual: fields['manual'] == true,
+      manualFor: _endpointsFrom(fields['manualFor']),
+      departureTime: switch (fields['departureTime']) {
+        final String time => LocalTime.parse(time),
+        _ => null,
+      },
+    );
+  }
+
+  static int _firstCreated(StoredEntity a, StoredEntity b) =>
+      a.id.value.compareTo(b.id.value);
+
+  static LegEndpoints? _endpointsFrom(Object? value) {
+    if (value is! Map<Object?, Object?>) return null;
+    String? text(String key) => switch (value[key]) {
+      final String text => text,
+      _ => null,
+    };
+    final from = text('fromStopId');
+    final to = text('toStopId');
+    if (from == null || to == null) return null;
+    return LegEndpoints(
+      fromStopId: EntityId(from),
+      toStopId: EntityId(to),
+      fromPlace: text('fromPlace'),
+      toPlace: text('toPlace'),
+    );
+  }
+
+  static Map<String, Object?>? _endpointsJson(LegEndpoints? endpoints) =>
+      endpoints == null
+      ? null
+      : {
+          'fromStopId': endpoints.fromStopId.value,
+          'toStopId': endpoints.toStopId.value,
+          'fromPlace': endpoints.fromPlace,
+          'toPlace': endpoints.toPlace,
+        };
+
+  static Plan _plan(Object? value) => Plan.values.asNameMap()[value] ?? Plan.a;
+}

@@ -20,6 +20,8 @@ import '../trips/trip_providers.dart';
 import '../trips/trip_repository.dart';
 import 'add_stop_sheet.dart';
 import 'day_schedule.dart';
+import 'leg_repository.dart';
+import 'leg_row.dart';
 import 'place_details_actions.dart';
 import 'plans_sheet.dart';
 import 'schedule_text.dart';
@@ -38,10 +40,9 @@ String dayTitle(BuildContext context, DaySummary day) {
   );
 }
 
-/// The day (S03): its heading and its stops in order, with their times and
-/// warnings (F1.3). Everything in a trip starts from here and comes back
-/// here (PRD 7.1).
-// TODO(M4 F1.4): legs between stops, counted in the times.
+/// The day (S03): its heading and its stops in order, with the legs between
+/// them, their times and warnings (F1.3, F1.4). Everything in a trip starts
+/// from here and comes back here (PRD 7.1).
 // TODO(M5 F1.11): weather in the heading.
 class DayView extends ConsumerStatefulWidget {
   /// Creates the view of [day].
@@ -51,7 +52,9 @@ class DayView extends ConsumerStatefulWidget {
     required this.days,
     required this.segments,
     required this.selectedSlot,
+    required this.selectedLeg,
     required this.onOpenStop,
+    required this.onOpenLeg,
     super.key,
   });
 
@@ -70,8 +73,15 @@ class DayView extends ConsumerStatefulWidget {
   /// Position whose details are open, highlighted in the list.
   final EntityId? selectedSlot;
 
+  /// Leg whose details are open, by its two positions, highlighted in the
+  /// list.
+  final (EntityId, EntityId)? selectedLeg;
+
   /// Called when a stop is tapped.
   final ValueChanged<DayStop> onOpenStop;
+
+  /// Called when a leg is tapped.
+  final ValueChanged<DayLeg> onOpenLeg;
 
   @override
   ConsumerState<DayView> createState() => DayViewState();
@@ -363,7 +373,9 @@ class DayViewState extends ConsumerState<DayView> {
       stops: shown,
       date: widget.day.date,
       dayStart: widget.day.startTime,
+      legs: ref.watch(dayLegsProvider(_dayId)).value ?? const [],
     );
+    final withoutDuration = legsWithoutDuration(schedule);
 
     // Heading of the day. The rows under the title hold what is known about
     // the day: when it starts, the kind of trip, the time zone and, from M5,
@@ -403,12 +415,12 @@ class DayViewState extends ConsumerState<DayView> {
                         ),
                       ),
                     ),
-                    // Until legs exist the times are only the stops (T4).
-                    if (shown.isNotEmpty)
+                    // Legs without a duration count 0 in the times (T4).
+                    if (withoutDuration > 0)
                       _Fact(
-                        key: const Key('dayTimesNote'),
+                        key: const Key('dayLegsWithoutDuration'),
                         icon: Icons.info_outline_rounded,
-                        text: l10n.dayTimesNote,
+                        text: l10n.dayLegsWithoutDuration(withoutDuration),
                       ),
                     if (isRoadtrip)
                       _Fact(
@@ -495,19 +507,37 @@ class DayViewState extends ConsumerState<DayView> {
               proxyDecorator: _lifted,
               itemBuilder: (context, index) {
                 final stop = shown[index];
-                return _StopRow(
+                final leg = schedule[index].legBefore;
+                // The leg that leads to a stop goes with it: the list
+                // moves stops, and the legs follow the new order.
+                return Column(
                   key: ValueKey(stop.slotId.value),
-                  scheduled: schedule[index],
-                  index: index,
-                  selected: stop.slotId == widget.selectedSlot,
-                  onTap: () => widget.onOpenStop(stop),
-                  onLongPress: () => _stopMenu(stop),
-                  onOpenPlans: () => showPlans(
-                    context,
-                    tripId: widget.tripId,
-                    dayId: _dayId,
-                    stop: stop,
-                  ),
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (leg != null)
+                      LegRow(
+                        scheduled: leg,
+                        mode: leg.leg.modeIn(segment),
+                        selected:
+                            widget.selectedLeg ==
+                            (leg.leg.from.slotId, leg.leg.to.slotId),
+                        onTap: () => widget.onOpenLeg(leg.leg),
+                      ),
+                    _StopRow(
+                      scheduled: schedule[index],
+                      index: index,
+                      selected: stop.slotId == widget.selectedSlot,
+                      onTap: () => widget.onOpenStop(stop),
+                      onLongPress: () => _stopMenu(stop),
+                      onOpenPlans: () => showPlans(
+                        context,
+                        tripId: widget.tripId,
+                        dayId: _dayId,
+                        stop: stop,
+                      ),
+                    ),
+                  ],
                 );
               },
             ),
@@ -601,7 +631,6 @@ class _StopRow extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     required this.onOpenPlans,
-    super.key,
   });
 
   final ScheduledStop scheduled;
@@ -693,29 +722,9 @@ class _StopRow extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (scheduled.freeBefore > 0)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.hourglass_empty_rounded,
-                        size: 16,
-                        color: quiet,
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          l10n.stopFreeTime(
-                            formatDuration(l10n, scheduled.freeBefore),
-                          ),
-                          key: Key('freeTime-${stop.slotId.value}'),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: quiet,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                FreeTimeLine(
+                  scheduled.freeBefore,
+                  key: Key('freeTime-${stop.slotId.value}'),
                 ),
               ListTile(
                 key: Key('stop-${stop.slotId.value}'),

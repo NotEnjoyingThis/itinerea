@@ -150,8 +150,11 @@ void main() {
       expect(startOf(tester, await stored(day, 'Uffizi')), '9:00 AM');
       expect(startOf(tester, await stored(day, 'Pranzo')), '10:00 AM');
       expect(startOf(tester, await stored(day, 'Duomo')), '11:30 AM');
-      // Honest about what the times count (T4).
-      expect(find.text('Times do not count travel'), findsOneWidget);
+      // Honest about what the times count (T4): the legs have no duration.
+      expect(
+        find.text('2 legs have no duration: the times leave them out'),
+        findsOneWidget,
+      );
       expect(find.text('Starts at 9:00 AM'), findsOneWidget);
     });
 

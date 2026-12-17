@@ -88,7 +88,14 @@ enum LegMode {
   taxi,
 
   /// Any other way.
-  other,
+  other;
+
+  /// True for the means that leave at a time of their own: public transport
+  /// and "other". Their departure can be entered by hand (F1.4).
+  bool get hasTimetable => switch (this) {
+    walk || car || motorbike || bike || taxi => false,
+    bus || train || metro || tram || ferry || plane || other => true,
+  };
 }
 
 /// A position in a day, separate from the stop that fills it so that a
@@ -247,8 +254,11 @@ class TransitSolution {
   final DateTime savedAt;
 }
 
-/// The link between two neighbouring positions of a day (PRD 8.3).
-// TODO(M4 F1.4): create, reuse and tombstone leg slots when stops move.
+/// The link from one position of a day to the next one (PRD 8.3).
+///
+/// It is saved only when its leg gets some data. It stays when the stops
+/// move, and comes back if the same two positions are neighbours again in
+/// the same order (see LegRepository).
 class LegSlot extends SyncedEntity {
   /// Creates a leg slot.
   const LegSlot({
@@ -275,8 +285,45 @@ class LegSlot extends SyncedEntity {
   final Plan activePlan;
 }
 
+/// The stops, and their places, a duration entered by hand was written for
+/// (F1.4). When the stops of the leg or their places change, the duration
+/// stays but is to be checked again.
+class LegEndpoints {
+  /// Creates the endpoints of a leg.
+  const LegEndpoints({
+    required this.fromStopId,
+    required this.toStopId,
+    this.fromPlace,
+    this.toPlace,
+  });
+
+  /// Stop the leg started from.
+  final EntityId fromStopId;
+
+  /// Stop the leg ended at.
+  final EntityId toStopId;
+
+  /// Place of the first stop: its OpenStreetMap identifier, otherwise its
+  /// coordinates; null for a stop without a place.
+  final String? fromPlace;
+
+  /// Place of the second stop, like [fromPlace].
+  final String? toPlace;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LegEndpoints &&
+      other.fromStopId == fromStopId &&
+      other.toStopId == toStopId &&
+      other.fromPlace == fromPlace &&
+      other.toPlace == toPlace;
+
+  @override
+  int get hashCode => Object.hash(fromStopId, toStopId, fromPlace, toPlace);
+}
+
 /// A leg: how one travels between two stops under one plan (PRD 8.3).
-// TODO(M4 F1.4): modes and manual durations. TODO(M4 F1.5): routes.
+// TODO(M4 F1.5): routes.
 class Leg extends SyncedEntity {
   /// Creates a leg.
   const Leg({
@@ -284,15 +331,17 @@ class Leg extends SyncedEntity {
     required super.createdAt,
     required super.createdBy,
     required this.legSlotId,
-    required this.mode,
     super.deletedAt,
     this.plan = Plan.a,
+    this.mode,
     this.routeProfile,
     this.route,
     this.transitSolution,
     this.durationMin,
     this.distanceM,
     this.manual = false,
+    this.manualFor,
+    this.departureTime,
     this.fuelCostEstimate,
     this.tollEstimate,
     this.bookingId,
@@ -304,8 +353,9 @@ class Leg extends SyncedEntity {
   /// Plan the leg belongs to.
   final Plan plan;
 
-  /// How the leg is travelled.
-  final LegMode mode;
+  /// How the leg is travelled, when the user chose it; null for the mode
+  /// of the day (F1.4).
+  final LegMode? mode;
 
   /// Route profile that replaces the one of the segment, if set.
   final RouteProfile? routeProfile;
@@ -324,6 +374,13 @@ class Leg extends SyncedEntity {
 
   /// True if the duration was entered by hand.
   final bool manual;
+
+  /// What the duration entered by hand was written for.
+  final LegEndpoints? manualFor;
+
+  /// Departure entered by hand, in the time zone of the day; only for the
+  /// means with a timetable ([LegMode.hasTimetable]).
+  final LocalTime? departureTime;
 
   /// Estimated fuel cost (phase 2).
   final Money? fuelCostEstimate;

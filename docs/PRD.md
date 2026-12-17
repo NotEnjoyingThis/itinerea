@@ -599,7 +599,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 #### F1.3 Orari automatici e avvisi
 **Requisiti**
 - La prima tappa del giorno inizia all'**orario di inizio della giornata** (default 9:00, modificabile nelle impostazioni e per singolo giorno). **L'orario di inizio non dipende dall'alloggio:** se l'alloggio manca, il giorno parte comunque dall'orario predefinito, oppure dall'orario della prima tappa se è fissato.
-- Gli orari si calcolano a catena: inizio della tappa precedente + durata + tempo della tratta = inizio della tappa successiva. **In M3 le tratte non esistono ancora**: gli orari si calcolano con le sole durate delle tappe, e la schermata del Giorno lo dice chiaramente ("Gli orari non contano i tempi di spostamento", T4) finché M4 non aggiunge le tratte.
+- Gli orari si calcolano a catena: inizio della tappa precedente + durata + tempo della tratta = inizio della tappa successiva. Una tratta senza durata conta 0, e la schermata del Giorno dice quante sono ("2 tratte senza durata: gli orari non le contano", T4). In M3, prima delle tratte, gli orari contavano le sole durate delle tappe e il Giorno diceva "Gli orari non contano i tempi di spostamento".
 - Le tappe **con prenotazione** e quelle con l'orario **fissato a mano** (lucchetto) hanno un orario **fisso**: il ricalcolo non le sposta.
 - Se cambiano una durata, una tratta o l'ordine delle tappe, le tappe successive **senza orario fisso** si ricalcolano da sole.
 - Se si arriva **prima** di una tappa a orario fisso, il tempo che avanza si mostra come **"tempo libero"** (usato dall'assistente, F3.1).
@@ -617,6 +617,11 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - avvisi: "Rischi di non arrivare in tempo per le 15:00" (tappa fissata), "Arrivi alle 12:45, ma il luogo chiude alle 12:30", "Arrivi alle 8:00, ma il luogo apre alle 8:15" (anche durante una pausa, con l'orario di riapertura), "Il luogo è chiuso in questo giorno". Si controlla solo l'ora di arrivo, non la fine della visita;
   - lettura degli orari di apertura: `24/7`; giorni della settimana, anche a intervalli e in elenco; mesi e date (`Apr-Oct`, `Dec 25`, `Dec 24-26`, `Dec 31-Jan 1`); una o più fasce, anche oltre mezzanotte; `off` e `closed`; regole separate da `;`, dove una regola successiva sostituisce le precedenti nei giorni che nomina. Le festività (`PH`, `SH`) sono ignorate e non danno mai avvisi. Tutto il resto è "non verificato";
   - in un viaggio senza date gli orari non si controllano: sotto gli orari compare "Imposta le date del viaggio per controllarli".
+- **Come funziona in M4, con le tratte (16/12/2026):**
+  - fine della tappa + durata della tratta = inizio della tappa successiva. Una tratta senza durata conta 0 e si conta nella nota del giorno e della card "Oggi", che sparisce quando tutte le tratte hanno una durata;
+  - una tratta con l'**orario di partenza** (mezzi con orario, F1.4) funziona come una tappa fissata: la partenza non si sposta. Se si arriva prima, il tempo che avanza è "tempo libero" sopra la tratta; se la tappa prima finisce dopo, avviso "Rischi di perdere la partenza delle 10:30";
+  - una tappa **saltata** non occupa tempo, ma le tratte ai suoi lati contano: di solito si passa di lì, e gli orari restano prudenti;
+  - una partenza dopo mezzanotte non si può fissare, come l'orario di una tappa.
 
 **CA**
 - Aumentando di 30 minuti la durata della tappa 2, le tappe 3 e 4 (non prenotate) slittano di 30 minuti, mentre la tappa 5 (prenotata alle 15:00) resta ferma e, se serve, compare l'avviso di ritardo.
@@ -629,6 +634,17 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - A piedi, in auto, in moto e in bici: durata e distanza calcolate (F1.5).
 - Mezzi pubblici in Fase 1: orario e durata **inseriti a mano**, con il biglietto allegato. Le soluzioni con orari automatici arrivano in F2.4.
 - Il mezzo predefinito dipende dal segmento: a piedi negli Itinerari; auto o moto nei Roadtrip, secondo il tipo di veicolo scelto per il segmento. In Fase 1 si sceglie solo il tipo (auto o moto); dalla Fase 2 il veicolo salvato con i suoi dati (F2.5).
+- **Come funziona in M4, passo 2 (16/12/2026):**
+  - tra due tappe vicine c'è sempre una tratta. Una tratta **si salva solo quando riceve un dato**: mezzo scelto, durata o orario inseriti a mano; dal passo 3 anche il percorso calcolato. Le altre si ricavano dall'ordine delle tappe;
+  - riordinando, le tratte salvate restano e si riusano se le stesse due tappe tornano vicine nello stesso giorno, anche dopo "Ripristina", ma **solo nella stessa direzione**: la tratta A→B non vale per B→A;
+  - il **mezzo predefinito** non si salva: auto o moto nei Roadtrip, secondo il segmento; a piedi negli Itinerari, ma **"da scegliere"** se entrambe le tappe hanno coordinate e distano più di 3 km in linea d'aria (la tratta resta senza durata, e dal passo 3 non si calcola). "Da qui: Roadtrip" (FL8) cambia da solo il mezzo delle tratte non scelte a mano;
+  - **durata inserita a mano**, da 0 a 24 ore in ore e minuti, con l'etichetta "Inserita a mano" (T4). Vale per il mezzo della tratta, che resta fissato;
+  - **cambiare mezzo cancella la durata a mano**, che valeva per il mezzo di prima, con "Ripristina" come per le tappe: tornano mezzo, durata e orario. L'orario di partenza resta se il nuovo mezzo ha un orario, altrimenti si cancella anche lui;
+  - se cambia una delle due tappe (cambio di piano, F1.6) o il suo luogo ("Cerca il luogo"), la durata a mano resta e conta negli orari, ma ha l'etichetta **"Da ricontrollare"**. Nel dettaglio "Va bene così" la conferma per le tappe di ora, oppure si scrive una durata nuova; tornando al piano di prima l'etichetta sparisce da sola;
+  - **orario di partenza** inserito a mano per bus, treno, metro, tram, traghetto, aereo e "Altro"; negli orari non si sposta (F1.3);
+  - **riga della tratta** tra due tappe: icona del mezzo, partenza, durata oppure "Durata da inserire", oppure "Scegli il mezzo". La freccia apre il dettaglio (S05): dal basso sul telefono, accanto al giorno su tablet e desktop. Cambiare mezzo = 2 tocchi (la riga, poi il mezzo). Trascinando una tappa, la tratta che porta a lei si sposta con lei; al rilascio le tratte seguono il nuovo ordine;
+  - se due dispositivi creano offline la stessa tratta, vale quella creata per prima (da rivedere in M6 con la sincronizzazione, F1.13);
+  - distanza, percorso calcolato e pulsante "Percorso" arrivano con F1.5 (passo 3 di M4), i piani A–D delle tratte nel passo 5.
 
 **CA**
 - Cambiando il mezzo, durata e orari del giorno si aggiornano.
@@ -1227,16 +1243,18 @@ Una posizione senza alternative ha una sola tappa con `plan = A`.
 **LegSlot e Leg** (Tratta)
 
 Stesso principio: `LegSlot` (`dayId`, `fromSlotId`, `toSlotId`, `activePlan`) e `Leg` (`legSlotId`, `plan`).
-I `LegSlot` seguono le coppie di posizioni vicine: quando le tappe si riordinano, si crea un `LegSlot` per ogni nuova coppia e quelli non più usati si eliminano (tombstone). Se una coppia torna vicina, si riusa il `LegSlot` esistente con i suoi percorsi salvati.
+Un `LegSlot` si crea solo quando la sua tratta riceve un dato (mezzo scelto, durata o orario inseriti a mano, percorso calcolato); le altre tratte si ricavano dalle coppie di posizioni vicine. Quando le tappe si riordinano i `LegSlot` **restano**: se la stessa coppia torna vicina nello stesso giorno, nella stessa direzione, si riusa il `LegSlot` esistente con i suoi dati. Se due dispositivi creano offline il `LegSlot` della stessa coppia, vale il primo creato (da rivedere in M6, F1.13). Decisione del 16/12/2026: prima i `LegSlot` non più usati si eliminavano.
 
 | Campo di `Leg` | Tipo | Note |
 |---|---|---|
-| `mode` | `walk` \| `car` \| `motorbike` \| `bike` \| `bus` \| `train` \| `metro` \| `tram` \| `ferry` \| `plane` \| `taxi` \| `other` | |
+| `mode` | `walk` \| `car` \| `motorbike` \| `bike` \| `bus` \| `train` \| `metro` \| `tram` \| `ferry` \| `plane` \| `taxi` \| `other`, facoltativo | Vuoto: il mezzo predefinito del segmento, che non si salva (F1.4). Una durata inserita a mano lo fissa |
 | `routeProfile` | `RouteProfile?` | Sostituisce quello del segmento |
 | `route` | `Route?` | Solo per mezzi su strada o a piedi |
 | `transitSolution` | `TransitSolution?` | Soluzione dei mezzi salvata, con `savedAt` |
 | `durationMin`, `distanceM` | interi | Calcolati o inseriti a mano |
 | `manual` | booleano | Durata inserita a mano |
+| `manualFor` | oggetto? | Per quali tappe è stata inserita la durata a mano: `fromStopId`, `toStopId` e i loro luoghi (identificativo OSM, altrimenti coordinate). Se non corrispondono più alle tappe attive, la durata è "da ricontrollare" (F1.4) |
+| `departureTime` | ora locale? | Partenza inserita a mano, nel fuso del giorno; solo per bus, treno, metro, tram, traghetto, aereo e altro. Negli orari non si sposta (F1.3) |
 | `fuelCostEstimate`, `tollEstimate` | `Money?` | |
 | `bookingId` | ID? | Es. biglietto del treno |
 

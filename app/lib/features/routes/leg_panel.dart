@@ -1,0 +1,461 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/models/ids.dart';
+import '../../core/models/stop.dart';
+import '../../core/models/time.dart';
+import '../../core/theme/app_theme.dart';
+import '../../l10n/generated/app_localizations.dart';
+import '../day/day_schedule.dart';
+import '../day/leg_repository.dart';
+import '../day/leg_row.dart';
+import '../day/schedule_text.dart';
+import '../trips/trip_plan.dart';
+import '../trips/trip_providers.dart';
+
+/// Details of a leg (S05): its means, its duration and, for a means with a
+/// timetable, its departure, each saved as soon as it changes (F1.4).
+///
+/// Shown as a panel from the bottom on phones and beside the day on wide
+/// screens, like the details of a stop (PRD 7.1).
+// TODO(M4 F1.5): distance, route preferences, alternatives, "Edit route"
+// and "Open in the navigator".
+class LegPanel extends ConsumerWidget {
+  /// Creates the details of the leg from [fromSlotId] to [toSlotId] of
+  /// [dayId], a day of [segment].
+  const LegPanel({
+    required this.tripId,
+    required this.dayId,
+    required this.fromSlotId,
+    required this.toSlotId,
+    required this.segment,
+    required this.onClose,
+    super.key,
+  });
+
+  /// Trip the leg belongs to.
+  final EntityId tripId;
+
+  /// Day the leg is in.
+  final EntityId dayId;
+
+  /// Position the leg starts from.
+  final EntityId fromSlotId;
+
+  /// Position the leg ends at.
+  final EntityId toSlotId;
+
+  /// Segment of the day, for the means of a leg nobody chose.
+  final SegmentInfo segment;
+
+  /// Closes the panel.
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final quiet = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final day = ref
+        .watch(tripDaysProvider(tripId))
+        .value
+        ?.where((candidate) => candidate.id == dayId)
+        .firstOrNull;
+    final scheduled =
+        scheduleDay(
+              stops: ref.watch(dayStopsProvider(dayId)).value ?? const [],
+              date: day?.date,
+              dayStart: day?.startTime,
+              legs: ref.watch(dayLegsProvider(dayId)).value ?? const [],
+            )
+            .map((stop) => stop.legBefore)
+            .nonNulls
+            .where(
+              (candidate) =>
+                  candidate.leg.from.slotId == fromSlotId &&
+                  candidate.leg.to.slotId == toSlotId,
+            )
+            .firstOrNull;
+    // The two stops are no longer neighbours: nothing to show.
+    if (scheduled == null) return const SizedBox.shrink();
+    final leg = scheduled.leg;
+    final mode = leg.modeIn(segment);
+    final defaultMode = leg.defaultModeIn(segment);
+    final departure = (leg.chosenMode?.hasTimetable ?? false)
+        ? leg.departureTime
+        : null;
+
+    // Taken now: a field also saves when it loses the focus, which happens
+    // while the panel is being closed, and by then this widget may be gone.
+    final messenger = ScaffoldMessenger.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
+
+    Future<void> change(
+      Future<void> Function(LegRepository legs) action,
+    ) async {
+      try {
+        await action(await container.read(legRepositoryProvider.future));
+      } on Exception {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.changeError)));
+      }
+      container.invalidate(dayLegsProvider(dayId));
+    }
+
+    // A new means removes what was entered by hand for the old one, with
+    // "Restore" as for a deleted stop (PRD 9.5).
+    Future<void> chooseMode(LegMode chosen) => change((legs) async {
+      final previous = await legs.setMode(
+        tripId: tripId,
+        dayId: dayId,
+        leg: leg,
+        mode: chosen,
+      );
+      if (previous == null) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              previous.manualDuration == ManualDuration.none
+                  ? l10n.legDepartureCleared
+                  : l10n.legDurationCleared,
+            ),
+            action: SnackBarAction(
+              label: l10n.actionRestore,
+              onPressed: () => change(
+                (legs) => legs.restore(
+                  tripId: tripId,
+                  dayId: dayId,
+                  previous: previous,
+                ),
+              ),
+            ),
+          ),
+        );
+    });
+
+    Future<void> chooseDeparture() async {
+      final at = departure?.minuteOfDay ?? scheduled.departure;
+      final picked = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay(hour: at ~/ 60 % 24, minute: at % 60),
+        helpText: l10n.legSetDeparture,
+      );
+      if (picked == null) return;
+      await change(
+        (legs) =>
+            legs.setDepartureTime(leg, LocalTime(picked.hour, picked.minute)),
+      );
+    }
+
+    final manualLabel = manualDurationLabel(l10n, leg);
+    return SingleChildScrollView(
+      key: Key('legDetail-${fromSlotId.value}-${toSlotId.value}'),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    l10n.legPanelTitle(leg.from.name, leg.to.name),
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const Key('closeLegDetail'),
+                tooltip: l10n.actionClose,
+                onPressed: onClose,
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ],
+          ),
+          for (final warning in scheduled.warnings)
+            WarningLine(warningText(context, warning)),
+          if (mode != null && leg.durationMin != null)
+            Text(
+              l10n.legTimes(
+                formatClock(context, scheduled.departure),
+                formatClock(context, scheduled.arrival),
+              ),
+              key: const Key('legTimes'),
+              style: AppTheme.numbers(context),
+            ),
+          const SizedBox(height: 20),
+          Text(l10n.legMode, style: theme.textTheme.labelSmall),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final candidate in LegMode.values)
+                ChoiceChip(
+                  key: Key('legMode-${candidate.name}'),
+                  avatar: Icon(legModeIcon(candidate), size: 18),
+                  label: Text(legModeName(l10n, candidate)),
+                  selected: mode == candidate,
+                  showCheckmark: false,
+                  onSelected: (_) => chooseMode(candidate),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          if (defaultMode != null)
+            Text(
+              l10n.legDefaultMode(legModeName(l10n, defaultMode)),
+              key: const Key('legDefaultMode'),
+              style: quiet,
+            )
+          else if (leg.chosenMode == null)
+            Text(l10n.legFarApart, key: const Key('legFarApart'), style: quiet),
+          const SizedBox(height: 20),
+          // A wrap: with large text the label goes under "Duration".
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(l10n.legDuration, style: theme.textTheme.labelSmall),
+              ?manualLabel,
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (mode == null)
+            Text(l10n.legChooseModeFirst, style: quiet)
+          else
+            _DurationFields(
+              key: const Key('legDuration'),
+              minutes: leg.durationMin,
+              onCommit: (minutes) => change(
+                (legs) => minutes == null
+                    ? legs.clearDuration(leg)
+                    : legs.setDuration(
+                        tripId: tripId,
+                        dayId: dayId,
+                        leg: leg,
+                        mode: mode,
+                        minutes: minutes,
+                      ),
+              ),
+            ),
+          if (leg.manualDuration == ManualDuration.toCheck) ...[
+            const SizedBox(height: 8),
+            WarningLine(l10n.legDurationToCheck),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: const Key('legDurationConfirm'),
+                onPressed: () => change((legs) => legs.confirmDuration(leg)),
+                child: Text(l10n.legDurationConfirm),
+              ),
+            ),
+          ],
+          if (leg.chosenMode?.hasTimetable ?? false) ...[
+            const SizedBox(height: 20),
+            Text(l10n.legDeparture, style: theme.textTheme.labelSmall),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Flexible(
+                  child: Tooltip(
+                    message: l10n.legSetDeparture,
+                    child: TextButton(
+                      key: const Key('legDeparture'),
+                      onPressed: chooseDeparture,
+                      child: Text(
+                        departure == null
+                            ? l10n.legNoDeparture
+                            : formatClock(context, departure.minuteOfDay),
+                        style: departure == null
+                            ? null
+                            : AppTheme.numbers(context),
+                      ),
+                    ),
+                  ),
+                ),
+                if (departure != null)
+                  IconButton(
+                    key: const Key('legClearDeparture'),
+                    tooltip: l10n.legClearDeparture,
+                    onPressed: () =>
+                        change((legs) => legs.setDepartureTime(leg, null)),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The duration of a leg in hours and minutes, saved when the user leaves
+/// both fields or presses "done"; empty fields remove it. Wrong values stay
+/// in the fields with the reason, without saving (docs/DESIGN.md, 6).
+class _DurationFields extends StatefulWidget {
+  const _DurationFields({
+    required this.minutes,
+    required this.onCommit,
+    super.key,
+  });
+
+  /// The saved duration, in minutes; null when there is none.
+  final int? minutes;
+
+  /// Saves a new duration, or removes it with null.
+  final Future<void> Function(int? minutes) onCommit;
+
+  @override
+  State<_DurationFields> createState() => _DurationFieldsState();
+}
+
+class _DurationFieldsState extends State<_DurationFields> {
+  late final _hours = TextEditingController(text: _hoursOf(widget.minutes));
+  late final _minutes = TextEditingController(text: _minutesOf(widget.minutes));
+  late final _hoursFocus = FocusNode()..addListener(_onFocusChange);
+  late final _minutesFocus = FocusNode()..addListener(_onFocusChange);
+  String? _error;
+  // Duration being saved: "done" on the keyboard and the loss of focus that
+  // follows it must not save it twice.
+  ({int? minutes})? _saving;
+
+  static String _hoursOf(int? minutes) =>
+      minutes == null ? '' : '${minutes ~/ 60}';
+
+  static String _minutesOf(int? minutes) =>
+      minutes == null ? '' : '${minutes % 60}';
+
+  bool get _editing => _hoursFocus.hasFocus || _minutesFocus.hasFocus;
+
+  @override
+  void didUpdateWidget(_DurationFields old) {
+    super.didUpdateWidget(old);
+    if (widget.minutes == old.minutes) return;
+    if (_saving?.minutes == widget.minutes) _saving = null;
+    // A change that arrived from elsewhere shows up, unless the user is
+    // typing here.
+    if (!_editing) {
+      _hours.text = _hoursOf(widget.minutes);
+      _minutes.text = _minutesOf(widget.minutes);
+      _saving = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final focus in [_hoursFocus, _minutesFocus]) {
+      focus
+        ..removeListener(_onFocusChange)
+        ..dispose();
+    }
+    _hours.dispose();
+    _minutes.dispose();
+    super.dispose();
+  }
+
+  // Going from one field to the other is not leaving the duration.
+  void _onFocusChange() {
+    if (!_editing) unawaited(_commit());
+  }
+
+  Future<void> _commit() async {
+    final l10n = AppLocalizations.of(context);
+    final hoursText = _hours.text.trim();
+    final minutesText = _minutes.text.trim();
+    int? total;
+    String? error;
+    if (hoursText.isNotEmpty || minutesText.isNotEmpty) {
+      final hours = int.tryParse(hoursText.isEmpty ? '0' : hoursText) ?? 0;
+      final minutes = int.tryParse(minutesText.isEmpty ? '0' : minutesText);
+      if (minutes == null || minutes > 59) {
+        error = l10n.legMinutesWrong;
+      } else if (hours * 60 + minutes > LegRepository.maxDurationMin) {
+        error = l10n.legDurationTooLong;
+      } else {
+        total = hours * 60 + minutes;
+      }
+    }
+    if (mounted) setState(() => _error = error);
+    if (error != null || total == widget.minutes) return;
+    if (_saving case (minutes: final saving) when saving == total) return;
+    _saving = (minutes: total);
+    await widget.onCommit(total);
+  }
+
+  Widget _field({
+    required Key key,
+    required TextEditingController controller,
+    required FocusNode focus,
+    required String label,
+  }) => TextField(
+    key: key,
+    controller: controller,
+    focusNode: focus,
+    keyboardType: TextInputType.number,
+    inputFormatters: [
+      FilteringTextInputFormatter.digitsOnly,
+      LengthLimitingTextInputFormatter(2),
+    ],
+    textInputAction: TextInputAction.done,
+    decoration: InputDecoration(
+      labelText: label,
+      border: const OutlineInputBorder(),
+    ),
+    onSubmitted: (_) => _commit(),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _field(
+                key: const Key('legHours'),
+                controller: _hours,
+                focus: _hoursFocus,
+                label: l10n.legHours,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _field(
+                key: const Key('legMinutes'),
+                controller: _minutes,
+                focus: _minutesFocus,
+                label: l10n.legMinutes,
+              ),
+            ),
+          ],
+        ),
+        if (_error case final String error)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 12),
+            child: Text(
+              error,
+              key: const Key('legDurationError'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}

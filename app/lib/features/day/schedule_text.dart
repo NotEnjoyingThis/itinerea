@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_theme.dart';
 import '../../l10n/generated/app_localizations.dart';
 import 'day_schedule.dart';
+import 'stop_detail_panel.dart';
 
 /// A time of a day, in minutes from midnight, as the device writes times:
 /// 14:30 or 2:30 PM. After midnight it is marked as the next day.
@@ -33,7 +34,42 @@ String warningText(BuildContext context, StopWarning warning) {
       clock(warning.time),
     ),
     StopWarningKind.closedAllDay => l10n.warningClosedAllDay,
+    StopWarningKind.missedDeparture => l10n.warningMissedDeparture(
+      clock(warning.time),
+    ),
   };
+}
+
+/// The free time before something with a fixed time, a stop or a
+/// departure, on a line of its own above it (F1.3).
+class FreeTimeLine extends StatelessWidget {
+  /// Creates the line of [minutes] of free time.
+  const FreeTimeLine(this.minutes, {super.key});
+
+  /// Free time, in minutes.
+  final int minutes;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final quiet = theme.colorScheme.onSurfaceVariant;
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Row(
+        children: [
+          Icon(Icons.hourglass_empty_rounded, size: 16, color: quiet),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              l10n.stopFreeTime(formatDuration(l10n, minutes)),
+              style: theme.textTheme.bodySmall?.copyWith(color: quiet),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// A warning on one line: the icon and the sentence, never the colour

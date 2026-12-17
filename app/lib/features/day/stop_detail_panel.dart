@@ -96,6 +96,7 @@ class StopDetailPanel extends ConsumerWidget {
       stops: dayStops,
       date: day?.date,
       dayStart: day?.startTime,
+      legs: ref.watch(dayLegsProvider(dayId)).value ?? const [],
     ).firstWhere((candidate) => candidate.stop.slotId == slotId);
     final start = scheduled.start;
 

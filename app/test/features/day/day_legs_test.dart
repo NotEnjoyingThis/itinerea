@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Legs of a day (F1.4): the row between two stops, its details (S05) and the
+// times they move. The whole app on a database in memory.
+
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:itinerea/core/database/data_database.dart';
+import 'package:itinerea/core/database/entity_store.dart';
+import 'package:itinerea/core/models/ids.dart';
+import 'package:itinerea/core/models/place.dart';
+import 'package:itinerea/core/models/stop.dart';
+import 'package:itinerea/core/models/time.dart';
+import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/features/day/leg_repository.dart';
+import 'package:itinerea/features/day/stop_detail_panel.dart';
+import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/routes/leg_panel.dart';
+import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_repository.dart';
+import 'package:itinerea/features/trips/trip_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../support/test_app.dart';
+
+void main() {
+  late DataDatabase database;
+  late EntityId trip;
+  late EntityId day;
+
+  setUp(() => database = DataDatabase(NativeDatabase.memory()));
+  tearDown(() => database.close());
+
+  Future<StopRepository> stops() async =>
+      StopRepository(await EntityStore.open(database));
+
+  Future<LegRepository> legs() async =>
+      LegRepository(await EntityStore.open(database));
+
+  /// An itinerary of one day, without dates, with the stops [names] of an
+  /// hour each; [places] gives a position to some of them. Returns their
+  /// positions in the day.
+  Future<List<EntityId>> createDay(
+    List<String> names, {
+    Map<String, Coordinates> places = const {},
+  }) async {
+    final trips = TripRepository(await EntityStore.open(database));
+    trip = await trips.createTrip(
+      const TripDraft(
+        type: SegmentType.itinerary,
+        name: 'Toscana',
+        dayCount: 1,
+        timezone: 'Europe/Rome',
+        currency: 'EUR',
+      ),
+    );
+    day = (await trips.days(trip)).first.id;
+    final repository = await stops();
+    return [
+      for (final name in names)
+        await repository.addStop(
+          tripId: trip,
+          dayId: day,
+          name: name,
+          durationMin: 60,
+          place: switch (places[name]) {
+            final coordinates? => PlaceSnapshot(
+              name: name,
+              coordinates: coordinates,
+            ),
+            null => null,
+          },
+        ),
+    ];
+  }
+
+  /// The legs of the day, with what is saved of them.
+  Future<List<DayLeg>> storedLegs() async =>
+      (await legs()).legsOfDay(day, await (await stops()).stopsOfDay(day));
+
+  /// Enters [minutes] by hand for the first leg of the day, for [mode].
+  Future<void> enterFirstDuration(LegMode mode, int minutes) async =>
+      (await legs()).setDuration(
+        tripId: trip,
+        dayId: day,
+        leg: (await storedLegs()).first,
+        mode: mode,
+        minutes: minutes,
+      );
+
+  Future<void> openDay(
+    WidgetTester tester, {
+    Size size = const Size(390, 844),
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpItinerea(tester, database: database);
+    await tapKey(tester, 'trip-${trip.value}');
+    expect(find.byType(TripScreen), findsOneWidget);
+  }
+
+  String legKey(EntityId from, EntityId to) => 'leg-${from.value}-${to.value}';
+
+  /// The start shown in the row of the stop at [slot].
+  String startOf(WidgetTester tester, EntityId slot) =>
+      tester.widget<Text>(find.byKey(Key('stopStart-${slot.value}'))).data!;
+
+  testWidgets('a leg between each two stops; the day counts those without '
+      'a duration', (tester) async {
+    final [uffizi, pranzo, duomo] = await createDay([
+      'Uffizi',
+      'Pranzo',
+      'Duomo',
+    ]);
+    await openDay(tester);
+
+    expect(find.byKey(Key(legKey(uffizi, pranzo))), findsOneWidget);
+    expect(find.byKey(Key(legKey(pranzo, duomo))), findsOneWidget);
+    // In an itinerary the legs are on foot until someone chooses.
+    expect(find.byIcon(Icons.directions_walk_rounded), findsNWidgets(2));
+    expect(find.text('Duration to enter'), findsNWidgets(2));
+    expect(
+      find.text('2 legs have no duration: the times leave them out'),
+      findsOneWidget,
+    );
+    // Nothing is saved for a leg nobody touched.
+    expect((await storedLegs()).map((leg) => leg.legId), [null, null]);
+  });
+
+  testWidgets('a duration entered by hand moves the times and says so', (
+    tester,
+  ) async {
+    final [uffizi, pranzo, duomo] = await createDay([
+      'Uffizi',
+      'Pranzo',
+      'Duomo',
+    ]);
+    await openDay(tester);
+
+    await tapKey(tester, legKey(uffizi, pranzo));
+    expect(find.byType(LegPanel), findsOneWidget);
+    expect(find.text('Default for this day: On foot'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('legMinutes')), '20');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'closeLegDetail');
+
+    expect(startOf(tester, pranzo), '10:20 AM');
+    expect(startOf(tester, duomo), '11:20 AM');
+    expect(find.text('20 min'), findsOneWidget);
+    expect(find.text('Entered by hand'), findsOneWidget);
+    expect(
+      find.text('1 leg has no duration: the times leave it out'),
+      findsOneWidget,
+    );
+    final saved = (await storedLegs()).first;
+    expect(saved.chosenMode, LegMode.walk);
+    expect(saved.durationMin, 20);
+    expect(saved.manualDuration, ManualDuration.valid);
+  });
+
+  testWidgets('wrong minutes stay in the field with the reason', (
+    tester,
+  ) async {
+    final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
+    await openDay(tester);
+
+    await tapKey(tester, legKey(uffizi, pranzo));
+    await tester.enterText(find.byKey(const Key('legMinutes')), '75');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(find.text('From 0 to 59'), findsOneWidget);
+    expect((await storedLegs()).first.legId, isNull);
+  });
+
+  testWidgets('a new means removes the duration; Restore brings it back', (
+    tester,
+  ) async {
+    final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
+    await enterFirstDuration(LegMode.walk, 20);
+    await openDay(tester);
+    expect(startOf(tester, pranzo), '10:20 AM');
+
+    // Two taps: the leg, then the means.
+    await tapKey(tester, legKey(uffizi, pranzo));
+    await tapKey(tester, 'legMode-car');
+
+    var saved = (await storedLegs()).first;
+    expect(saved.chosenMode, LegMode.car);
+    expect(saved.durationMin, isNull);
+    expect(startOf(tester, pranzo), '10:00 AM');
+    // Shown in the sheet, not behind it.
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Duration entered by hand removed'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Restore'));
+    await tester.pumpAndSettle();
+
+    saved = (await storedLegs()).first;
+    expect(saved.chosenMode, LegMode.walk);
+    expect(saved.durationMin, 20);
+    expect(saved.manualDuration, ManualDuration.valid);
+    expect(startOf(tester, pranzo), '10:20 AM');
+  });
+
+  testWidgets('a train leaves at its time: free time before it', (
+    tester,
+  ) async {
+    final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
+    await enterFirstDuration(LegMode.train, 30);
+    await openDay(tester);
+
+    await tapKey(tester, legKey(uffizi, pranzo));
+    await tapKey(tester, 'legDeparture');
+    await tester.tap(find.byIcon(Icons.keyboard_outlined));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), '11');
+    await tester.enterText(fields.at(1), '00');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'closeLegDetail');
+
+    expect((await storedLegs()).first.departureTime, const LocalTime(11, 0));
+    expect(find.text('Leaves at 11:00 AM'), findsOneWidget);
+    expect(find.text('Free time: 1 h'), findsOneWidget);
+    expect(startOf(tester, pranzo), '11:30 AM');
+  });
+
+  testWidgets('stops far apart: the means is to be chosen', (tester) async {
+    final [duomo, torre] = await createDay(
+      ['Duomo', 'Torre'],
+      places: {
+        'Duomo': const Coordinates(lat: 43.7731, lon: 11.2560),
+        'Torre': const Coordinates(lat: 43.7230, lon: 10.3966),
+      },
+    );
+    await openDay(tester);
+
+    expect(find.text('Choose how to get there'), findsOneWidget);
+    expect(
+      find.text('1 leg has no duration: the times leave it out'),
+      findsOneWidget,
+    );
+    await tapKey(tester, legKey(duomo, torre));
+    expect(find.byKey(const Key('legFarApart')), findsOneWidget);
+    expect(find.text('Choose the means of transport first'), findsOneWidget);
+    expect(find.byKey(const Key('legHours')), findsNothing);
+  });
+
+  testWidgets('after another plan the duration is to check, until '
+      'confirmed', (tester) async {
+    final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
+    await enterFirstDuration(LegMode.walk, 20);
+    final stopRepository = await stops();
+    await stopRepository.addPlan(tripId: trip, slotId: pranzo, name: 'Mercato');
+    await stopRepository.setActivePlan(pranzo, Plan.b);
+    await openDay(tester);
+
+    expect(find.text('To check'), findsOneWidget);
+    // It still counts in the times.
+    expect(startOf(tester, pranzo), '10:20 AM');
+    await tapKey(tester, legKey(uffizi, pranzo));
+    expect(
+      find.text(
+        'This duration was entered for other stops or places: check it',
+      ),
+      findsOneWidget,
+    );
+    await tapKey(tester, 'legDurationConfirm');
+    await tapKey(tester, 'closeLegDetail');
+
+    expect(find.text('To check'), findsNothing);
+    expect(find.text('Entered by hand'), findsOneWidget);
+    expect((await storedLegs()).first.manualDuration, ManualDuration.valid);
+  });
+
+  testWidgets('moving a stop: the legs follow the new order', (tester) async {
+    final [uffizi, pranzo, duomo] = await createDay([
+      'Uffizi',
+      'Pranzo',
+      'Duomo',
+    ]);
+    await enterFirstDuration(LegMode.walk, 20);
+    await openDay(tester);
+
+    final handle = find.byKey(Key('drag-${duomo.value}'));
+    final gesture = await tester.startGesture(tester.getCenter(handle));
+    await tester.pump();
+    for (var step = 0; step < 20; step++) {
+      await gesture.moveBy(const Offset(0, -12));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(Key(legKey(duomo, uffizi))), findsOneWidget);
+    expect(find.byKey(Key(legKey(uffizi, pranzo))), findsOneWidget);
+    expect(find.byKey(Key(legKey(pranzo, duomo))), findsNothing);
+    // The leg entered by hand stays with its two stops.
+    expect(find.text('Entered by hand'), findsOneWidget);
+    expect(startOf(tester, pranzo), '11:20 AM');
+  });
+
+  testWidgets('on a desktop the leg opens beside the day; a stop takes its '
+      'place', (tester) async {
+    final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
+    await openDay(tester, size: const Size(1440, 900));
+
+    await tapKey(tester, legKey(uffizi, pranzo));
+    expect(find.byType(LegPanel), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    await tapKey(tester, 'legMode-bus');
+    // Still open after a choice, now with the departure of the bus.
+    expect(find.byKey(const Key('legDeparture')), findsOneWidget);
+
+    await tester.tap(find.text('Pranzo').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(StopDetailPanel), findsOneWidget);
+    expect(find.byType(LegPanel), findsNothing);
+  });
+}

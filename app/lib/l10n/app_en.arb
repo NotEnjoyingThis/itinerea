@@ -120,7 +120,7 @@
   },
   "screenLegDetails": "Leg details",
   "@screenLegDetails": {
-    "description": "Name of screen S05: the panel with the means, route options and alternatives of a leg. Short, it is a title."
+    "description": "Name of screen S05: the panel with the means, route options and alternatives of a leg. Short, it is a title; screen readers also read it on the arrow that opens the panel."
   },
   "screenMap": "Map",
   "@screenMap": {
@@ -820,9 +820,191 @@
   "@dayStart": {
     "description": "Menu entry of a day and title of the time picker: when the first stop of the day starts."
   },
-  "dayTimesNote": "Times do not count travel",
-  "@dayTimesNote": {
-    "description": "Fact in the heading of a day: the times count only the length of the stops, not the time to go from one to the next (shown until legs exist)."
+  "dayLegsWithoutDuration": "{count, plural, =1{1 leg has no duration: the times leave it out} other{{count} legs have no duration: the times leave them out}}",
+  "@dayLegsWithoutDuration": {
+    "description": "Fact in the heading of a day and on the Today card: some legs between the stops have no duration yet, and the times of the day count them as 0 minutes.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "legModeWalk": "On foot",
+  "@legModeWalk": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeCar": "Car",
+  "@legModeCar": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeMotorbike": "Motorbike",
+  "@legModeMotorbike": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeBike": "Bike",
+  "@legModeBike": {
+    "description": "Means of transport of a leg: bicycle."
+  },
+  "legModeBus": "Bus",
+  "@legModeBus": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeTrain": "Train",
+  "@legModeTrain": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeMetro": "Metro",
+  "@legModeMetro": {
+    "description": "Means of transport of a leg: underground railway."
+  },
+  "legModeTram": "Tram",
+  "@legModeTram": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeFerry": "Ferry",
+  "@legModeFerry": {
+    "description": "Means of transport of a leg."
+  },
+  "legModePlane": "Plane",
+  "@legModePlane": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeTaxi": "Taxi",
+  "@legModeTaxi": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeOther": "Other",
+  "@legModeOther": {
+    "description": "Means of transport of a leg: any other way."
+  },
+  "legChooseMode": "Choose how to get there",
+  "@legChooseMode": {
+    "description": "On the row of a leg whose means is still to be chosen: the stops are far apart and the day is not a roadtrip."
+  },
+  "legDurationMissing": "Duration to enter",
+  "@legDurationMissing": {
+    "description": "On the row of a leg: its duration is not known yet."
+  },
+  "legDepartsAt": "Leaves at {time}",
+  "@legDepartsAt": {
+    "description": "On the row of a leg by bus, train or another means: the departure time entered by hand.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "10:30 AM"
+      }
+    }
+  },
+  "legManualLabel": "Entered by hand",
+  "@legManualLabel": {
+    "description": "Honesty label next to the duration of a leg: the user entered it, nothing calculated it. In Italian it agrees with \"durata\" (feminine)."
+  },
+  "legToCheckLabel": "To check",
+  "@legToCheckLabel": {
+    "description": "Honesty label next to the duration of a leg: it was entered by hand for other stops or places, and still counts until the user checks it."
+  },
+  "legPanelTitle": "{from} → {to}",
+  "@legPanelTitle": {
+    "description": "Title of the details of a leg: the stop it starts from and the one it ends at.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Uffizi"
+      },
+      "to": {
+        "type": "String",
+        "example": "Duomo"
+      }
+    }
+  },
+  "legMode": "Means of transport",
+  "@legMode": {
+    "description": "Label above the means of transport a leg can have."
+  },
+  "legDefaultMode": "Default for this day: {mode}",
+  "@legDefaultMode": {
+    "description": "Under the means of transport of a leg: the one the leg has when the user does not choose one (on foot in an itinerary, the vehicle in a roadtrip).",
+    "placeholders": {
+      "mode": {
+        "type": "String",
+        "example": "On foot"
+      }
+    }
+  },
+  "legFarApart": "More than 3 km apart in a straight line: choose how to get there",
+  "@legFarApart": {
+    "description": "Under the means of transport of a leg in an itinerary: the stops are too far apart to assume a walk."
+  },
+  "legDuration": "Duration",
+  "@legDuration": {
+    "description": "Label above the duration of a leg."
+  },
+  "legHours": "Hours",
+  "@legHours": {
+    "description": "Field for the hours of the duration of a leg."
+  },
+  "legMinutes": "Minutes",
+  "@legMinutes": {
+    "description": "Field for the minutes of the duration of a leg."
+  },
+  "legDurationTooLong": "At most 24 hours",
+  "@legDurationTooLong": {
+    "description": "Error under the duration of a leg: it is longer than a day."
+  },
+  "legMinutesWrong": "From 0 to 59",
+  "@legMinutesWrong": {
+    "description": "Error under the minutes of the duration of a leg."
+  },
+  "legChooseModeFirst": "Choose the means of transport first",
+  "@legChooseModeFirst": {
+    "description": "In the details of a leg whose means is still to be chosen: the duration can be entered after that."
+  },
+  "legDurationToCheck": "This duration was entered for other stops or places: check it",
+  "@legDurationToCheck": {
+    "description": "In the details of a leg: a stop of the leg, or its place, changed after the duration was entered by hand. The duration still counts in the times."
+  },
+  "legDurationConfirm": "It is still right",
+  "@legDurationConfirm": {
+    "description": "Button next to a duration to check: the user confirms it for the stops of now."
+  },
+  "legDeparture": "Departure",
+  "@legDeparture": {
+    "description": "Label above the departure time of a leg by bus, train or another means."
+  },
+  "legNoDeparture": "Add the time",
+  "@legNoDeparture": {
+    "description": "Button in the details of a leg without a departure time: opens the time picker."
+  },
+  "legSetDeparture": "Choose the departure time",
+  "@legSetDeparture": {
+    "description": "Tooltip of the departure time of a leg, and title of the time picker."
+  },
+  "legClearDeparture": "Remove the departure time",
+  "@legClearDeparture": {
+    "description": "Tooltip of the button that removes the departure time of a leg."
+  },
+  "legTimes": "Leaves at {departure}, arrives at {arrival}",
+  "@legTimes": {
+    "description": "In the details of a leg: when it starts and ends, worked out from the stops before it.",
+    "placeholders": {
+      "departure": {
+        "type": "String",
+        "example": "10:30 AM"
+      },
+      "arrival": {
+        "type": "String",
+        "example": "11:15 AM"
+      }
+    }
+  },
+  "legDurationCleared": "Duration entered by hand removed",
+  "@legDurationCleared": {
+    "description": "Message after changing the means of a leg: the duration was for the old means. It has a Restore button."
+  },
+  "legDepartureCleared": "Departure time removed",
+  "@legDepartureCleared": {
+    "description": "Message after changing the means of a leg to one without a timetable. It has a Restore button."
   },
   "stopTimes": "{start}–{end}",
   "@stopTimes": {
@@ -889,6 +1071,16 @@
       "time": {
         "type": "String",
         "example": "3:00 PM"
+      }
+    }
+  },
+  "warningMissedDeparture": "You may miss the {time} departure",
+  "@warningMissedDeparture": {
+    "description": "Warning on a leg by bus, train or another means with a departure time entered by hand: the stops before it end later.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "10:30 AM"
       }
     }
   },

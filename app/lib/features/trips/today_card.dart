@@ -51,7 +51,9 @@ class TodayCard extends ConsumerWidget {
       stops: ref.watch(dayStopsProvider(day.id)).value ?? const [],
       date: day.date,
       dayStart: day.startTime,
+      legs: ref.watch(dayLegsProvider(day.id)).value ?? const [],
     );
+    final withoutDuration = legsWithoutDuration(schedule);
     final now = ref.watch(timeNowProvider)(day.timezone).minuteOfDay;
     final next = schedule
         .where(
@@ -104,8 +106,12 @@ class TodayCard extends ConsumerWidget {
                 key: const Key('todayNext'),
                 style: theme.textTheme.bodyLarge,
               ),
-              // Until legs exist the times are only the stops (T4).
-              if (next != null) Text(l10n.dayTimesNote, style: quiet),
+              // Legs without a duration count 0 in the times (T4).
+              if (next != null && withoutDuration > 0)
+                Text(
+                  l10n.dayLegsWithoutDuration(withoutDuration),
+                  style: quiet,
+                ),
               for (final stop in schedule)
                 for (final warning in stop.warnings)
                   WarningLine(
