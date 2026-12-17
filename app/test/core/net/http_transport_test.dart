@@ -99,6 +99,20 @@ void main() {
       });
     });
 
+    test('adds the headers a service asks for', () async {
+      server.listen((request) {
+        request.response.write(request.headers.value('x-client-id'));
+        unawaited(request.response.close());
+      });
+
+      final answer = await transport.get(
+        address(),
+        headers: const {'X-Client-Id': 'github.com/example/app'},
+      );
+
+      expect(answer.body, 'github.com/example/app');
+    });
+
     test('an answer too large is refused', () async {
       server.listen((request) {
         request.response.write('x' * 2000);

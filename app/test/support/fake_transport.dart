@@ -24,12 +24,19 @@ class FakeTransport implements HttpTransport {
   /// Every request sent, in order.
   final List<Uri> requests = [];
 
+  /// The extra headers of every request, in the order of [requests].
+  final List<Map<String, String>> headers = [];
+
   /// Makes the transport offline from now on.
   void goOffline() => handler = _offline;
 
   @override
-  Future<TransportResponse> get(Uri uri) async {
+  Future<TransportResponse> get(
+    Uri uri, {
+    Map<String, String> headers = const {},
+  }) async {
     requests.add(uri);
+    this.headers.add(headers);
     return handler(uri);
   }
 }

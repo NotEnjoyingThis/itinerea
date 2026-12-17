@@ -71,10 +71,14 @@ class TransportResponse {
 /// Sends requests to external services. Tests replace it with a fake: they
 /// never reach the network.
 abstract interface class HttpTransport {
-  /// Sends a GET request to [uri].
+  /// Sends a GET request to [uri], with [headers] besides those of the
+  /// transport, for example the identifier a service asks for.
   ///
   /// Throws a [ServiceFailure] when the service cannot be reached.
-  Future<TransportResponse> get(Uri uri);
+  Future<TransportResponse> get(
+    Uri uri, {
+    Map<String, String> headers = const {},
+  });
 }
 
 /// [HttpTransport] on the HTTP client of the system, with the User-Agent of
@@ -101,12 +105,16 @@ class IoHttpTransport implements HttpTransport {
   final int maxBodyBytes;
 
   @override
-  Future<TransportResponse> get(Uri uri) async {
+  Future<TransportResponse> get(
+    Uri uri, {
+    Map<String, String> headers = const {},
+  }) async {
     if (uri.scheme != 'https' && uri.scheme != 'http') {
       throw ArgumentError.value(uri, 'uri', 'Not a web address');
     }
     try {
       final request = await _client.getUrl(uri).timeout(timeout);
+      headers.forEach(request.headers.set);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(timeout);
       final bytes = BytesBuilder(copy: false);

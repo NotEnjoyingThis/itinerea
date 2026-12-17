@@ -11,6 +11,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../day/day_schedule.dart';
 import '../day/schedule_text.dart';
 import '../day/stop_detail_panel.dart';
+import 'trip_plan.dart';
 import 'trip_providers.dart';
 import 'trip_repository.dart';
 
@@ -49,11 +50,18 @@ class TodayCard extends ConsumerWidget {
     if (day == null) return const SizedBox.shrink();
     final stops = ref.watch(dayStopsProvider(day.id));
     final legs = ref.watch(dayLegsProvider(day.id));
+    // The means of the legs depend on the segment of the day (F1.4).
+    final segments = ref.watch(tripSegmentsProvider(trip.id));
     final stopsFailed = stops is AsyncError;
-    final legsFailed = legs is AsyncError;
+    final legsFailed =
+        legs is AsyncError ||
+        segments is AsyncError ||
+        (segments.value?.isEmpty ?? false);
     // Until the stops and their legs are read the times would be wrong.
     // What cannot be read the card says, as the day does (T4).
-    if (!stopsFailed && (!stops.hasValue || (!legs.hasValue && !legsFailed))) {
+    if (!stopsFailed &&
+        (!stops.hasValue ||
+            (!legsFailed && (!legs.hasValue || !segments.hasValue)))) {
       return const SizedBox.shrink();
     }
     final schedule = scheduleDay(
@@ -61,6 +69,9 @@ class TodayCard extends ConsumerWidget {
       date: day.date,
       dayStart: day.startTime,
       legs: legsFailed ? const [] : legs.value ?? const [],
+      segment: legsFailed
+          ? null
+          : Segments.ofDay(segments.requireValue, day.index),
     );
     final withoutDuration = legsFailed ? 0 : legsWithoutDuration(schedule);
     final now = ref.watch(timeNowProvider)(day.timezone).minuteOfDay;

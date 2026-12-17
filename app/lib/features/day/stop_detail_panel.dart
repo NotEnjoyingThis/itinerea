@@ -18,6 +18,7 @@ import '../../core/net/http_transport.dart';
 import '../../core/providers/service_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import 'add_stop_sheet.dart';
 import 'day_schedule.dart';
@@ -93,11 +94,18 @@ class StopDetailPanel extends ConsumerWidget {
         ?.where((candidate) => candidate.id == dayId)
         .firstOrNull;
     final legs = ref.watch(dayLegsProvider(dayId));
+    // The trip screen shows its days once their segments are read: the
+    // panel never opens before.
+    final segments = ref.watch(tripSegmentsProvider(tripId)).value ?? const [];
+    final segment = segments.isEmpty || day == null
+        ? null
+        : Segments.ofDay(segments, day.index);
     final scheduled = scheduleDay(
       stops: dayStops,
       date: day?.date,
       dayStart: day?.startTime,
-      legs: legs.value ?? const [],
+      legs: segment == null ? const [] : legs.value ?? const [],
+      segment: segment,
     ).firstWhere((candidate) => candidate.stop.slotId == slotId);
     final start = scheduled.start;
 

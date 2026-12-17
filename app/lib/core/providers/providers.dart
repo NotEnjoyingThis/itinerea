@@ -42,17 +42,55 @@ abstract interface class MapTileProvider implements ServiceProvider {
   String get attribution;
 }
 
-/// Route calculation (default: Valhalla run by FOSSGIS).
-// TODO(M4 F1.5): one request at a time, at most one per second per device
-// (PRD 5.6); check the result against every "avoid" option.
+/// Why a routing service found no route between two stops (F1.5). The
+/// service did answer: asking again gives the same answer, so the app does
+/// not ask again by itself.
+enum RouteFailureKind {
+  /// The stops are further apart than the service allows for the means.
+  tooLong,
+
+  /// The stops are in areas with no connection between them, for example
+  /// an island.
+  unconnected,
+
+  /// No road usable by the means near one of the stops.
+  noRoadNearby,
+
+  /// No way found for the means.
+  noRoute,
+}
+
+/// A routing service found no route between two stops.
+class RouteFailure implements Exception {
+  /// Creates a failure of [kind]; [detail] is for tests and logs only.
+  const RouteFailure(this.kind, [this.detail]);
+
+  /// Why there is no route.
+  final RouteFailureKind kind;
+
+  /// Technical detail, never shown to the user.
+  final String? detail;
+
+  @override
+  String toString() =>
+      'RouteFailure(${kind.name}${detail == null ? '' : ': $detail'})';
+}
+
+/// Route calculation (default: Valhalla run by FOSSGIS, see
+/// valhalla_routing.dart).
+// TODO(M4 F1.5): route preferences and "avoid" options (step 3b), waypoints
+// (step 5).
 abstract interface class RoutingProvider implements ServiceProvider {
-  /// Calculates a route between two stops.
-  Future<Route> route({
-    required PlaceSnapshot from,
-    required PlaceSnapshot to,
+  /// Calculates the route from [from] to [to] for [mode]: on foot, by car,
+  /// by motorbike or by bicycle.
+  ///
+  /// Throws a [RouteFailure] when the service finds no route, a
+  /// ServiceFailure when it cannot answer, an [ArgumentError] for another
+  /// means.
+  Future<RouteCalculation> route({
+    required Coordinates from,
+    required Coordinates to,
     required LegMode mode,
-    required RouteProfile profile,
-    List<Coordinates> via = const [],
   });
 }
 

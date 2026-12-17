@@ -46,8 +46,8 @@ enum ServiceCategory {
 ///
 /// Every implementation must follow PRD 5.4: a configurable base address,
 /// the User-Agent `Itinerea/<version> (+<repository url>)`, a local cache,
-/// rate limits on the app side, and a clear behaviour without network.
-// TODO(M4 F1.5): shared HTTP client with User-Agent, cache and rate limits.
+/// rate limits on the app side, and a clear behaviour without network. The
+/// requests go through HttpTransport, the limits through Throttle.
 abstract interface class ServiceProvider {
   /// Stable identifier, for example valhalla-fossgis.
   String get id;

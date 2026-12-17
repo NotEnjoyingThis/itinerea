@@ -7,7 +7,8 @@ import '../../l10n/generated/app_localizations.dart';
 
 /// Placeholder of screen S21 (PRD 7.3). Scaffolding only: it has no
 /// features and says so.
-// TODO(M6 F1.15): the mandatory attributions of PRD 5.5.
+// TODO(M6 F1.15): the mandatory attributions of PRD 5.5, with the link to
+// https://www.openstreetmap.org/fixthemap that FOSSGIS asks for (PRD 5.6).
 class DataSourcesScreen extends StatelessWidget {
   /// Creates the placeholder of screen S21.
   const DataSourcesScreen({super.key});

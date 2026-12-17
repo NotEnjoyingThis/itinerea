@@ -9,6 +9,7 @@ import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
+import 'package:itinerea/core/models/route.dart';
 import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
@@ -556,6 +557,194 @@ void main() {
       await legs.setDepartureTime(await legFrom('Uffizi'), null);
 
       expect((await legFrom('Uffizi')).legId, isNull);
+    });
+  });
+
+  group('a calculated route (F1.5)', () {
+    const calculation = RouteCalculation(
+      geometry: '_onnrAo~~mT~moZonqC',
+      durationMin: 12,
+      distanceM: 900,
+    );
+
+    Route routeOf(DayLeg leg, {LegMode mode = LegMode.walk}) => leg.routeOf(
+      calculation,
+      mode: mode,
+      provider: 'valhalla-fossgis',
+      now: DateTime.utc(2026, 12, 17, 10),
+    );
+
+    Future<bool> save(DayLeg leg, Route route) =>
+        legs.saveRoute(tripId: trip, dayId: day, leg: leg, route: route);
+
+    Future<void> addTwo() async {
+      await add('Uffizi', place: _uffizi);
+      await add('Duomo', place: _duomo);
+      final leg = await legFrom('Uffizi');
+      expect(await save(leg, routeOf(leg)), isTrue);
+    }
+
+    test('is saved with the leg, and its duration counts', () async {
+      await addTwo();
+
+      final leg = await legFrom('Uffizi');
+      expect(leg.route?.durationMin, 12);
+      expect(leg.route?.fromPlace, 'W477279033');
+      expect(leg.routeFit(LegMode.walk), RouteFit.fits);
+      expect(leg.countedMinutes(LegMode.walk), 12);
+    });
+
+    // The rule of 17/12/2026, one case each: another means or another place
+    // does not count, other preferences still count.
+    test('for another means does not count: it is to be calculated '
+        'again', () async {
+      await addTwo();
+      await setMode(await legFrom('Uffizi'), LegMode.car);
+
+      final leg = await legFrom('Uffizi');
+      expect(leg.routeFit(LegMode.car), RouteFit.stale);
+      expect(leg.countedMinutes(LegMode.car), isNull);
+    });
+
+    test('for another place does not count; the place of before brings it '
+        'back', () async {
+      await addTwo();
+      final duomo = (await legFrom('Uffizi')).to.slotId;
+      await stops.addPlan(
+        tripId: trip,
+        slotId: duomo,
+        name: 'Piazza dei Miracoli',
+        place: _pisa,
+      );
+
+      await stops.setActivePlan(duomo, Plan.b);
+      final elsewhere = await legFrom('Uffizi');
+      expect(elsewhere.routeFit(LegMode.walk), RouteFit.stale);
+      expect(elsewhere.countedMinutes(LegMode.walk), isNull);
+
+      await stops.setActivePlan(duomo, Plan.a);
+      expect((await legFrom('Uffizi')).routeFit(LegMode.walk), RouteFit.fits);
+    });
+
+    test('is kept by another plan in the same place', () async {
+      await addTwo();
+      final duomo = (await legFrom('Uffizi')).to.slotId;
+      await stops.addPlan(
+        tripId: trip,
+        slotId: duomo,
+        name: 'Gelato in piazza',
+        place: _duomo,
+      );
+
+      await stops.setActivePlan(duomo, Plan.b);
+
+      final leg = await legFrom('Uffizi');
+      expect(leg.to.name, 'Gelato in piazza');
+      expect(leg.routeFit(LegMode.walk), RouteFit.fits);
+      expect(leg.countedMinutes(LegMode.walk), 12);
+    });
+
+    test('with other preferences still counts, but is to be calculated '
+        'again', () async {
+      await add('Uffizi', place: _uffizi);
+      await add('Duomo', place: _duomo);
+      final read = await legFrom('Uffizi');
+      final avoiding = Route.fromJson({
+        ...routeOf(read).toJson(),
+        'profileUsed': const RouteProfile(avoidHighways: true).toJson(),
+      });
+      await save(read, avoiding);
+
+      final leg = await legFrom('Uffizi');
+      expect(leg.routeFit(LegMode.walk), RouteFit.otherPreferences);
+      expect(leg.countedMinutes(LegMode.walk), 12);
+    });
+
+    test('gives way to a duration entered by hand, and comes back with '
+        '"Use the calculated one"', () async {
+      await addTwo();
+      await setDuration(await legFrom('Uffizi'), 30);
+      expect((await legFrom('Uffizi')).countedMinutes(LegMode.walk), 30);
+
+      await legs.clearDuration(await legFrom('Uffizi'));
+
+      expect((await legFrom('Uffizi')).countedMinutes(LegMode.walk), 12);
+    });
+
+    group('is not saved when the leg changed meanwhile:', () {
+      late DayLeg read;
+
+      setUp(() async {
+        await add('Uffizi', place: _uffizi);
+        await add('Duomo', place: _duomo);
+        read = await legFrom('Uffizi');
+      });
+
+      test('another means', () async {
+        await setMode(read, LegMode.bike);
+
+        expect(await save(read, routeOf(read)), isFalse);
+        expect((await legFrom('Uffizi')).route, isNull);
+      });
+
+      test('another place', () async {
+        await stops.addPlan(
+          tripId: trip,
+          slotId: read.to.slotId,
+          name: 'Piazza dei Miracoli',
+          place: _pisa,
+        );
+        await stops.setActivePlan(read.to.slotId, Plan.b);
+
+        expect(await save(read, routeOf(read)), isFalse);
+        expect((await legsOfDay()).single.legId, isNull);
+      });
+
+      test('the stops no longer neighbours', () async {
+        await add('Pranzo');
+        await move((await legFrom('Duomo')).to.slotId, 1);
+
+        expect(await save(read, routeOf(read)), isFalse);
+        expect((await legsOfDay()).map((leg) => leg.legId), [null, null]);
+      });
+
+      test('a route edited by hand, which only the user replaces', () async {
+        final edited = Route.fromJson({
+          ...routeOf(read).toJson(),
+          'editedByUser': true,
+          'durationMin': 40,
+        });
+        expect(await save(read, edited), isTrue);
+
+        expect(await save(read, routeOf(read)), isFalse);
+        expect((await legFrom('Uffizi')).route?.durationMin, 40);
+      });
+    });
+
+    test('that cannot be read counts as none', () async {
+      await addTwo();
+      final id = (await legFrom('Uffizi')).legId!;
+
+      await store.set(id, {
+        'route': {'mode': 'hoverboard'},
+      });
+
+      expect((await legFrom('Uffizi')).route, isNull);
+    });
+
+    test('shows its date when calculated more than 180 days ago', () {
+      const anywhere = DayStop(
+        slotId: EntityId('slot'),
+        stopId: EntityId('stop'),
+        orderKey: 'a',
+        name: 'Anywhere',
+        kind: StopKind.free,
+        durationMin: 60,
+      );
+      final route = routeOf(const DayLeg(from: anywhere, to: anywhere));
+
+      expect(route.isOldAt(DateTime.utc(2027, 6, 15, 10)), isFalse);
+      expect(route.isOldAt(DateTime.utc(2027, 6, 15, 10, 1)), isTrue);
     });
   });
 
