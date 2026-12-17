@@ -10,21 +10,25 @@ import '../../core/models/ids.dart';
 import '../../core/models/stop.dart';
 import '../../core/models/time.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/honesty_label.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../day/day_schedule.dart';
 import '../day/leg_repository.dart';
 import '../day/leg_row.dart';
 import '../day/schedule_text.dart';
+import '../day/stop_detail_panel.dart' show formatDuration;
 import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
+import 'day_routes.dart';
 
-/// Details of a leg (S05): its means, its duration and, for a means with a
-/// timetable, its departure, each saved as soon as it changes (F1.4).
+/// Details of a leg (S05): its means, its calculated route (F1.5), its
+/// duration and, for a means with a timetable, its departure, each saved as
+/// soon as it changes (F1.4).
 ///
 /// Shown as a panel from the bottom on phones and beside the day on wide
 /// screens, like the details of a stop (PRD 7.1).
-// TODO(M4 F1.5): distance, route preferences, alternatives, "Edit route"
-// and "Open in the navigator".
+// TODO(M4 F1.5): route preferences (step 3b), alternatives and "Edit route"
+// (step 5), "Open in…" (step 7).
 class LegPanel extends ConsumerWidget {
   /// Creates the details of the leg from [fromSlotId] to [toSlotId] of
   /// [dayId], a day of [segment].
@@ -74,6 +78,7 @@ class LegPanel extends ConsumerWidget {
               date: day?.date,
               dayStart: day?.startTime,
               legs: ref.watch(dayLegsProvider(dayId)).value ?? const [],
+              segment: segment,
             )
             .map((stop) => stop.legBefore)
             .nonNulls
@@ -86,11 +91,13 @@ class LegPanel extends ConsumerWidget {
     // The two stops are no longer neighbours: nothing to show.
     if (scheduled == null) return const SizedBox.shrink();
     final leg = scheduled.leg;
-    final mode = leg.modeIn(segment);
+    final mode = scheduled.mode;
     final defaultMode = leg.defaultModeIn(segment);
     final departure = (leg.chosenMode?.hasTimetable ?? false)
         ? leg.departureTime
         : null;
+    final routes = dayRoutesProvider((tripId: tripId, dayId: dayId));
+    final routeStatus = ref.watch(routes).statuses[leg.routeRequest(mode)];
 
     // Taken now: a field also saves when it loses the focus, which happens
     // while the panel is being closed, and by then this widget may be gone.
@@ -183,7 +190,7 @@ class LegPanel extends ConsumerWidget {
           ),
           for (final warning in scheduled.warnings)
             WarningLine.of(context, warning),
-          if (mode != null && leg.durationMin != null)
+          if (mode != null && scheduled.durationMin != null)
             timesText(
               context,
               (clock) => l10n.legTimes(
@@ -220,6 +227,18 @@ class LegPanel extends ConsumerWidget {
             )
           else if (leg.chosenMode == null)
             Text(l10n.legFarApart, key: const Key('legFarApart'), style: quiet),
+          if (mode != null && mode.hasRoute) ...[
+            const SizedBox(height: 20),
+            _RouteSection(
+              key: const Key('legRoute'),
+              leg: leg,
+              mode: mode,
+              status: routeStatus,
+              onRecalculate: () =>
+                  ref.read(routes.notifier).recalculate(leg, mode),
+              onUseCalculated: () => change((legs) => legs.clearDuration(leg)),
+            ),
+          ],
           const SizedBox(height: 20),
           // A wrap: with large text the label goes under "Duration".
           Wrap(
@@ -298,6 +317,128 @@ class LegPanel extends ConsumerWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// The calculated route of a leg travelled by [mode] (F1.5): where its
+/// calculation stands, its distance and duration with their source (T4),
+/// its warnings, and what can be done about it.
+class _RouteSection extends StatelessWidget {
+  const _RouteSection({
+    required this.leg,
+    required this.mode,
+    required this.status,
+    required this.onRecalculate,
+    required this.onUseCalculated,
+    super.key,
+  });
+
+  final DayLeg leg;
+  final LegMode mode;
+
+  /// Where its calculation stands while the day is open.
+  final LegRouteStatus? status;
+
+  /// Calculates the route again, at once.
+  final VoidCallback onRecalculate;
+
+  /// Removes the duration entered by hand.
+  final VoidCallback onUseCalculated;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final quiet = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final route = leg.route;
+    final fit = leg.routeFit(mode);
+    // Shown also under a duration entered by hand, which wins.
+    final current =
+        route != null &&
+        (fit == RouteFit.fits || fit == RouteFit.otherPreferences);
+    final status = this.status;
+    final calculating = status == LegRouteStatus.calculating;
+    final problem = status == null ? null : legRouteProblem(l10n, status, mode);
+    final outdated =
+        route != null && (route.editedByUser || route.isOldAt(DateTime.now()));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(l10n.legRoute, style: theme.textTheme.labelSmall),
+        const SizedBox(height: 4),
+        if (leg.routeRequest(mode) == null)
+          Text(l10n.legRouteNoPlaces, style: quiet)
+        else ...[
+          if (calculating)
+            Row(
+              children: [
+                const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 8),
+                Flexible(child: Text(l10n.legRouteCalculating)),
+              ],
+            )
+          else if (problem != null)
+            WarningLine(problem)
+          else if (!current)
+            Text(
+              fit == RouteFit.stale
+                  ? l10n.legRouteToRecalculate
+                  : l10n.legRouteToCalculate,
+              style: quiet,
+            ),
+          if (current) ...[
+            if (fit == RouteFit.otherPreferences && !calculating)
+              HonestyLabel(l10n.legRouteToRecalculate),
+            Text(l10n.legRouteDistance(formatDistance(l10n, route.distanceM))),
+            Text(
+              l10n.legRouteDuration(formatDuration(l10n, route.durationMin)),
+            ),
+            if (route.unpavedM > 0)
+              WarningLine(
+                l10n.legRouteUnpaved(formatDistance(l10n, route.unpavedM)),
+              ),
+            const SizedBox(height: 4),
+            Text(
+              l10n.legRouteSource(
+                l10n.routingServiceName,
+                routeDate(context, route),
+              ),
+              key: const Key('legRouteSource'),
+              style: quiet,
+            ),
+            Text(l10n.osmAttribution, style: quiet),
+          ],
+          Wrap(
+            spacing: 8,
+            children: [
+              if (!calculating && (problem != null || !current))
+                TextButton(
+                  key: const Key('legRouteRetry'),
+                  onPressed: onRecalculate,
+                  child: Text(l10n.retry),
+                )
+              else if (!calculating && outdated)
+                TextButton(
+                  key: const Key('legRouteRecalculate'),
+                  onPressed: onRecalculate,
+                  child: Text(l10n.legRouteRecalculate),
+                ),
+              if (current && leg.manualDuration != ManualDuration.none)
+                TextButton(
+                  key: const Key('legRouteUseCalculated'),
+                  onPressed: onUseCalculated,
+                  child: Text(l10n.legRouteUseCalculated),
+                ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }

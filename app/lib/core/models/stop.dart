@@ -96,6 +96,13 @@ enum LegMode {
     walk || car || motorbike || bike || taxi => false,
     bus || train || metro || tram || ferry || plane || other => true,
   };
+
+  /// True for the means whose route is calculated (F1.5): on foot, by car,
+  /// by motorbike and by bicycle. The others take a duration by hand.
+  bool get hasRoute => switch (this) {
+    walk || car || motorbike || bike => true,
+    bus || train || metro || tram || ferry || plane || taxi || other => false,
+  };
 }
 
 /// A position in a day, separate from the stop that fills it so that a
@@ -323,7 +330,7 @@ class LegEndpoints {
 }
 
 /// A leg: how one travels between two stops under one plan (PRD 8.3).
-// TODO(M4 F1.5): routes.
+// TODO(M4 F1.5): route preferences (step 3b), plans of a leg (step 5).
 class Leg extends SyncedEntity {
   /// Creates a leg.
   const Leg({
@@ -360,16 +367,17 @@ class Leg extends SyncedEntity {
   /// Route profile that replaces the one of the segment, if set.
   final RouteProfile? routeProfile;
 
-  /// Calculated route, for road and walking legs only.
+  /// Calculated route, for the means with a route only
+  /// ([LegMode.hasRoute]); it may be for another means or other places.
   final Route? route;
 
   /// Saved public transport solution (phase 2).
   final TransitSolution? transitSolution;
 
-  /// Duration in minutes, calculated or entered by hand.
+  /// Duration in minutes entered by hand; the calculated one is in [route].
   final int? durationMin;
 
-  /// Distance in metres, calculated or entered by hand.
+  /// Distance in metres; not used yet: the calculated one is in [route].
   final int? distanceM;
 
   /// True if the duration was entered by hand.

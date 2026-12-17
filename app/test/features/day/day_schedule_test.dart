@@ -3,11 +3,21 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
+import 'package:itinerea/core/models/route.dart';
 import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
+import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/features/day/day_schedule.dart';
 import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/trips/trip_plan.dart';
+
+// An itinerary: legs nobody chose are walks.
+const SegmentInfo _segment = SegmentInfo(
+  id: EntityId('segment'),
+  type: SegmentType.itinerary,
+  startDayIndex: 0,
+);
 
 // 7 December 2026 is a Monday.
 final LocalDate _monday = LocalDate(2026, 12, 7);
@@ -304,6 +314,7 @@ void main() {
 
     test('each stop starts when the one before ends, plus the leg', () {
       final day = scheduleDay(
+        segment: _segment,
         date: _tuesday,
         stops: [a, b, c],
         legs: [_leg(a, b, minutes: 20), _leg(b, c, minutes: 15)],
@@ -318,6 +329,7 @@ void main() {
 
     test('a leg without a duration counts 0', () {
       final day = scheduleDay(
+        segment: _segment,
         date: _tuesday,
         stops: [a, b],
         legs: [_leg(a, b)],
@@ -327,9 +339,68 @@ void main() {
       expect(day.last.legBefore?.arrival, _at(10));
     });
 
+    group('a calculated route (F1.5)', () {
+      DayLeg routed(DayLeg leg, {LegMode mode = LegMode.walk}) => DayLeg(
+        from: leg.from,
+        to: leg.to,
+        chosenMode: leg.chosenMode,
+        durationMin: leg.durationMin,
+        manual: leg.manual,
+        route: leg.routeOf(
+          const RouteCalculation(
+            geometry: '',
+            durationMin: 25,
+            distanceM: 2000,
+          ),
+          mode: mode,
+          provider: 'valhalla-fossgis',
+          now: DateTime.utc(2026, 12, 17),
+        ),
+      );
+
+      test('gives the duration of a leg nobody entered by hand', () {
+        final day = scheduleDay(
+          segment: _segment,
+          date: _tuesday,
+          stops: [a, b],
+          legs: [routed(_leg(a, b))],
+        );
+
+        expect(day.last.legBefore?.durationMin, 25);
+        expect(_starts(day), [_at(9), _at(10, 25)]);
+        expect(legsWithoutDuration(day), 0);
+      });
+
+      test('for another means counts 0, as a leg without a duration', () {
+        final day = scheduleDay(
+          segment: _segment,
+          date: _tuesday,
+          stops: [a, b],
+          legs: [routed(_leg(a, b, mode: LegMode.bike))],
+        );
+
+        expect(day.last.legBefore?.mode, LegMode.bike);
+        expect(day.last.legBefore?.durationMin, isNull);
+        expect(_starts(day), [_at(9), _at(10)]);
+        expect(legsWithoutDuration(day), 1);
+      });
+
+      test('gives way to a duration entered by hand', () {
+        final day = scheduleDay(
+          segment: _segment,
+          date: _tuesday,
+          stops: [a, b],
+          legs: [routed(_leg(a, b, minutes: 40))],
+        );
+
+        expect(_starts(day), [_at(9), _at(10, 40)]);
+      });
+    });
+
     test('a leg that does not link two neighbouring stops is left out, and '
         'the pair gets a leg with no data', () {
       final day = scheduleDay(
+        segment: _segment,
         date: _tuesday,
         stops: [a, b, c],
         legs: [_leg(a, c, minutes: 30), _leg(c, b, minutes: 30)],
@@ -356,6 +427,7 @@ void main() {
     test('a fixed stop after a leg has the free time that is left', () {
       final fixed = _stop('B', fixedAt: const LocalTime(11, 0));
       final day = scheduleDay(
+        segment: _segment,
         date: _tuesday,
         stops: [a, fixed],
         legs: [_leg(a, fixed, minutes: 20)],
@@ -368,6 +440,7 @@ void main() {
     test('a fixed stop that the leg makes late gets the warning', () {
       final fixed = _stop('B', fixedAt: const LocalTime(10, 15));
       final day = scheduleDay(
+        segment: _segment,
         date: _tuesday,
         stops: [a, fixed],
         legs: [_leg(a, fixed, minutes: 30)],
@@ -382,6 +455,7 @@ void main() {
     group('a fixed departure', () {
       test('later than the stop before leaves free time and never moves', () {
         final day = scheduleDay(
+          segment: _segment,
           date: _tuesday,
           stops: [a, b],
           legs: [
@@ -404,6 +478,7 @@ void main() {
 
       test('earlier than the end of the stop before gives a warning', () {
         final day = scheduleDay(
+          segment: _segment,
           date: _tuesday,
           stops: [a, b],
           legs: [
@@ -432,6 +507,7 @@ void main() {
 
       test('counts only for a means with a timetable', () {
         final day = scheduleDay(
+          segment: _segment,
           date: _tuesday,
           stops: [a, b],
           legs: [
@@ -451,6 +527,7 @@ void main() {
 
       test('without a duration: the next stop starts at the departure', () {
         final day = scheduleDay(
+          segment: _segment,
           date: _tuesday,
           stops: [a, b],
           legs: [
@@ -463,6 +540,7 @@ void main() {
 
       test('at 0:30 after a stop ending at 23:50 leaves the next day', () {
         final day = scheduleDay(
+          segment: _segment,
           date: _tuesday,
           dayStart: const LocalTime(22, 50),
           stops: [a, b],
@@ -486,6 +564,7 @@ void main() {
 
       test('at 23:30 after a stop ending at 23:50 is missed', () {
         final day = scheduleDay(
+          segment: _segment,
           date: _tuesday,
           dayStart: const LocalTime(22, 50),
           stops: [a, b],
@@ -517,6 +596,7 @@ void main() {
     test('the legs on both sides of a skipped stop count', () {
       final skipped = _stop('B', status: StopStatus.skipped);
       final day = scheduleDay(
+        segment: _segment,
         date: _tuesday,
         stops: [a, skipped, c],
         legs: [_leg(a, skipped, minutes: 10), _leg(skipped, c, minutes: 20)],
@@ -531,6 +611,7 @@ void main() {
       final skipped = _stop('A', status: StopStatus.skipped);
       final fixed = _stop('B', fixedAt: const LocalTime(9, 15));
       final day = scheduleDay(
+        segment: _segment,
         date: _tuesday,
         stops: [skipped, fixed],
         legs: [_leg(skipped, fixed, minutes: 30)],
@@ -544,6 +625,7 @@ void main() {
 
     test('times go on after midnight', () {
       final day = scheduleDay(
+        segment: _segment,
         date: _tuesday,
         dayStart: const LocalTime(23, 0),
         stops: [a, b],

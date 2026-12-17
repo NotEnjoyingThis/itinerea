@@ -10,9 +10,11 @@ import '../../core/models/ids.dart';
 import '../../core/models/stop.dart';
 import '../../core/models/time.dart';
 import '../../core/models/trip.dart';
+import '../../core/net/http_transport.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/time/timezones.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../routes/day_routes.dart';
 import '../trips/timezone_picker_screen.dart';
 import '../trips/trip_list.dart';
 import '../trips/trip_plan.dart';
@@ -380,8 +382,16 @@ class DayViewState extends ConsumerState<DayView> {
       date: widget.day.date,
       dayStart: widget.day.startTime,
       legs: legsRead ? legs.requireValue : const [],
+      segment: segment,
     );
     final withoutDuration = legsRead ? legsWithoutDuration(schedule) : 0;
+    // Watched while the day is shown: its routes are calculated meanwhile.
+    final routesOf = dayRoutesProvider((tripId: widget.tripId, dayId: _dayId));
+    final routes = ref.watch(routesOf);
+    // The legend of "≈" goes with calculated durations only.
+    final calculated = schedule.any(
+      (stop) => stop.legBefore?.leg.countsRoute(stop.legBefore?.mode) ?? false,
+    );
 
     // Heading of the day. The rows under the title hold what is known about
     // the day: when it starts, the kind of trip, the time zone and, from M5,
@@ -455,6 +465,24 @@ class DayViewState extends ConsumerState<DayView> {
                       ),
                   ],
                 ),
+                if (routes.stoppedBy case final reason?)
+                  Wrap(
+                    key: const Key('dayRoutesStopped'),
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _Fact(
+                        icon: Icons.cloud_off_rounded,
+                        text: reason == ServiceFailureKind.busy
+                            ? l10n.dayRoutesBusy
+                            : l10n.dayRoutesNoConnection,
+                      ),
+                      TextButton(
+                        key: const Key('dayRoutesRetry'),
+                        onPressed: ref.read(routesOf.notifier).retry,
+                        child: Text(l10n.retry),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -515,46 +543,53 @@ class DayViewState extends ConsumerState<DayView> {
           _ => SliverPadding(
             // Room for the "+" button under the last stop.
             padding: const EdgeInsets.only(top: 4, bottom: 88),
-            sliver: SliverReorderableList(
-              itemCount: shown.length,
-              // The target index already takes the removed row into account.
-              onReorderItem: (from, to) => _reorder(shown, from, to),
-              proxyDecorator: _lifted,
-              itemBuilder: (context, index) {
-                final stop = shown[index];
-                final leg = schedule[index].legBefore;
-                // The leg that leads to a stop goes with it: the list
-                // moves stops, and the legs follow the new order.
-                return Column(
-                  key: ValueKey(stop.slotId.value),
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (leg != null && legsRead)
-                      LegRow(
-                        scheduled: leg,
-                        mode: leg.leg.modeIn(segment),
-                        selected:
-                            widget.selectedLeg ==
-                            (leg.leg.from.slotId, leg.leg.to.slotId),
-                        onTap: () => widget.onOpenLeg(leg.leg),
-                      ),
-                    _StopRow(
-                      scheduled: schedule[index],
-                      index: index,
-                      selected: stop.slotId == widget.selectedSlot,
-                      onTap: () => widget.onOpenStop(stop),
-                      onLongPress: () => _stopMenu(stop),
-                      onOpenPlans: () => showPlans(
-                        context,
-                        tripId: widget.tripId,
-                        dayId: _dayId,
-                        stop: stop,
-                      ),
-                    ),
-                  ],
-                );
-              },
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                SliverReorderableList(
+                  itemCount: shown.length,
+                  // The target index already takes the removed row into account.
+                  onReorderItem: (from, to) => _reorder(shown, from, to),
+                  proxyDecorator: _lifted,
+                  itemBuilder: (context, index) {
+                    final stop = shown[index];
+                    final leg = schedule[index].legBefore;
+                    // The leg that leads to a stop goes with it: the list
+                    // moves stops, and the legs follow the new order.
+                    return Column(
+                      key: ValueKey(stop.slotId.value),
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (leg != null && legsRead)
+                          LegRow(
+                            scheduled: leg,
+                            routeStatus:
+                                routes.statuses[leg.leg.routeRequest(leg.mode)],
+                            selected:
+                                widget.selectedLeg ==
+                                (leg.leg.from.slotId, leg.leg.to.slotId),
+                            onTap: () => widget.onOpenLeg(leg.leg),
+                          ),
+                        _StopRow(
+                          scheduled: schedule[index],
+                          index: index,
+                          selected: stop.slotId == widget.selectedSlot,
+                          onTap: () => widget.onOpenStop(stop),
+                          onLongPress: () => _stopMenu(stop),
+                          onOpenPlans: () => showPlans(
+                            context,
+                            tripId: widget.tripId,
+                            dayId: _dayId,
+                            stop: stop,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                if (calculated)
+                  const SliverToBoxAdapter(child: _RoutesLegend()),
+              ],
             ),
           ),
         },
@@ -592,6 +627,29 @@ class _Fact extends StatelessWidget {
         const SizedBox(width: 4),
         Flexible(child: Text(text, style: theme.textTheme.bodySmall)),
       ],
+    );
+  }
+}
+
+/// What "≈" means, under a day with calculated durations (T4).
+class _RoutesLegend extends StatelessWidget {
+  const _RoutesLegend();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final service = l10n.routingServiceName;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Text(
+        l10n.dayRoutesLegend(service),
+        key: const Key('dayRoutesLegend'),
+        semanticsLabel: l10n.dayRoutesLegendSpoken(service),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
     );
   }
 }

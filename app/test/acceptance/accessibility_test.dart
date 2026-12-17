@@ -12,6 +12,7 @@ import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
+import 'package:itinerea/core/models/route.dart' hide Route;
 import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
@@ -40,9 +41,13 @@ void main() {
   late EntityId tripId;
   late EntityId colazione;
   late EntityId uffizi;
+  late EntityId sanMarco;
+  late EntityId cena;
 
   /// A day with every kind of row: a fixed time, opening hours, a warning,
-  /// free time, and a stop with an alternative.
+  /// free time, a stop with an alternative, a leg by train, a calculated
+  /// route with its labels and warning, and a route the busy service could
+  /// not calculate.
   Future<void> createTrip() async {
     final trips = TripRepository(await EntityStore.open(database));
     tripId = await trips.createTrip(
@@ -62,15 +67,16 @@ void main() {
       int minutes = 60,
       LocalTime? fixedAt,
       String? hours,
+      Coordinates? at,
     }) async {
       final slot = await stops.addStop(
         tripId: tripId,
         dayId: day,
         name: name,
         durationMin: minutes,
-        place: hours == null
+        place: hours == null && at == null
             ? null
-            : PlaceSnapshot(name: name, openingHours: hours),
+            : PlaceSnapshot(name: name, openingHours: hours, coordinates: at),
       );
       if (fixedAt != null) {
         final stop = (await stops.stopsOfDay(day))
@@ -91,9 +97,21 @@ void main() {
       hours: 'Tu-Su 08:15-18:30; Mo off',
     );
     await stops.addPlan(tripId: tripId, slotId: uffizi, name: 'Bargello');
-    await add('Museo di San Marco', hours: 'Mo-Su 08:15-10:30');
-    await add('Cena da Mario', fixedAt: const LocalTime(11, 0));
-    await add('Duomo', fixedAt: const LocalTime(16, 0));
+    sanMarco = await add(
+      'Museo di San Marco',
+      hours: 'Mo-Su 08:15-10:30',
+      at: const Coordinates(lat: 43.77845, lon: 11.25880),
+    );
+    cena = await add(
+      'Cena da Mario',
+      fixedAt: const LocalTime(11, 0),
+      at: const Coordinates(lat: 43.77660, lon: 11.25310),
+    );
+    await add(
+      'Duomo',
+      fixedAt: const LocalTime(16, 0),
+      at: const Coordinates(lat: 43.77311, lon: 11.25598),
+    );
     // A train with a duration and a departure entered by hand: a leg with
     // every mark (F1.4).
     final legs = LegRepository(await EntityStore.open(database));
@@ -107,6 +125,27 @@ void main() {
       minutes: 15,
     );
     await legs.setDepartureTime(await train(), const LocalTime(9, 20));
+    // A route calculated long ago, with unpaved roads (F1.5).
+    final walk = (await legs.legsOfDay(
+      day,
+      await stops.stopsOfDay(day),
+    )).firstWhere((leg) => leg.from.slotId == sanMarco);
+    await legs.saveRoute(
+      tripId: tripId,
+      dayId: day,
+      leg: walk,
+      route: walk.routeOf(
+        const RouteCalculation(
+          geometry: '',
+          durationMin: 12,
+          distanceM: 960,
+          unpavedM: 1240,
+        ),
+        mode: LegMode.walk,
+        provider: 'valhalla-fossgis',
+        now: DateTime.utc(2026, 1, 2),
+      ),
+    );
   }
 
   setUp(() async {
@@ -180,8 +219,19 @@ void main() {
       await tapKey(tester, 'newTripNext');
       expect(find.byKey(const Key('newTripCreate')), findsOneWidget);
     },
-    'day': openTrip,
+    'day': (tester) async {
+      await openTrip(tester);
+      expect(find.byKey(const Key('dayRoutesStopped')), findsOneWidget);
+    },
     'stop details': openDetails,
+    'leg details, calculated route': (tester) async {
+      await openTrip(tester);
+      final leg = find.byKey(Key('leg-${sanMarco.value}-${cena.value}'));
+      await reach(tester, leg);
+      await tester.tap(leg);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('legRouteRecalculate')), findsOneWidget);
+    },
     'leg details': (tester) async {
       await openTrip(tester);
       final leg = find.byKey(Key('leg-${colazione.value}-${uffizi.value}'));
@@ -226,7 +276,12 @@ void main() {
     await pumpItinerea(
       tester,
       database: database,
-      transport: FakeTransport(osmServices()),
+      // The routing service is busy: the day says so, with "Retry".
+      transport: FakeTransport(
+        (uri) => uri.path.endsWith('/route')
+            ? jsonAnswer({'error': 'busy'}, status: 429)
+            : osmServices()(uri),
+      ),
       systemLocale: locale,
       systemBrightness: brightness,
       today: _today,

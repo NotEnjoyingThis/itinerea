@@ -4,6 +4,7 @@ import '../../core/database/entity_store.dart';
 import '../../core/models/entity_kinds.dart';
 import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
+import '../../core/models/route.dart';
 import '../../core/models/stop.dart';
 import '../../core/models/time.dart';
 import '../../core/models/trip.dart';
@@ -23,6 +24,74 @@ enum ManualDuration {
   toCheck,
 }
 
+/// Whether the saved route of a leg fits it now (F1.5).
+enum RouteFit {
+  /// No route is saved.
+  none,
+
+  /// Calculated for the means, the places and the preferences of now.
+  fits,
+
+  /// Calculated for the means and the places of now with other
+  /// preferences: its duration still counts, but it is to be calculated
+  /// again.
+  otherPreferences,
+
+  /// Calculated for another means or other places: its duration does not
+  /// count until it is calculated again.
+  stale,
+}
+
+/// The route to calculate for a leg (F1.5): between two positions of a
+/// day, their places and a means. Two requests are the same when these
+/// are, so that a plan in the same place asks nothing new.
+class RouteRequest {
+  /// Creates a request.
+  const RouteRequest({
+    required this.fromSlotId,
+    required this.toSlotId,
+    required this.fromPlace,
+    required this.toPlace,
+    required this.mode,
+    required this.from,
+    required this.to,
+  });
+
+  /// Position the leg starts from.
+  final EntityId fromSlotId;
+
+  /// Position the leg ends at.
+  final EntityId toSlotId;
+
+  /// Identity of the place of the first stop ([LegEndpoints.fromPlace]).
+  final String fromPlace;
+
+  /// Identity of the place of the second stop.
+  final String toPlace;
+
+  /// How the leg is travelled.
+  final LegMode mode;
+
+  /// Where the route starts.
+  final Coordinates from;
+
+  /// Where the route ends.
+  final Coordinates to;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RouteRequest &&
+      other.fromSlotId == fromSlotId &&
+      other.toSlotId == toSlotId &&
+      other.fromPlace == fromPlace &&
+      other.toPlace == toPlace &&
+      other.mode == mode;
+
+  @override
+  int get hashCode =>
+      Object.hash(fromSlotId, toSlotId, fromPlace, toPlace, mode);
+}
+
 /// A leg as the day shows it: from one stop to the next one, with what is
 /// saved about it, if anything (PRD 8.3).
 class DayLeg {
@@ -36,6 +105,7 @@ class DayLeg {
     this.manual = false,
     this.manualFor,
     this.departureTime,
+    this.route,
   });
 
   /// Straight-line distance above which a leg of an itinerary is no longer
@@ -54,7 +124,8 @@ class DayLeg {
   /// Means chosen by the user; null for the one of the day ([modeIn]).
   final LegMode? chosenMode;
 
-  /// Duration in minutes; null when unknown.
+  /// Duration entered by hand, in minutes; null when there is none.
+  /// [countedMinutes] gives the one that counts in the times.
   final int? durationMin;
 
   /// True if [durationMin] was entered by hand.
@@ -65,6 +136,10 @@ class DayLeg {
 
   /// Departure entered by hand, for a means with a timetable.
   final LocalTime? departureTime;
+
+  /// The route saved for the leg, if any; it may be for another means or
+  /// other places ([routeFit]).
+  final Route? route;
 
   /// The means of the leg when the user did not choose one (F1.4): car or
   /// motorbike in a roadtrip; on foot in an itinerary, unless both stops
@@ -96,6 +171,89 @@ class DayLeg {
         ? ManualDuration.valid
         : ManualDuration.toCheck;
   }
+
+  /// Whether the saved route fits the leg travelled by [mode] (F1.5). The
+  /// places count, not the stops: another plan in the same place keeps it.
+  RouteFit routeFit(LegMode? mode) {
+    final route = this.route;
+    if (route == null) return RouteFit.none;
+    final now = _endpointsNow;
+    if (route.mode != mode ||
+        route.fromPlace != now.fromPlace ||
+        route.toPlace != now.toPlace) {
+      return RouteFit.stale;
+    }
+    // TODO(M4 F1.5): the preferences of the leg or of the trip (step 3b).
+    return route.profileUsed == const RouteProfile()
+        ? RouteFit.fits
+        : RouteFit.otherPreferences;
+  }
+
+  /// The route to ask for the leg travelled by [mode] (F1.5); null for a
+  /// means without a calculated route, a means to be chosen, or a stop
+  /// without coordinates. Whether one is needed says [routeFit].
+  RouteRequest? routeRequest(LegMode? mode) {
+    final a = from.place?.coordinates;
+    final b = to.place?.coordinates;
+    if (mode == null || !mode.hasRoute || a == null || b == null) return null;
+    final at = _endpointsNow;
+    return RouteRequest(
+      fromSlotId: from.slotId,
+      toSlotId: to.slotId,
+      fromPlace: at.fromPlace!,
+      toPlace: at.toPlace!,
+      mode: mode,
+      from: a,
+      to: b,
+    );
+  }
+
+  /// [calculation] as the route of the leg travelled by [mode], for its
+  /// stops and places of now, calculated by the service [provider] at
+  /// [now].
+  Route routeOf(
+    RouteCalculation calculation, {
+    required LegMode mode,
+    required String provider,
+    required DateTime now,
+  }) {
+    final at = _endpointsNow;
+    return Route(
+      fromStopId: at.fromStopId,
+      toStopId: at.toStopId,
+      fromPlace: at.fromPlace,
+      toPlace: at.toPlace,
+      mode: mode,
+      geometry: calculation.geometry,
+      durationMin: calculation.durationMin,
+      distanceM: calculation.distanceM,
+      highwayM: calculation.highwayM,
+      tollM: calculation.tollM,
+      ferryM: calculation.ferryM,
+      unpavedM: calculation.unpavedM,
+      provider: provider,
+      profileUsed: const RouteProfile(),
+      computedAt: now.toUtc(),
+    );
+  }
+
+  /// The duration that counts in the times when the leg is travelled by
+  /// [mode] (F1.4, F1.5): the one entered by hand, otherwise the calculated
+  /// one while its route is for this means and these places. Null while
+  /// unknown: the times count it 0, and the day says so (T4).
+  int? countedMinutes(LegMode? mode) {
+    if (manualDuration != ManualDuration.none) return durationMin;
+    return countsRoute(mode) ? route!.durationMin : null;
+  }
+
+  /// True when the duration that counts is the calculated one: none entered
+  /// by hand, and a route that still counts for [mode] ([routeFit]).
+  bool countsRoute(LegMode? mode) =>
+      manualDuration == ManualDuration.none &&
+      switch (routeFit(mode)) {
+        RouteFit.fits || RouteFit.otherPreferences => true,
+        RouteFit.none || RouteFit.stale => false,
+      };
 
   /// The stops of the leg and their places, as they are now.
   LegEndpoints get _endpointsNow => LegEndpoints(
@@ -247,6 +405,37 @@ class LegRepository {
     await _store.set(id, {'manualFor': _endpointsJson(leg._endpointsNow)});
   }
 
+  /// Saves [route], calculated for [leg] as it was read, in place of the
+  /// route saved before (F1.5). Nothing is saved if the leg changed
+  /// meanwhile: another means chosen, other places, the stops no longer
+  /// neighbours, or a route edited by hand saved, which only the user
+  /// replaces ([replaceEdited]). Returns true if the route was saved.
+  Future<bool> saveRoute({
+    required EntityId tripId,
+    required EntityId dayId,
+    required DayLeg leg,
+    required Route route,
+    bool replaceEdited = false,
+  }) => _store.atomically(() async {
+    final stops = await StopRepository(_store).stopsOfDay(dayId);
+    final at = stops.indexWhere((stop) => stop.slotId == leg.from.slotId);
+    if (at < 0 || at + 1 >= stops.length) return false;
+    final now = DayLeg(from: stops[at], to: stops[at + 1])._endpointsNow;
+    if (stops[at + 1].slotId != leg.to.slotId ||
+        now.fromPlace != route.fromPlace ||
+        now.toPlace != route.toPlace) {
+      return false;
+    }
+    final id = await _legFor(tripId, dayId, leg, null);
+    final saved = _dayLegOf(leg.from, leg.to, (await _store.read(id))!);
+    if (saved.chosenMode != leg.chosenMode ||
+        (!replaceEdited && (saved.route?.editedByUser ?? false))) {
+      return false;
+    }
+    await _store.set(id, {'route': route.toJson()});
+    return true;
+  });
+
   /// Sets the departure of [leg] by hand, or removes it with null.
   ///
   /// Throws a [StateError] if the means saved for the leg has no timetable.
@@ -379,7 +568,19 @@ class LegRepository {
         final String time => LocalTime.parse(time),
         _ => null,
       },
+      route: _routeFrom(fields['route']),
     );
+  }
+
+  /// The saved route; null if there is none or it cannot be read (from a
+  /// newer version, or damaged): it is then calculated again.
+  static Route? _routeFrom(Object? value) {
+    if (value is! Map<Object?, Object?>) return null;
+    try {
+      return Route.fromJson(value.cast<String, Object?>());
+    } on FormatException {
+      return null;
+    }
   }
 
   static int _firstCreated(StoredEntity a, StoredEntity b) =>

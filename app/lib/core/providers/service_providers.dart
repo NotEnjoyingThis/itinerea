@@ -10,6 +10,7 @@ import 'nominatim_details.dart';
 import 'photon_search.dart';
 import 'place_details_lookup.dart';
 import 'providers.dart';
+import 'valhalla_routing.dart';
 
 /// Sends every request to external services. Tests override it: they never
 /// reach the network.
@@ -30,6 +31,13 @@ final placeSearchProvider = Provider<PlaceSearchProvider>(
 // TODO(M6 F1.15): the service chosen in the settings (PRD 4.6).
 final placeDetailsProvider = Provider<PlaceDetailsProvider>(
   (ref) => NominatimPlaceDetails(transport: ref.watch(httpTransportProvider)),
+);
+
+/// Route calculation (F1.5). One for the whole app, so that its limits
+/// hold for every day.
+// TODO(M6 F1.15): the service and the address chosen in the settings.
+final routingProvider = Provider<RoutingProvider>(
+  (ref) => ValhallaRouting(transport: ref.watch(httpTransportProvider)),
 );
 
 /// Opening hours and contacts, from the cache or from the service.

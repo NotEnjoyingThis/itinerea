@@ -522,6 +522,8 @@ Per ogni servizio: pagina, frase esatta (in lingua originale) e data in cui è s
 
 **Obblighi che ne derivano per Itinerea verso FOSSGIS/Valhalla:** al massimo una richiesta al secondo per dispositivo e una sola connessione; User-Agent `Itinerea/<versione> (+<url del repository>)` e intestazione `X-Client-Id`; attribuzione a OpenStreetMap con link a `https://www.openstreetmap.org/fixthemap` nella schermata "Fonti dei dati"; un'**email di contatto pubblica** nella pagina del progetto e nelle schede degli store; un **avviso su GitHub Discussions di Valhalla** prima della pubblicazione; indirizzo del servizio non fisso nel codice ma modificabile (il fornitore configurabile del PRD 4.6 lo soddisfa; l'indirizzo predefinito può stare in un pacchetto dati aggiornabile senza rilasciare l'app).
 
+**Come l'app li rispetta dal passo 3 di M4 (17/12/2026):** una richiesta alla volta, quindi una sola connessione, e almeno 1,1 s tra l'inizio di due; User-Agent dell'app e `X-Client-Id: github.com/NotEnjoyingThis/itinerea`, mai dati dell'utente; calcolo solo per le tratte del giorno aperto, un tentativo per tratta e nessuna richiesta nuova in sottofondo (F1.5); "© OpenStreetMap contributors" nel dettaglio della tratta. Restano da fare l'indirizzo modificabile e il link a `fixthemap` in "Fonti dei dati" (M6, F1.15), l'email di contatto e l'avviso su GitHub Discussions (prima della beta).
+
 Le condizioni di OpenFreeMap **non dicono nulla** sull'estrazione di regioni dal planet né sulla ridistribuzione di estratti: parlano solo del servizio delle tile. I dati sono OpenStreetMap (ODbL) nello schema OpenMapTiles, entrambi ridistribuibili con attribuzione.
 
 Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall'app sulla mappa e nella schermata "Fonti dei dati" (5.5).
@@ -645,7 +647,12 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - **riga della tratta** tra due tappe: icona del mezzo, partenza, durata oppure "Durata da inserire", oppure "Scegli il mezzo". La freccia apre il dettaglio (S05): dal basso sul telefono, accanto al giorno su tablet e desktop. Cambiare mezzo = 2 tocchi (la riga, poi il mezzo). Trascinando una tappa, la tratta che porta a lei si sposta con lei; al rilascio le tratte seguono il nuovo ordine;
   - la card **"Oggi"** mostra anche gli avvisi delle tratte, con le due tappe: "Uffizi → Pisa: Rischi di perdere la partenza delle 9:30". Il giorno e la card aspettano le tratte prima di mostrare gli orari. Se le tratte non si leggono, il giorno mostra le tappe senza le righe delle tratte e con la nota "Tratte non leggibili: gli orari non le contano", che compare anche nella card e sotto gli orari nel dettaglio della tappa; se non si leggono le tappe, la card dice che i dati non si aprono (17/12/2026);
   - se due dispositivi creano offline la stessa tratta, vale quella creata per prima (da rivedere in M6 con la sincronizzazione, F1.13);
-  - distanza, percorso calcolato e pulsante "Percorso" arrivano con F1.5 (passo 3 di M4), i piani A–D delle tratte nel passo 5.
+  - distanza e percorso calcolato arrivano con F1.5 nel passo 3 di M4; il pulsante "Percorso" sulla riga arriva nel passo 5, insieme alla modifica del percorso (S07) e ai piani A–D delle tratte (decisione del 17/12/2026).
+- **Come funziona in M4, passo 3 (17/12/2026), con i percorsi calcolati (F1.5):**
+  - la durata che conta negli orari è quella inserita a mano, se c'è; altrimenti quella del percorso calcolato, se vale ancora. Giorno, dettaglio della tappa, card "Oggi" e dettaglio della tratta contano la stessa;
+  - **regola del ricalcolo:** se cambiano il mezzo o il luogo di una delle due tappe, la durata calcolata prima **non conta**: la riga dice "Da ricalcolare" e la tratta conta come senza durata. Se cambiano solo le preferenze di percorso (stesse tappe, stesso mezzo), la durata di prima **conta** negli orari, con l'etichetta "Da ricalcolare". Offline si può sempre scrivere una durata a mano;
+  - conta il luogo, non la tappa: un altro piano nello stesso posto (stesso identificativo OSM o stesse coordinate) usa lo stesso percorso, senza ricalcolo;
+  - il percorso salvato resta nella tratta finché non ne arriva uno nuovo, e offline conta come prima (CA 2). Se il calcolo per un mezzo nuovo non riesce, tornando al mezzo di prima la sua durata conta di nuovo, senza richieste.
 
 **CA**
 - Cambiando il mezzo, durata e orari del giorno si aggiornano.
@@ -658,6 +665,24 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - Ogni tratta può avere più **percorsi alternativi salvati** (vedi F1.6).
 - "Con curve" si ottiene valutando sul dispositivo i percorsi alternativi per tortuosità (5.2).
 - Il percorso panoramico (mare, lago, montagna) arriva in F3.4.
+- **Come funziona in M4, passo 3, prima parte (17/12/2026):**
+  - si calcolano da sole solo le tratte **del giorno aperto** a piedi, in auto, in moto e in bici, con il luogo di entrambe le tappe e un mezzo scelto o predefinito (non "da scegliere"). La card "Oggi" e gli altri giorni non calcolano nulla: usano i percorsi già salvati (decisione del 05/12/2026);
+  - servizio: Valhalla di FOSSGIS (`https://valhalla1.openstreetmap.de/`), una richiesta alla volta e almeno 1,1 s tra l'inizio di due, con User-Agent e `X-Client-Id` (5.6). Le ultime 20 risposte restano in memoria finché l'app è aperta. L'indirizzo diventa modificabile in M6 (F1.15);
+  - un tentativo per tratta finché il giorno resta aperto. Senza connessione, o con il servizio occupato (HTTP 429 o 503), il calcolo si ferma alla prima richiesta e l'intestazione del giorno lo dice ("Percorsi non calcolati: nessuna connessione.", "Percorsi non calcolati: il servizio è occupato. Riprova tra poco."), con "Riprova". Chiudendo il giorno il calcolo si ferma e la risposta in arrivo si scarta;
+  - **in sottofondo** (app nascosta o ridotta a icona; su desktop non basta perdere il fuoco) non parte nessuna richiesta nuova: quella già partita finisce e si salva. **Tornando in primo piano** il calcolo riparte, e le tratte fermate da connessione o servizio occupato si riprovano una volta; quelle con un errore di Valhalla no;
+  - errori di Valhalla, verificati nel sorgente della versione 3.9.3 (`src/exceptions.cc`): arrivano con HTTP 400 e un JSON con `error_code`. Ogni codice gestito ha il suo messaggio, con il **mezzo vero della tratta** (a piedi, in auto, in moto, in bici; qui gli esempi in auto), e non si riprova da solo ("Riprova" nel dettaglio):
+    - **154**, la distanza supera il limite del server per quel mezzo ("Path distance exceeds the max distance limit"): "Tratta troppo lunga per il servizio: aggiungi una tappa intermedia";
+    - **170**, tappe in zone senza collegamento, per esempio su un'isola ("Locations are in unconnected regions"): "Nessun collegamento in auto tra queste tappe: sono in zone non collegate";
+    - **171**, nessuna strada adatta al mezzo vicino a una delle tappe ("No suitable edges near location"): "Nessuna strada per l'auto vicino a una delle tappe: controlla il luogo";
+    - **442**, nessun percorso con quel mezzo ("No path could be found for input"): "Nessun percorso in auto tra queste tappe";
+  - 441 ("Location is unreachable") riguarda i calcoli a matrice e non si gestisce. Ogni altro errore (richiesta rifiutata, errore del server, risposta illeggibile) dà "Percorso non calcolabile ora. Inserisci la durata a mano o riprova" (7.7), e il calcolo passa alla tratta dopo;
+  - **riga della tratta (T4):** "≈ 6 min · 450 m", che gli screen reader leggono "circa 6 min, 450 m"; durante il calcolo "Calcolo del percorso…"; senza un percorso che vale "Da calcolare" o "Da ricalcolare". Lo sterrato è un avviso ("300 m di sterrato", decisione del 05/12/2026); gli errori sono avvisi solo se la tratta non ha una durata che conta. In fondo al giorno, solo se ci sono durate calcolate, la legenda "≈ stima di Valhalla (FOSSGIS), senza traffico";
+  - **calcolo vecchio:** oltre 180 giorni la riga ha l'etichetta "Calcolato il 2 gen 2026" e il dettaglio offre "Ricalcola". La durata conta comunque e non si ricalcola da sola;
+  - **dettaglio della tratta (S05):** per a piedi, auto, moto e bici una sezione "Percorso" con distanza, durata calcolata, sterrato, "Stima di Valhalla (FOSSGIS), calcolata il …" e "© OpenStreetMap contributors". Gli errori hanno "Riprova"; "Ricalcola" c'è per un percorso vecchio o modificato a mano; con una durata a mano, "Usa quella calcolata" la toglie. Senza il luogo di entrambe le tappe: "Senza il luogo di entrambe le tappe il percorso non si calcola: inserisci la durata a mano";
+  - la durata a mano vince sempre; il percorso si calcola lo stesso, per la distanza e, dal passo 4, per la mappa;
+  - **percorso modificato a mano** (`editedByUser`; la modifica arriva nel passo 5): non si ricalcola da solo, nemmeno se cambiano mezzo o tappe; lo sostituisce solo "Ricalcola" (CA 2);
+  - il salvataggio non scrive su una tratta cambiata nel frattempo (mezzo, luoghi, tappe non più vicine): la tratta si ricalcola con i dati nuovi;
+  - preferenze di percorso e "Con curve" arrivano nella seconda parte del passo 3; il link a `fixthemap` in "Fonti dei dati" in M6 (F1.15).
 
 **CA**
 - Con "evita autostrade" attivo, il percorso calcolato non usa autostrade, se esiste un'alternativa.
@@ -1134,7 +1159,7 @@ Il conteggio parte dalla schermata del Giorno (S03), salvo dove indicato. La dig
 | **Formato dell'ID** | UUID v7 secondo RFC 9562: 48 bit di tempo in millisecondi, versione e variante, e il resto **casuale da un generatore sicuro** (`Random.secure()`), mai dal generatore ordinario |
 | **Formato dell'HLC** | Stringa `<tempo in ms, 12 cifre esadecimali>:<contatore, 4 cifre esadecimali>:<ID del dispositivo>`. L'ordine alfabetico delle stringhe coincide con l'ordine degli HLC: prima il tempo, poi il contatore, poi il dispositivo. Due HLC non sono mai uguali |
 | **Ordine delle liste** | Indice frazionario (`orderKey`): una stringa tra quella dell'elemento precedente e quella del successivo. Due dispositivi offline che inseriscono nello stesso punto ottengono **lo stesso indice**: per questo l'ordine è sempre dato dalla coppia (indice, ID), e a parità di indice decide l'ID. Tutti i dispositivi vedono così lo stesso ordine |
-| **Oggetti incorporati** | Un oggetto incorporato in un'entità (`PlaceSnapshot`, `RouteProfile`, `Route`, `Split`, `VehicleSnapshot`, `TransitSolution`, `details` di una prenotazione) conta come **un solo campo**: se due persone ne cambiano parti diverse, vince l'ultima modifica sull'oggetto intero. Chi riscrive un oggetto **conserva i campi che non conosce**, così un'app più vecchia non cancella i dati scritti da una più nuova |
+| **Oggetti incorporati** | Un oggetto incorporato in un'entità (`PlaceSnapshot`, `RouteProfile`, `Route`, `Split`, `VehicleSnapshot`, `TransitSolution`, `details` di una prenotazione) conta come **un solo campo**: se due persone ne cambiano parti diverse, vince l'ultima modifica sull'oggetto intero. Chi riscrive un oggetto **conserva i campi che non conosce**, così un'app più vecchia non cancella i dati scritti da una più nuova. Eccezione (17/12/2026): un `Route` ricalcolato sostituisce il vecchio per intero, campi sconosciuti compresi, perché descrivevano un altro percorso |
 
 ### 8.2 I tre contenitori di dati
 
@@ -1250,9 +1275,9 @@ Un `LegSlot` si crea solo quando la sua tratta riceve un dato (mezzo scelto, dur
 |---|---|---|
 | `mode` | `walk` \| `car` \| `motorbike` \| `bike` \| `bus` \| `train` \| `metro` \| `tram` \| `ferry` \| `plane` \| `taxi` \| `other`, facoltativo | Vuoto: il mezzo predefinito del segmento, che non si salva (F1.4). Una durata inserita a mano lo fissa |
 | `routeProfile` | `RouteProfile?` | Sostituisce quello del segmento |
-| `route` | `Route?` | Solo per mezzi su strada o a piedi |
+| `route` | `Route?` | Solo a piedi, in auto, in moto e in bici (F1.5). Conta negli orari solo se vale per il mezzo e per i luoghi delle due tappe (F1.4) |
 | `transitSolution` | `TransitSolution?` | Soluzione dei mezzi salvata, con `savedAt` |
-| `durationMin`, `distanceM` | interi | Calcolati o inseriti a mano |
+| `durationMin`, `distanceM` | interi | `durationMin` è la durata inserita a mano: quella calcolata sta in `route`. `distanceM` per ora non si usa (17/12/2026) |
 | `manual` | booleano | Durata inserita a mano |
 | `manualFor` | oggetto? | Per quali tappe è stata inserita la durata a mano: `fromStopId`, `toStopId` e i loro luoghi (identificativo OSM, altrimenti coordinate). Se non corrispondono più alle tappe attive, la durata è "da ricontrollare" (F1.4) |
 | `departureTime` | ora locale? | Partenza inserita a mano, nel fuso del giorno; solo per bus, treno, metro, tram, traghetto, aereo e altro. Negli orari non si sposta (F1.3) |
@@ -1262,12 +1287,16 @@ Un `LegSlot` si crea solo quando la sua tratta riceve un dato (mezzo scelto, dur
 **Route** (Percorso, oggetto incorporato in `Leg`)
 | Campo | Tipo | Note |
 |---|---|---|
-| `fromStopId`, `toStopId` | ID | Le tappe per cui è stato calcolato. Se nel frattempo cambiano le tappe attive, il percorso si segna "da ricalcolare". |
-| `geometry` | polilinea codificata | |
+| `fromStopId`, `toStopId` | ID | Le tappe per cui è stato calcolato |
+| `fromPlace`, `toPlace` | testo? | I loro luoghi (identificativo OSM, altrimenti coordinate), come in `manualFor`. Conta il luogo, non la tappa: se cambia il luogo di una delle due, o il mezzo, il percorso è "da ricalcolare" e non conta (F1.4, 17/12/2026) |
+| `mode` | come `Leg.mode` | Il mezzo per cui è calcolato |
+| `geometry` | polilinea codificata | Quella di Valhalla, con precisione 6 |
+| `durationMin`, `distanceM` | interi | Durata e distanza calcolate |
+| `highwayM`, `tollM`, `ferryM`, `unpavedM` | interi | Metri in autostrada, a pedaggio, in traghetto e su sterrato, sommati dalle manovre di Valhalla (per eccesso) |
 | `waypoints` | lista di coordinate | Punti di passaggio aggiunti trascinando |
 | `provider` | testo | Es. `valhalla-fossgis` |
-| `profileUsed` | `RouteProfile` | |
-| `computedAt` | istante | |
+| `profileUsed` | `RouteProfile` | Le opzioni applicate a quel mezzo |
+| `computedAt` | istante | Oltre 180 giorni il calcolo è vecchio: etichetta e "Ricalcola" (F1.5) |
 | `editedByUser` | booleano | Se `true` non si ricalcola da solo (F1.5) |
 
 **RouteProfile** (Profilo di percorso, oggetto incorporato)
@@ -1879,6 +1908,15 @@ Proposta:
 - Altitudine da `/height` di Valhalla, con Open-Meteo come piano B.
 - Per "con curve" e "panoramico" non si può contare su `alternates`: i candidati si ottengono con richieste diverse (opzioni o punti di passaggio), in sequenza.
 - Prima del rilascio: avviso su GitHub Discussions di Valhalla ed email di contatto pubblica (5.6).
+
+**Verifica del 17/12/2026** (passo 3 di M4, 5 richieste a mano con User-Agent e `X-Client-Id`): l'istanza ha Valhalla **3.9.3**; la richiesta funziona anche in GET (`/route?json=…`), l'unico metodo del trasporto dell'app; con `directions_type: maneuvers` le manovre portano ancora `toll`, `highway`, `ferry` e `rough`, presenti solo quando valgono `true`; il profilo `motorcycle` ha la nuova opzione `use_curvature` (Valhalla 3.9.2, 12/11/2026). Le due risposte in moto sono salvate per i test in `app/test/fixtures/valhalla/`.
+
+| Firenze → Siena | km | Durata | Curve (gradi per km) |
+|---|---|---|---|
+| Moto, più veloce | 79,8 | 1 h 11 | 74 |
+| Moto, `use_curvature: 1` | 90,9 | 2 h 32 | 380 |
+| Auto, senza autostrade | 73,0 | 1 h 58 | 276 |
+| Auto, più breve | 66,8 | 1 h 39 | 233 |
 
 **Prova 4 — Sincronizzazione su Google Drive tra due account (R1, R10) — 14/11/2026 — funziona solo con limiti pesanti (desktop); non praticabile su Android**
 
