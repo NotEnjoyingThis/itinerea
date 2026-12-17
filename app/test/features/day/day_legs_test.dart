@@ -240,6 +240,38 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('the saved duration entered again while another is being saved '
+      'is saved too', (tester) async {
+    final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
+    await enterFirstDuration(LegMode.walk, 20);
+    late _SlowLegs slow;
+    await openDay(
+      tester,
+      overrides: [
+        legRepositoryProvider.overrideWith(
+          (ref) async =>
+              slow = _SlowLegs(await ref.watch(entityStoreProvider.future)),
+        ),
+      ],
+    );
+    await tapKey(tester, legKey(uffizi, pranzo));
+    Future<void> enter(String minutes) async {
+      await tester.enterText(find.byKey(const Key('legMinutes')), minutes);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    await enter('30');
+    // Back to the saved 20 while 30 is still being saved: 20 wins.
+    await enter('20');
+
+    expect(slow.saves, [30, 20]);
+    slow
+      ..endSave()
+      ..endSave();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('a day whose legs cannot be read shows its stops, and says the '
       'times leave the legs out', (tester) async {
     final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);

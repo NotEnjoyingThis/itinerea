@@ -390,8 +390,13 @@ class _DurationFieldsState extends State<_DurationFields> {
       }
     }
     if (mounted) setState(() => _error = error);
-    if (error != null || total == widget.minutes) return;
-    if (_saving case (minutes: final saving) when saving == total) return;
+    // The duration the leg is getting: the one being saved, otherwise the
+    // saved one. Only another one is saved, and the last one entered wins.
+    final current = switch (_saving) {
+      (minutes: final saving) => saving,
+      null => widget.minutes,
+    };
+    if (error != null || total == current) return;
     _saving = (minutes: total);
     final save = ++_saves;
     try {

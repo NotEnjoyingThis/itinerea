@@ -335,6 +335,38 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('the saved text entered again while another is being saved '
+        'is saved too', (tester) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi'],
+        ],
+      );
+      late _SlowRenames slow;
+      await openTrip(
+        tester,
+        trip.trip,
+        overrides: [
+          stopRepositoryProvider.overrideWith(
+            (ref) async => slow = _SlowRenames(
+              await ref.watch(entityStoreProvider.future),
+            ),
+          ),
+        ],
+      );
+      await openDetails(tester, 'Uffizi');
+
+      await submit(tester, 'stopName', 'Galleria degli Uffizi');
+      // Back to the saved name while the other is still being saved.
+      await submit(tester, 'stopName', 'Uffizi');
+
+      expect(slow.names, ['Galleria degli Uffizi', 'Uffizi']);
+      slow
+        ..endSave()
+        ..endSave();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('wrong values are refused and say why', (tester) async {
       final trip = await createTrip(
         stopsPerDay: [

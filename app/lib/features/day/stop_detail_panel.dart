@@ -738,7 +738,13 @@ class _CommitFieldState extends State<_CommitField> {
     final text = _controller.text;
     final error = widget.validate?.call(text);
     if (mounted) setState(() => _error = error);
-    if (error != null || text == widget.value || text == _saving) return;
+    // Nothing new: the text being saved, or the saved one while none is.
+    // The last text entered wins; a field that empties itself (a new link)
+    // never saves its empty text.
+    final unchanged =
+        text == _saving ||
+        (text == widget.value && (_saving == null || widget.clearOnCommit));
+    if (error != null || unchanged) return;
     _saving = text;
     final save = ++_saves;
     if (widget.clearOnCommit) _controller.clear();

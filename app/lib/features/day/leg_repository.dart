@@ -90,8 +90,9 @@ class DayLeg {
   /// Whether the duration entered by hand still fits the stops of now.
   ManualDuration get manualDuration {
     if (!manual || durationMin == null) return ManualDuration.none;
-    final written = manualFor;
-    return written == null || written == _endpointsNow
+    // Without the stops it was entered for (data from elsewhere), it cannot
+    // be told to fit: it is to be checked (T4).
+    return manualFor == _endpointsNow
         ? ManualDuration.valid
         : ManualDuration.toCheck;
   }

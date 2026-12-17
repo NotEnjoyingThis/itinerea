@@ -249,6 +249,18 @@ void main() {
   });
 
   group('a duration entered by hand', () {
+    test('without the stops it was entered for is to be checked', () async {
+      await add('Uffizi');
+      await add('Duomo');
+      await setDuration(await legFrom('Uffizi'), 15, mode: LegMode.walk);
+      // As data from elsewhere may leave it.
+      await store.set((await legFrom('Uffizi')).legId!, {'manualFor': null});
+
+      final leg = await legFrom('Uffizi');
+      expect(leg.durationMin, 15);
+      expect(leg.manualDuration, ManualDuration.toCheck);
+    });
+
     test('goes from 0 to 24 hours', () async {
       await add('Uffizi');
       await add('Duomo');
