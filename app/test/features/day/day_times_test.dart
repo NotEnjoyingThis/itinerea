@@ -17,6 +17,7 @@ import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_providers.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/features/trips/trip_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -441,7 +442,9 @@ void main() {
       );
     });
 
-    testWidgets('waits for the legs of today, for the times', (tester) async {
+    testWidgets('leaves out the legs it cannot read, and says so', (
+      tester,
+    ) async {
       await tripInProgress();
       await openApp(
         tester,
@@ -450,8 +453,33 @@ void main() {
         overrides: [failingLegs(reads: true)],
       );
 
-      expect(find.text('Today'), findsNothing);
-      expect(find.text('Uffizi at 9:00 AM, in 30 min'), findsNothing);
+      expect(find.text('Uffizi at 9:00 AM, in 30 min'), findsOneWidget);
+      expect(
+        find.text('The legs cannot be read: the times leave them out'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('no duration'), findsNothing);
+    });
+
+    testWidgets('says when the stops of today cannot be read', (tester) async {
+      await tripInProgress();
+      await openApp(
+        tester,
+        today: LocalDate(2026, 3, 10),
+        now: const LocalTime(8, 30),
+        overrides: [
+          // An error, not an exception: Riverpod does not try it again.
+          dayStopsProvider.overrideWith(
+            (ref, dayId) async => throw StateError('The stops cannot be read'),
+          ),
+        ],
+      );
+
+      expect(find.text('Today'), findsOneWidget);
+      expect(
+        find.text('The app could not open its data on this device.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('no card for a trip that is not in progress', (tester) async {

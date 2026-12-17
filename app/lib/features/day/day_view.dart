@@ -370,14 +370,16 @@ class DayViewState extends ConsumerState<DayView> {
     final deviceTimezone = ref.watch(deviceTimezoneProvider).value;
     final shown = _reordered ?? stops.value ?? const <DayStop>[];
     // Read after the stops. Until they are, the times would leave them out:
-    // the list waits for them, or says that the day cannot be opened.
+    // the list waits for them. If they cannot be read, the times leave them
+    // out and the heading says so (T4); the stops show without them.
     final legs = ref.watch(dayLegsProvider(_dayId));
-    final legsRead = legs.hasValue && legs is! AsyncError;
+    final legsFailed = legs is AsyncError;
+    final legsRead = legs.hasValue && !legsFailed;
     final schedule = scheduleDay(
       stops: shown,
       date: widget.day.date,
       dayStart: widget.day.startTime,
-      legs: legs.value ?? const [],
+      legs: legsRead ? legs.requireValue : const [],
     );
     final withoutDuration = legsRead ? legsWithoutDuration(schedule) : 0;
 
@@ -425,6 +427,12 @@ class DayViewState extends ConsumerState<DayView> {
                         key: const Key('dayLegsWithoutDuration'),
                         icon: Icons.info_outline_rounded,
                         text: l10n.dayLegsWithoutDuration(withoutDuration),
+                      ),
+                    if (legsFailed)
+                      _Fact(
+                        key: const Key('dayLegsUnread'),
+                        icon: Icons.info_outline_rounded,
+                        text: l10n.dayLegsUnread,
                       ),
                     if (isRoadtrip)
                       _Fact(
@@ -501,10 +509,7 @@ class DayViewState extends ConsumerState<DayView> {
             const Center(child: CircularProgressIndicator()),
           ),
           _ when shown.isEmpty => fill(_EmptyDay(onAdd: addStop)),
-          _ when legs is AsyncError => fill(
-            Center(child: Text(l10n.dataOpenError)),
-          ),
-          _ when !legsRead => fill(
+          _ when !legsRead && !legsFailed => fill(
             const Center(child: CircularProgressIndicator()),
           ),
           _ => SliverPadding(
@@ -525,7 +530,7 @@ class DayViewState extends ConsumerState<DayView> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (leg != null)
+                    if (leg != null && legsRead)
                       LegRow(
                         scheduled: leg,
                         mode: leg.leg.modeIn(segment),

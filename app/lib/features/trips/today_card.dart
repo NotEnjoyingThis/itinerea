@@ -47,17 +47,22 @@ class TodayCard extends ConsumerWidget {
         ?.where((day) => day.date == today)
         .firstOrNull;
     if (day == null) return const SizedBox.shrink();
-    final stops = ref.watch(dayStopsProvider(day.id)).value;
-    final legs = ref.watch(dayLegsProvider(day.id)).value;
+    final stops = ref.watch(dayStopsProvider(day.id));
+    final legs = ref.watch(dayLegsProvider(day.id));
+    final stopsFailed = stops is AsyncError;
+    final legsFailed = legs is AsyncError;
     // Until the stops and their legs are read the times would be wrong.
-    if (stops == null || legs == null) return const SizedBox.shrink();
+    // What cannot be read the card says, as the day does (T4).
+    if (!stopsFailed && (!stops.hasValue || (!legs.hasValue && !legsFailed))) {
+      return const SizedBox.shrink();
+    }
     final schedule = scheduleDay(
-      stops: stops,
+      stops: stopsFailed ? const [] : stops.requireValue,
       date: day.date,
       dayStart: day.startTime,
-      legs: legs,
+      legs: legsFailed ? const [] : legs.value ?? const [],
     );
-    final withoutDuration = legsWithoutDuration(schedule);
+    final withoutDuration = legsFailed ? 0 : legsWithoutDuration(schedule);
     final now = ref.watch(timeNowProvider)(day.timezone).minuteOfDay;
     final next = schedule
         .where(
@@ -68,6 +73,7 @@ class TodayCard extends ConsumerWidget {
         )
         .firstOrNull;
     final nextLine = switch (next) {
+      _ when stopsFailed => l10n.dataOpenError,
       null when schedule.isEmpty => l10n.todayNoStops,
       null => l10n.todayNoMore,
       ScheduledStop(:final stop, :final start?) when start > now =>
@@ -116,6 +122,8 @@ class TodayCard extends ConsumerWidget {
                   l10n.dayLegsWithoutDuration(withoutDuration),
                   style: quiet,
                 ),
+              if (next != null && legsFailed)
+                Text(l10n.dayLegsUnread, style: quiet),
               for (final stop in schedule) ...[
                 // The leg to a stop comes before it, as in the day.
                 if (stop.legBefore case final leg?)

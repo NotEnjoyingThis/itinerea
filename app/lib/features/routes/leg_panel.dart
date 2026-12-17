@@ -330,6 +330,8 @@ class _DurationFieldsState extends State<_DurationFields> {
   // Duration being saved: "done" on the keyboard and the loss of focus that
   // follows it must not save it twice.
   ({int? minutes})? _saving;
+  // How many saves have started: only the last one to start ends [_saving].
+  var _saves = 0;
 
   static String _hoursOf(int? minutes) =>
       minutes == null ? '' : '${minutes ~/ 60}';
@@ -391,11 +393,13 @@ class _DurationFieldsState extends State<_DurationFields> {
     if (error != null || total == widget.minutes) return;
     if (_saving case (minutes: final saving) when saving == total) return;
     _saving = (minutes: total);
+    final save = ++_saves;
     try {
       await widget.onCommit(total);
     } finally {
       // Saved or not: after an error the same duration can be saved again.
-      _saving = null;
+      // An earlier save that ends meanwhile leaves the later one pending.
+      if (save == _saves) _saving = null;
     }
   }
 

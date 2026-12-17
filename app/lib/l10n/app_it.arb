@@ -169,6 +169,7 @@
   "dayStartsAt": "Inizia alle {time}",
   "dayStart": "Inizio della giornata",
   "dayLegsWithoutDuration": "{count, plural, =1{1 tratta senza durata: gli orari non la contano} other{{count} tratte senza durata: gli orari non le contano}}",
+  "dayLegsUnread": "Tratte non leggibili: gli orari non le contano",
   "legModeWalk": "A piedi",
   "legModeCar": "Auto",
   "legModeMotorbike": "Moto",

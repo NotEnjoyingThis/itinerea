@@ -3,6 +3,8 @@
 // The trip screen with its days and stops (S03, S04): every flow on a real
 // database in memory, as on a device.
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -296,6 +298,41 @@ void main() {
       await tester.pumpAndSettle();
 
       expect((await stored(trip.days[0])).name, 'Galleria degli Uffizi');
+    });
+
+    testWidgets('a change is saved once while an earlier one is still being '
+        'saved', (tester) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi'],
+        ],
+      );
+      late _SlowRenames slow;
+      await openTrip(
+        tester,
+        trip.trip,
+        overrides: [
+          stopRepositoryProvider.overrideWith(
+            (ref) async => slow = _SlowRenames(
+              await ref.watch(entityStoreProvider.future),
+            ),
+          ),
+        ],
+      );
+      await openDetails(tester, 'Uffizi');
+
+      await submit(tester, 'stopName', 'Galleria degli Uffizi');
+      await submit(tester, 'stopName', 'Gli Uffizi');
+      // The first save ends while the second is still running.
+      slow.endSave();
+      await tester.pumpAndSettle();
+      await tester.showKeyboard(find.byKey(const Key('stopName')));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(slow.names, ['Galleria degli Uffizi', 'Gli Uffizi']);
+      slow.endSave();
+      await tester.pumpAndSettle();
     });
 
     testWidgets('wrong values are refused and say why', (tester) async {
@@ -774,5 +811,26 @@ class _RenameFailsOnce extends StopRepository {
       throw Exception('The disk is full');
     }
     await super.rename(stopId, name);
+  }
+}
+
+/// The stops on the database of the app, on a slow disk: each rename is
+/// saved when the test says so, and nothing is written.
+class _SlowRenames extends StopRepository {
+  _SlowRenames(super.store);
+
+  /// The names whose save has started, in order.
+  final names = <String>[];
+  final _running = <Completer<void>>[];
+
+  /// Ends the first save still running.
+  void endSave() => _running.removeAt(0).complete();
+
+  @override
+  Future<void> rename(EntityId stopId, String name) {
+    names.add(name);
+    final save = Completer<void>();
+    _running.add(save);
+    return save.future;
   }
 }

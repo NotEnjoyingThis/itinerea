@@ -162,21 +162,24 @@ class LegRepository {
     DateTime? now,
   }) async {
     if (mode == leg.chosenMode) return null;
-    final dropsDeparture = leg.departureTime != null && !mode.hasTimetable;
-    await _store.atomically(() async {
+    return _store.atomically(() async {
       final id = await _legFor(tripId, dayId, leg, now);
+      // The leg as saved now, which "Restore" puts back: it may have
+      // changed since [leg] was read.
+      final saved = _dayLegOf(leg.from, leg.to, (await _store.read(id))!);
+      if (mode == saved.chosenMode) return null;
+      final dropsDeparture = saved.departureTime != null && !mode.hasTimetable;
       await _store.set(id, {
         'mode': mode.name,
         'durationMin': null,
         'manual': false,
         'manualFor': null,
-        // Also a departure saved after [leg] was read.
-        if (!mode.hasTimetable) 'departureTime': null,
+        if (dropsDeparture) 'departureTime': null,
       });
+      return saved.manualDuration != ManualDuration.none || dropsDeparture
+          ? saved
+          : null;
     });
-    return leg.manualDuration != ManualDuration.none || dropsDeparture
-        ? leg
-        : null;
   }
 
   /// Puts back [previous], the leg as [setMode] returned it ("Restore",
@@ -248,6 +251,11 @@ class LegRepository {
   /// Throws a [StateError] if the means saved for the leg has no timetable.
   Future<void> setDepartureTime(DayLeg leg, LocalTime? time) async {
     final id = leg.legId;
+    // Removing a departure needs no timetable; a leg never saved has none.
+    if (time == null) {
+      if (id != null) await _store.set(id, {'departureTime': null});
+      return;
+    }
     await _store.atomically(() async {
       // The means saved now: it may have changed since [leg] was read.
       final saved = id == null ? null : await _store.read(id);
@@ -255,7 +263,7 @@ class LegRepository {
       if (id == null || !(mode?.hasTimetable ?? false)) {
         throw StateError('Only a means with a timetable has a departure');
       }
-      await _store.set(id, {'departureTime': time?.toIso()});
+      await _store.set(id, {'departureTime': time.toIso()});
     });
   }
 
@@ -350,7 +358,10 @@ class LegRepository {
 
   Future<DayLeg> _toDayLeg(DayStop from, DayStop to, StoredEntity? slot) async {
     final leg = slot == null ? null : await _activeLeg(slot);
-    if (leg == null) return DayLeg(from: from, to: to);
+    return leg == null ? DayLeg(from: from, to: to) : _dayLegOf(from, to, leg);
+  }
+
+  static DayLeg _dayLegOf(DayStop from, DayStop to, StoredEntity leg) {
     final fields = leg.fields;
     return DayLeg(
       from: from,

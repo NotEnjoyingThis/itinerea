@@ -830,6 +830,10 @@
       }
     }
   },
+  "dayLegsUnread": "The legs cannot be read: the times leave them out",
+  "@dayLegsUnread": {
+    "description": "Fact in the heading of a day and on the Today card: the legs between the stops could not be read from this device, so the times of the day count them as 0 minutes."
+  },
   "legModeWalk": "On foot",
   "@legModeWalk": {
     "description": "Means of transport of a leg."

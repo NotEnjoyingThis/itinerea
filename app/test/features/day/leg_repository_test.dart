@@ -413,6 +413,25 @@ void main() {
       expect((await legFrom('Uffizi')).departureTime, isNull);
     });
 
+    test(
+      'offers to restore a departure saved after the leg was read',
+      () async {
+        await add('Uffizi');
+        await add('Duomo');
+        await setMode(await legFrom('Uffizi'), LegMode.bus);
+        final read = await legFrom('Uffizi');
+        await legs.setDepartureTime(read, const LocalTime(9, 0));
+
+        final previous = await setMode(read, LegMode.car);
+        expect(previous?.departureTime, const LocalTime(9, 0));
+        await legs.restore(tripId: trip, dayId: day, previous: previous!);
+
+        final restored = await legFrom('Uffizi');
+        expect(restored.chosenMode, LegMode.bus);
+        expect(restored.departureTime, const LocalTime(9, 0));
+      },
+    );
+
     test('with nothing entered by hand has nothing to restore', () async {
       await add('Uffizi');
       await add('Duomo');
@@ -516,6 +535,15 @@ void main() {
       await legs.setDepartureTime(await legFrom('Uffizi'), null);
 
       expect((await legFrom('Uffizi')).departureTime, isNull);
+    });
+
+    test('removed from a leg never saved changes nothing', () async {
+      await add('Uffizi');
+      await add('Duomo');
+
+      await legs.setDepartureTime(await legFrom('Uffizi'), null);
+
+      expect((await legFrom('Uffizi')).legId, isNull);
     });
   });
 

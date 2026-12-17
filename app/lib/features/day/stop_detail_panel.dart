@@ -704,6 +704,8 @@ class _CommitFieldState extends State<_CommitField> {
   // Text being saved: "done" on the keyboard and the loss of focus that
   // follows it must not save it twice.
   String? _saving;
+  // How many saves have started: only the last one to start ends [_saving].
+  var _saves = 0;
 
   @override
   void didUpdateWidget(_CommitField old) {
@@ -738,13 +740,15 @@ class _CommitFieldState extends State<_CommitField> {
     if (mounted) setState(() => _error = error);
     if (error != null || text == widget.value || text == _saving) return;
     _saving = text;
+    final save = ++_saves;
     if (widget.clearOnCommit) _controller.clear();
     try {
       await widget.onCommit(text);
     } finally {
       // Saved or not, the same text may be saved again: after an error, or
-      // in a field that empties itself (a new link).
-      _saving = null;
+      // in a field that empties itself (a new link). An earlier save that
+      // ends meanwhile leaves the later one pending.
+      if (save == _saves) _saving = null;
     }
   }
 

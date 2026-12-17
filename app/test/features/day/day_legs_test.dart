@@ -3,10 +3,13 @@
 // Legs of a day (F1.4): the row between two stops, its details (S05) and the
 // times they move. The whole app on a database in memory.
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
+import 'package:itinerea/core/database/database_providers.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
@@ -18,6 +21,7 @@ import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/routes/leg_panel.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_providers.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/features/trips/trip_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -202,14 +206,52 @@ void main() {
     expect((await storedLegs()).first.durationMin, 20);
   });
 
-  testWidgets('a day whose legs cannot be read shows no times', (tester) async {
+  testWidgets('a duration is saved once while an earlier one is still being '
+      'saved', (tester) async {
+    final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
+    late _SlowLegs slow;
+    await openDay(
+      tester,
+      overrides: [
+        legRepositoryProvider.overrideWith(
+          (ref) async =>
+              slow = _SlowLegs(await ref.watch(entityStoreProvider.future)),
+        ),
+      ],
+    );
+    await tapKey(tester, legKey(uffizi, pranzo));
+    Future<void> done() async {
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(find.byKey(const Key('legMinutes')), '30');
+    await done();
+    await tester.enterText(find.byKey(const Key('legMinutes')), '45');
+    await done();
+    // The save of 30 ends while the one of 45 is still running.
+    slow.endSave();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('legMinutes')));
+    await done();
+
+    expect(slow.saves, [30, 45]);
+    slow.endSave();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a day whose legs cannot be read shows its stops, and says the '
+      'times leave the legs out', (tester) async {
     final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
     await openDay(tester, overrides: [failingLegs(reads: true)]);
 
     expect(
-      find.text('The app could not open its data on this device.'),
+      find.text('The legs cannot be read: the times leave them out'),
       findsOneWidget,
     );
+    expect(startOf(tester, uffizi), '9:00 AM');
+    expect(startOf(tester, pranzo), '10:00 AM');
+    // What a leg holds is not known: no row shows it.
     expect(find.byKey(Key(legKey(uffizi, pranzo))), findsNothing);
     expect(find.textContaining('no duration'), findsNothing);
   });
@@ -365,4 +407,32 @@ void main() {
     expect(find.byType(StopDetailPanel), findsOneWidget);
     expect(find.byType(LegPanel), findsNothing);
   });
+}
+
+/// The legs on the database of the app, on a slow disk: each duration
+/// entered by hand is saved when the test says so, and nothing is written.
+class _SlowLegs extends LegRepository {
+  _SlowLegs(super.store);
+
+  /// The durations whose save has started, in order.
+  final saves = <int>[];
+  final _running = <Completer<void>>[];
+
+  /// Ends the first save still running.
+  void endSave() => _running.removeAt(0).complete();
+
+  @override
+  Future<void> setDuration({
+    required EntityId tripId,
+    required EntityId dayId,
+    required DayLeg leg,
+    required LegMode mode,
+    required int minutes,
+    DateTime? now,
+  }) {
+    saves.add(minutes);
+    final save = Completer<void>();
+    _running.add(save);
+    return save.future;
+  }
 }
