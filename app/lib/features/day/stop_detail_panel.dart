@@ -739,9 +739,13 @@ class _CommitFieldState extends State<_CommitField> {
     if (error != null || text == widget.value || text == _saving) return;
     _saving = text;
     if (widget.clearOnCommit) _controller.clear();
-    await widget.onCommit(text);
-    // A field that empties itself (a new link) may save the same text again.
-    if (widget.clearOnCommit) _saving = null;
+    try {
+      await widget.onCommit(text);
+    } finally {
+      // Saved or not, the same text may be saved again: after an error, or
+      // in a field that empties itself (a new link).
+      _saving = null;
+    }
   }
 
   @override

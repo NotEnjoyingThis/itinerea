@@ -4,8 +4,10 @@
 // database in memory, as on a device.
 
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
+import 'package:itinerea/core/database/database_providers.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/money.dart';
@@ -15,6 +17,7 @@ import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_providers.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/features/trips/trip_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -76,6 +79,7 @@ void main() {
     Locale locale = const Locale('en'),
     Brightness brightness = Brightness.light,
     double textScale = 1,
+    List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -86,6 +90,7 @@ void main() {
       database: database,
       systemLocale: locale,
       systemBrightness: brightness,
+      overrides: overrides,
     );
     await tapKey(tester, 'trip-${trip.value}');
     expect(find.byType(TripScreen), findsOneWidget);
@@ -256,6 +261,41 @@ void main() {
         operations.where((op) => op.fields.containsKey('estimatedCost')),
         hasLength(2), // created empty, then set once
       );
+    });
+
+    testWidgets('a change that could not be saved can be saved again', (
+      tester,
+    ) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi'],
+        ],
+      );
+      await openTrip(
+        tester,
+        trip.trip,
+        overrides: [
+          stopRepositoryProvider.overrideWith(
+            (ref) async =>
+                _RenameFailsOnce(await ref.watch(entityStoreProvider.future)),
+          ),
+        ],
+      );
+      await openDetails(tester, 'Uffizi');
+
+      await submit(tester, 'stopName', 'Galleria degli Uffizi');
+      expect(
+        find.text('The change could not be saved. Try again.'),
+        findsOneWidget,
+      );
+      expect((await stored(trip.days[0])).name, 'Uffizi');
+
+      // The same name, still in the field.
+      await tester.showKeyboard(find.byKey(const Key('stopName')));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect((await stored(trip.days[0])).name, 'Galleria degli Uffizi');
     });
 
     testWidgets('wrong values are refused and say why', (tester) async {
@@ -718,4 +758,21 @@ void main() {
       }
     }
   });
+}
+
+/// The stops on the database of the app, as a full disk leaves them: the
+/// first rename is not saved.
+class _RenameFailsOnce extends StopRepository {
+  _RenameFailsOnce(super.store);
+
+  var _failed = false;
+
+  @override
+  Future<void> rename(EntityId stopId, String name) async {
+    if (!_failed) {
+      _failed = true;
+      throw Exception('The disk is full');
+    }
+    await super.rename(stopId, name);
+  }
 }
