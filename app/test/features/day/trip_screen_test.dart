@@ -696,6 +696,25 @@ void main() {
       expect(find.byType(StopDetailPanel), findsNothing);
     });
 
+    testWidgets('moving a stop from its details closes them', (tester) async {
+      final trip = await createTrip(
+        days: 2,
+        stopsPerDay: [
+          ['Uffizi', 'Duomo'],
+        ],
+      );
+      await openTrip(tester, trip.trip, size: _desktop);
+      await tester.tap(find.text('Duomo'));
+      await tester.pumpAndSettle();
+
+      await tapKey(tester, 'stopMove');
+      await tapKey(tester, 'moveToDay-2');
+
+      // The stop is no longer on this day: nothing stays open for it.
+      expect(find.text('Duomo'), findsNothing);
+      expect(find.byType(StopDetailPanel), findsNothing);
+    });
+
     testWidgets(
       'a tablet shows the day with its chips and the details beside',
       (tester) async {

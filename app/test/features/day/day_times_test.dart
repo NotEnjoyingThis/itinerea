@@ -461,6 +461,25 @@ void main() {
       expect(find.textContaining('no duration'), findsNothing);
     });
 
+    testWidgets('says the legs cannot be read also with no more stops', (
+      tester,
+    ) async {
+      await tripInProgress();
+      await openApp(
+        tester,
+        today: LocalDate(2026, 3, 10),
+        now: const LocalTime(12, 0),
+        overrides: [failingLegs(reads: true)],
+      );
+
+      // "No more stops" also comes from the times.
+      expect(find.text('No more stops today'), findsOneWidget);
+      expect(
+        find.text('The legs cannot be read: the times leave them out'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('says when the stops of today cannot be read', (tester) async {
       await tripInProgress();
       await openApp(

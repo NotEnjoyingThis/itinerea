@@ -116,13 +116,14 @@ class TodayCard extends ConsumerWidget {
                 key: const Key('todayNext'),
                 style: theme.textTheme.bodyLarge,
               ),
-              // Legs without a duration count 0 in the times (T4).
-              if (next != null && withoutDuration > 0)
+              // Legs without a duration, or that cannot be read, count 0 in
+              // the times (T4): also in "no more stops" and in the warnings.
+              if (withoutDuration > 0)
                 Text(
                   l10n.dayLegsWithoutDuration(withoutDuration),
                   style: quiet,
                 ),
-              if (next != null && legsFailed)
+              if (legsFailed && schedule.isNotEmpty)
                 Text(l10n.dayLegsUnread, style: quiet),
               for (final stop in schedule) ...[
                 // The leg to a stop comes before it, as in the day.

@@ -221,7 +221,11 @@ class _TripScreenState extends ConsumerState<TripScreen> {
         slotId: slotId,
         currency: currency,
         onClose: () => setState(() => _openSlot = null),
-        onMove: (stop) => _dayView.currentState?.moveToAnotherDay(stop),
+        // As on a phone: the stop leaves the day, and its details close.
+        onMove: (stop) {
+          setState(() => _openSlot = null);
+          unawaited(_dayView.currentState?.moveToAnotherDay(stop));
+        },
         onDelete: (stop) {
           setState(() => _openSlot = null);
           unawaited(_dayView.currentState?.deleteStop(stop));

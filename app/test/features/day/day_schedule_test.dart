@@ -429,6 +429,21 @@ void main() {
       expect(day[1].warnings, isEmpty);
     });
 
+    test('after a skipped first stop, the next one can be late', () {
+      final skipped = _stop('A', status: StopStatus.skipped);
+      final fixed = _stop('B', fixedAt: const LocalTime(9, 15));
+      final day = scheduleDay(
+        date: _tuesday,
+        stops: [skipped, fixed],
+        legs: [_leg(skipped, fixed, minutes: 30)],
+      );
+
+      expect(day.last.start, _at(9, 15));
+      expect(day.last.warnings, [
+        (kind: StopWarningKind.late, arrival: _at(9, 30), time: _at(9, 15)),
+      ]);
+    });
+
     test('times go on after midnight', () {
       final day = scheduleDay(
         date: _tuesday,

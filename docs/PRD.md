@@ -620,7 +620,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - **Come funziona in M4, con le tratte (16/12/2026):**
   - fine della tappa + durata della tratta = inizio della tappa successiva. Una tratta senza durata conta 0 e si conta nella nota del giorno e della card "Oggi", che sparisce quando tutte le tratte hanno una durata;
   - una tratta con l'**orario di partenza** (mezzi con orario, F1.4) funziona come una tappa fissata: la partenza non si sposta. Se si arriva prima, il tempo che avanza è "tempo libero" sopra la tratta; se la tappa prima finisce dopo, avviso "Rischi di perdere la partenza delle 10:30";
-  - una tappa **saltata** non occupa tempo, ma le tratte ai suoi lati contano: di solito si passa di lì, e gli orari restano prudenti;
+  - una tappa **saltata** non occupa tempo, ma le tratte ai suoi lati contano: di solito si passa di lì, e gli orari restano prudenti. Anche se è la prima, il giorno parte da lì: la tappa dopo non conta come prima, e se ha l'orario fissato può avere l'avviso di ritardo (17/12/2026);
   - una partenza dopo mezzanotte non si può fissare, come l'orario di una tappa.
 
 **CA**

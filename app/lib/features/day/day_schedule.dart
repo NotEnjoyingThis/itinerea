@@ -158,6 +158,8 @@ List<ScheduledStop> scheduleDay({
     if (legBefore != null) clock = legBefore.arrival;
     if (stop.status == StopStatus.skipped) {
       scheduled.add(ScheduledStop(stop: stop, legBefore: legBefore));
+      // The day starts there all the same: the leg after it counts.
+      first = false;
       continue;
     }
     final fixed = stop.timeFixed ? stop.startTime?.minuteOfDay : null;
