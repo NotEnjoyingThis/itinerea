@@ -228,6 +228,7 @@
   "todayNoMore": "Nessun'altra tappa oggi",
   "todayNoStops": "Nessuna tappa oggi",
   "todayWarning": "{stop}: {warning}",
+  "todayLegWarning": "{from} → {to}: {warning}",
   "plansTitle": "Piani per {stop}",
   "planLabel": "Piano {letter}",
   "planInUse": "In uso",

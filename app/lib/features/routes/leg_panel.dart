@@ -391,7 +391,12 @@ class _DurationFieldsState extends State<_DurationFields> {
     if (error != null || total == widget.minutes) return;
     if (_saving case (minutes: final saving) when saving == total) return;
     _saving = (minutes: total);
-    await widget.onCommit(total);
+    try {
+      await widget.onCommit(total);
+    } finally {
+      // Saved or not: after an error the same duration can be saved again.
+      _saving = null;
+    }
   }
 
   Widget _field({

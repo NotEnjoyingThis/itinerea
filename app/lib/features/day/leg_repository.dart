@@ -170,7 +170,8 @@ class LegRepository {
         'durationMin': null,
         'manual': false,
         'manualFor': null,
-        if (dropsDeparture) 'departureTime': null,
+        // Also a departure saved after [leg] was read.
+        if (!mode.hasTimetable) 'departureTime': null,
       });
     });
     return leg.manualDuration != ManualDuration.none || dropsDeparture
@@ -217,6 +218,8 @@ class LegRepository {
         'durationMin': minutes,
         'manual': true,
         'manualFor': _endpointsJson(leg._endpointsNow),
+        // As with [setMode]: only a means with a timetable has a departure.
+        if (!mode.hasTimetable) 'departureTime': null,
       });
     });
   }
@@ -242,13 +245,18 @@ class LegRepository {
 
   /// Sets the departure of [leg] by hand, or removes it with null.
   ///
-  /// Throws a [StateError] if the means chosen for the leg has no timetable.
+  /// Throws a [StateError] if the means saved for the leg has no timetable.
   Future<void> setDepartureTime(DayLeg leg, LocalTime? time) async {
     final id = leg.legId;
-    if (id == null || !(leg.chosenMode?.hasTimetable ?? false)) {
-      throw StateError('Only a means with a timetable has a departure');
-    }
-    await _store.set(id, {'departureTime': time?.toIso()});
+    await _store.atomically(() async {
+      // The means saved now: it may have changed since [leg] was read.
+      final saved = id == null ? null : await _store.read(id);
+      final mode = LegMode.values.asNameMap()[saved?.fields['mode']];
+      if (id == null || !(mode?.hasTimetable ?? false)) {
+        throw StateError('Only a means with a timetable has a departure');
+      }
+      await _store.set(id, {'departureTime': time?.toIso()});
+    });
   }
 
   /// The saved leg of the active plan between the positions of [leg],

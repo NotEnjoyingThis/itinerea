@@ -4,6 +4,7 @@
 // times they move. The whole app on a database in memory.
 
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
@@ -21,6 +22,7 @@ import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/features/trips/trip_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/failing_legs.dart';
 import '../../support/test_app.dart';
 
 void main() {
@@ -91,11 +93,12 @@ void main() {
   Future<void> openDay(
     WidgetTester tester, {
     Size size = const Size(390, 844),
+    List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await pumpItinerea(tester, database: database);
+    await pumpItinerea(tester, database: database, overrides: overrides);
     await tapKey(tester, 'trip-${trip.value}');
     expect(find.byType(TripScreen), findsOneWidget);
   }
@@ -173,6 +176,42 @@ void main() {
 
     expect(find.text('From 0 to 59'), findsOneWidget);
     expect((await storedLegs()).first.legId, isNull);
+  });
+
+  testWidgets('a duration that could not be saved can be saved again', (
+    tester,
+  ) async {
+    final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
+    await openDay(tester, overrides: [failingLegs(saves: 1)]);
+
+    await tapKey(tester, legKey(uffizi, pranzo));
+    await tester.enterText(find.byKey(const Key('legMinutes')), '20');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('The change could not be saved. Try again.'),
+      findsOneWidget,
+    );
+    expect((await storedLegs()).first.durationMin, isNull);
+
+    // The same minutes, still in the field.
+    await tester.tap(find.byKey(const Key('legMinutes')));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect((await storedLegs()).first.durationMin, 20);
+  });
+
+  testWidgets('a day whose legs cannot be read shows no times', (tester) async {
+    final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
+    await openDay(tester, overrides: [failingLegs(reads: true)]);
+
+    expect(
+      find.text('The app could not open its data on this device.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(Key(legKey(uffizi, pranzo))), findsNothing);
+    expect(find.textContaining('no duration'), findsNothing);
   });
 
   testWidgets('a new means removes the duration; Restore brings it back', (

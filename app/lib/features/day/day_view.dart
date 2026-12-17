@@ -369,13 +369,17 @@ class DayViewState extends ConsumerState<DayView> {
     final isRoadtrip = segment.type == SegmentType.roadtrip;
     final deviceTimezone = ref.watch(deviceTimezoneProvider).value;
     final shown = _reordered ?? stops.value ?? const <DayStop>[];
+    // Read after the stops. Until they are, the times would leave them out:
+    // the list waits for them, or says that the day cannot be opened.
+    final legs = ref.watch(dayLegsProvider(_dayId));
+    final legsRead = legs.hasValue && legs is! AsyncError;
     final schedule = scheduleDay(
       stops: shown,
       date: widget.day.date,
       dayStart: widget.day.startTime,
-      legs: ref.watch(dayLegsProvider(_dayId)).value ?? const [],
+      legs: legs.value ?? const [],
     );
-    final withoutDuration = legsWithoutDuration(schedule);
+    final withoutDuration = legsRead ? legsWithoutDuration(schedule) : 0;
 
     // Heading of the day. The rows under the title hold what is known about
     // the day: when it starts, the kind of trip, the time zone and, from M5,
@@ -497,6 +501,12 @@ class DayViewState extends ConsumerState<DayView> {
             const Center(child: CircularProgressIndicator()),
           ),
           _ when shown.isEmpty => fill(_EmptyDay(onAdd: addStop)),
+          _ when legs is AsyncError => fill(
+            Center(child: Text(l10n.dataOpenError)),
+          ),
+          _ when !legsRead => fill(
+            const Center(child: CircularProgressIndicator()),
+          ),
           _ => SliverPadding(
             // Room for the "+" button under the last stop.
             padding: const EdgeInsets.only(top: 4, bottom: 88),

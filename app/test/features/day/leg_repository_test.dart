@@ -401,6 +401,18 @@ void main() {
       expect(previous?.departureTime, const LocalTime(8, 15));
     });
 
+    test('also removes a departure saved after the leg was read', () async {
+      await add('Uffizi');
+      await add('Duomo');
+      await setMode(await legFrom('Uffizi'), LegMode.bus);
+      final read = await legFrom('Uffizi');
+      await legs.setDepartureTime(read, const LocalTime(9, 0));
+
+      await setMode(read, LegMode.car);
+
+      expect((await legFrom('Uffizi')).departureTime, isNull);
+    });
+
     test('with nothing entered by hand has nothing to restore', () async {
       await add('Uffizi');
       await add('Duomo');
@@ -460,6 +472,36 @@ void main() {
           _ => isTrue,
         }, reason: mode.name);
       }
+    });
+
+    test('is refused if the means changed since the leg was read', () async {
+      await add('Uffizi');
+      await add('Duomo');
+      await setMode(await legFrom('Uffizi'), LegMode.train);
+      final read = await legFrom('Uffizi');
+      await setMode(read, LegMode.car);
+
+      await expectLater(
+        legs.setDepartureTime(read, const LocalTime(9, 0)),
+        throwsStateError,
+      );
+      expect((await legFrom('Uffizi')).departureTime, isNull);
+    });
+
+    test('goes with a duration entered for a means without one', () async {
+      await add('Uffizi');
+      await add('Duomo');
+      await setMode(await legFrom('Uffizi'), LegMode.train);
+      await legs.setDepartureTime(
+        await legFrom('Uffizi'),
+        const LocalTime(9, 0),
+      );
+
+      await setDuration(await legFrom('Uffizi'), 20, mode: LegMode.car);
+
+      final leg = await legFrom('Uffizi');
+      expect(leg.chosenMode, LegMode.car);
+      expect(leg.departureTime, isNull);
     });
 
     test('can be removed', () async {

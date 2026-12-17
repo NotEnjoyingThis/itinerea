@@ -47,11 +47,15 @@ class TodayCard extends ConsumerWidget {
         ?.where((day) => day.date == today)
         .firstOrNull;
     if (day == null) return const SizedBox.shrink();
+    final stops = ref.watch(dayStopsProvider(day.id)).value;
+    final legs = ref.watch(dayLegsProvider(day.id)).value;
+    // Until the stops and their legs are read the times would be wrong.
+    if (stops == null || legs == null) return const SizedBox.shrink();
     final schedule = scheduleDay(
-      stops: ref.watch(dayStopsProvider(day.id)).value ?? const [],
+      stops: stops,
       date: day.date,
       dayStart: day.startTime,
-      legs: ref.watch(dayLegsProvider(day.id)).value ?? const [],
+      legs: legs,
     );
     final withoutDuration = legsWithoutDuration(schedule);
     final now = ref.watch(timeNowProvider)(day.timezone).minuteOfDay;
@@ -112,7 +116,17 @@ class TodayCard extends ConsumerWidget {
                   l10n.dayLegsWithoutDuration(withoutDuration),
                   style: quiet,
                 ),
-              for (final stop in schedule)
+              for (final stop in schedule) ...[
+                // The leg to a stop comes before it, as in the day.
+                if (stop.legBefore case final leg?)
+                  for (final warning in leg.warnings)
+                    WarningLine(
+                      l10n.todayLegWarning(
+                        leg.leg.from.name,
+                        leg.leg.to.name,
+                        warningText(context, warning),
+                      ),
+                    ),
                 for (final warning in stop.warnings)
                   WarningLine(
                     l10n.todayWarning(
@@ -120,6 +134,7 @@ class TodayCard extends ConsumerWidget {
                       warningText(context, warning),
                     ),
                   ),
+              ],
             ],
           ),
         ),

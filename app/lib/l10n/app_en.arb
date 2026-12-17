@@ -1196,6 +1196,24 @@
       }
     }
   },
+  "todayLegWarning": "{from} → {to}: {warning}",
+  "@todayLegWarning": {
+    "description": "A warning of today on the card of today about the leg between two stops: the two stops, in order, and the sentence of the warning.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Uffizi"
+      },
+      "to": {
+        "type": "String",
+        "example": "Torre di Pisa"
+      },
+      "warning": {
+        "type": "String",
+        "example": "You may miss the 10:30 AM departure"
+      }
+    }
+  },
   "plansTitle": "Plans for {stop}",
   "@plansTitle": {
     "description": "Title of the list of the plans (A to D) of a stop.",

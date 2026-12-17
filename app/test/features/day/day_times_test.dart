@@ -4,13 +4,16 @@
 // whole app on a database in memory.
 
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
+import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
@@ -18,6 +21,7 @@ import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/features/trips/trip_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/failing_legs.dart';
 import '../../support/test_app.dart';
 
 /// A stop to create: a name, minutes, a fixed time and opening hours.
@@ -88,6 +92,7 @@ void main() {
     Locale locale = const Locale('en'),
     LocalDate? today,
     LocalTime now = const LocalTime(9, 30),
+    List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -98,6 +103,7 @@ void main() {
       systemLocale: locale,
       today: today,
       now: now,
+      overrides: overrides,
     );
   }
 
@@ -397,6 +403,55 @@ void main() {
         tester.widget<Text>(find.byKey(const Key('dayTitle'))).data,
         'Day 2 · Tue, Mar 10',
       );
+    });
+
+    testWidgets('shows a departure that may be missed', (tester) async {
+      final (:trip, :days) = await createTrip(
+        start: LocalDate(2026, 3, 9),
+        days: 3,
+        stopsPerDay: [
+          [],
+          [_stop('Uffizi'), _stop('Pisa')],
+        ],
+      );
+      final store = await EntityStore.open(database);
+      final legs = LegRepository(store);
+      final today = days[1].id;
+      Future<DayLeg> leg() async => (await legs.legsOfDay(
+        today,
+        await StopRepository(store).stopsOfDay(today),
+      )).single;
+      await legs.setDuration(
+        tripId: trip,
+        dayId: today,
+        leg: await leg(),
+        mode: LegMode.train,
+        minutes: 60,
+      );
+      await legs.setDepartureTime(await leg(), const LocalTime(9, 30));
+      await openApp(
+        tester,
+        today: LocalDate(2026, 3, 10),
+        now: const LocalTime(8, 30),
+      );
+
+      expect(
+        find.text('Uffizi → Pisa: You may miss the 9:30 AM departure'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('waits for the legs of today, for the times', (tester) async {
+      await tripInProgress();
+      await openApp(
+        tester,
+        today: LocalDate(2026, 3, 10),
+        now: const LocalTime(8, 30),
+        overrides: [failingLegs(reads: true)],
+      );
+
+      expect(find.text('Today'), findsNothing);
+      expect(find.text('Uffizi at 9:00 AM, in 30 min'), findsNothing);
     });
 
     testWidgets('no card for a trip that is not in progress', (tester) async {
