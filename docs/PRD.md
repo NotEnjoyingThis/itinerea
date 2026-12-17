@@ -613,7 +613,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - l'inizio della giornata si cambia dal menu "⋯" del giorno ("Inizio della giornata"); se la prima tappa ha l'orario fissato, il giorno parte da lì;
   - nel dettaglio della tappa si tocca l'orario per sceglierne uno (la tappa resta fissata lì), oppure il lucchetto per fissare l'orario calcolato o sbloccarlo. In M3 il lucchetto fa le veci della prenotazione, che arriva in M5;
   - una tappa **saltata** non occupa tempo e non dà avvisi;
-  - dopo mezzanotte gli orari proseguono con "+1"; un orario dopo mezzanotte non si può fissare;
+  - dopo mezzanotte gli orari proseguono con "(+1)"; per un orario fissato dopo mezzanotte vale la regola delle 12 ore (M4, 17/12/2026);
   - avvisi: "Rischi di non arrivare in tempo per le 15:00" (tappa fissata), "Arrivi alle 12:45, ma il luogo chiude alle 12:30", "Arrivi alle 8:00, ma il luogo apre alle 8:15" (anche durante una pausa, con l'orario di riapertura), "Il luogo è chiuso in questo giorno". Si controlla solo l'ora di arrivo, non la fine della visita;
   - lettura degli orari di apertura: `24/7`; giorni della settimana, anche a intervalli e in elenco; mesi e date (`Apr-Oct`, `Dec 25`, `Dec 24-26`, `Dec 31-Jan 1`); una o più fasce, anche oltre mezzanotte; `off` e `closed`; regole separate da `;`, dove una regola successiva sostituisce le precedenti nei giorni che nomina. Le festività (`PH`, `SH`) sono ignorate e non danno mai avvisi. Tutto il resto è "non verificato";
   - in un viaggio senza date gli orari non si controllano: sotto gli orari compare "Imposta le date del viaggio per controllarli".
@@ -621,7 +621,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - fine della tappa + durata della tratta = inizio della tappa successiva. Una tratta senza durata conta 0 e si conta nella nota del giorno e della card "Oggi", che sparisce quando tutte le tratte hanno una durata;
   - una tratta con l'**orario di partenza** (mezzi con orario, F1.4) funziona come una tappa fissata: la partenza non si sposta. Se si arriva prima, il tempo che avanza è "tempo libero" sopra la tratta; se la tappa prima finisce dopo, avviso "Rischi di perdere la partenza delle 10:30";
   - una tappa **saltata** non occupa tempo, ma le tratte ai suoi lati contano: di solito si passa di lì, e gli orari restano prudenti. Anche se è la prima, il giorno parte da lì: la tappa dopo non conta come prima, e se ha l'orario fissato può avere l'avviso di ritardo (17/12/2026);
-  - una partenza dopo mezzanotte non si può fissare, come l'orario di una tappa.
+  - un orario fissato, di una tappa o di una partenza, **più di 12 ore prima** del momento in cui ci si arriva vale per **dopo mezzanotte**: una partenza alle 0:30 dopo una tappa che finisce alle 23:50 è la notte stessa, senza avviso; un treno alle 23:30 dopo la stessa tappa è perso, con l'avviso. Non vale per la prima tappa, da cui parte il giorno. Gli orari del giorno dopo si mostrano con "(+1)", e gli screen reader leggono "del giorno dopo" (17/12/2026).
 
 **CA**
 - Aumentando di 30 minuti la durata della tappa 2, le tappe 3 e 4 (non prenotate) slittano di 30 minuti, mentre la tappa 5 (prenotata alle 15:00) resta ferma e, se serve, compare l'avviso di ritardo.

@@ -1024,9 +1024,19 @@
       }
     }
   },
-  "timeNextDay": "{time} +1",
+  "timeNextDay": "{time} (+1)",
   "@timeNextDay": {
     "description": "A time after midnight, on the next day.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "12:30 AM"
+      }
+    }
+  },
+  "timeNextDaySpoken": "{time}, the next day",
+  "@timeNextDaySpoken": {
+    "description": "A time after midnight as screen readers read it, instead of the short mark \"(+1)\" shown on screen.",
     "placeholders": {
       "time": {
         "type": "String",

@@ -182,12 +182,13 @@ class LegPanel extends ConsumerWidget {
             ],
           ),
           for (final warning in scheduled.warnings)
-            WarningLine(warningText(context, warning)),
+            WarningLine.of(context, warning),
           if (mode != null && leg.durationMin != null)
-            Text(
-              l10n.legTimes(
-                formatClock(context, scheduled.departure),
-                formatClock(context, scheduled.arrival),
+            timesText(
+              context,
+              (clock) => l10n.legTimes(
+                clock(scheduled.departure),
+                clock(scheduled.arrival),
               ),
               key: const Key('legTimes'),
               style: AppTheme.numbers(context),
@@ -273,14 +274,14 @@ class LegPanel extends ConsumerWidget {
                     child: TextButton(
                       key: const Key('legDeparture'),
                       onPressed: chooseDeparture,
-                      child: Text(
-                        departure == null
-                            ? l10n.legNoDeparture
-                            : formatClock(context, departure.minuteOfDay),
-                        style: departure == null
-                            ? null
-                            : AppTheme.numbers(context),
-                      ),
+                      // As the day counts it: "(+1)" after midnight.
+                      child: departure == null
+                          ? Text(l10n.legNoDeparture)
+                          : timesText(
+                              context,
+                              (clock) => clock(scheduled.departure),
+                              style: AppTheme.numbers(context),
+                            ),
                     ),
                   ),
                 ),

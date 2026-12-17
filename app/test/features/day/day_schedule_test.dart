@@ -154,6 +154,52 @@ void main() {
     expect(_starts(day), [_at(23), _at(25)]);
   });
 
+  group('a fixed time more than 12 hours before the arrival', () {
+    test('is after midnight', () {
+      final day = scheduleDay(
+        date: _tuesday,
+        dayStart: const LocalTime(22, 50),
+        stops: [
+          _stop('A'),
+          _stop('B', fixedAt: const LocalTime(0, 30)),
+        ],
+      );
+
+      expect(_starts(day), [_at(22, 50), _at(24, 30)]);
+      expect(day.last.freeBefore, 40);
+      expect(day.last.warnings, isEmpty);
+    });
+
+    test('is not when less: the stop is late', () {
+      final day = scheduleDay(
+        date: _tuesday,
+        dayStart: const LocalTime(22, 50),
+        stops: [
+          _stop('A'),
+          _stop('B', fixedAt: const LocalTime(23, 30)),
+        ],
+      );
+
+      expect(_starts(day), [_at(22, 50), _at(23, 30)]);
+      expect(day.last.warnings, [
+        (kind: StopWarningKind.late, arrival: _at(23, 50), time: _at(23, 30)),
+      ]);
+    });
+
+    test('is not for the first stop: the day starts there', () {
+      final day = scheduleDay(
+        date: _tuesday,
+        dayStart: const LocalTime(13, 0),
+        stops: [
+          _stop('A', fixedAt: const LocalTime(0, 30)),
+          _stop('B'),
+        ],
+      );
+
+      expect(_starts(day), [_at(0, 30), _at(1, 30)]);
+    });
+  });
+
   group('opening hours', () {
     List<StopWarning> warningsOf(
       String hours, {
@@ -413,6 +459,58 @@ void main() {
         );
 
         expect(day.last.start, _at(11));
+      });
+
+      test('at 0:30 after a stop ending at 23:50 leaves the next day', () {
+        final day = scheduleDay(
+          date: _tuesday,
+          dayStart: const LocalTime(22, 50),
+          stops: [a, b],
+          legs: [
+            _leg(
+              a,
+              b,
+              minutes: 45,
+              mode: LegMode.train,
+              departure: const LocalTime(0, 30),
+            ),
+          ],
+        );
+
+        final leg = day.last.legBefore!;
+        expect(leg.departure, _at(24, 30));
+        expect(leg.freeBefore, 40);
+        expect(leg.warnings, isEmpty);
+        expect(day.last.start, _at(25, 15));
+      });
+
+      test('at 23:30 after a stop ending at 23:50 is missed', () {
+        final day = scheduleDay(
+          date: _tuesday,
+          dayStart: const LocalTime(22, 50),
+          stops: [a, b],
+          legs: [
+            _leg(
+              a,
+              b,
+              minutes: 45,
+              mode: LegMode.train,
+              departure: const LocalTime(23, 30),
+            ),
+          ],
+        );
+
+        final leg = day.last.legBefore!;
+        expect(leg.departure, _at(23, 30));
+        expect(leg.warnings, [
+          (
+            kind: StopWarningKind.missedDeparture,
+            arrival: _at(23, 50),
+            time: _at(23, 30),
+          ),
+        ]);
+        // A fixed departure never moves: the train arrives at 0:15.
+        expect(day.last.start, _at(24, 15));
       });
     });
 

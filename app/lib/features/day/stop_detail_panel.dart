@@ -206,7 +206,7 @@ class StopDetailPanel extends ConsumerWidget {
               ),
             ),
           for (final warning in scheduled.warnings)
-            WarningLine(warningText(context, warning)),
+            WarningLine.of(context, warning),
           const SizedBox(height: 8),
           _CommitField(
             key: const Key('stopName'),
@@ -275,11 +275,10 @@ class StopDetailPanel extends ConsumerWidget {
                     child: TextButton(
                       key: const Key('stopTime'),
                       onPressed: () => chooseTime(start),
-                      child: Text(
-                        l10n.stopTimes(
-                          formatClock(context, start),
-                          formatClock(context, scheduled.end!),
-                        ),
+                      child: timesText(
+                        context,
+                        (clock) =>
+                            l10n.stopTimes(clock(start), clock(scheduled.end!)),
                         style: AppTheme.numbers(context),
                       ),
                     ),

@@ -72,19 +72,19 @@ class TodayCard extends ConsumerWidget {
               stop.end! > now,
         )
         .firstOrNull;
-    final nextLine = switch (next) {
+    String nextLine(String Function(int minutes) clock) => switch (next) {
       _ when stopsFailed => l10n.dataOpenError,
       null when schedule.isEmpty => l10n.todayNoStops,
       null => l10n.todayNoMore,
       ScheduledStop(:final stop, :final start?) when start > now =>
         l10n.todayNextAt(
           stop.name,
-          formatClock(context, start),
+          clock(start),
           formatDuration(l10n, start - now),
         ),
       ScheduledStop(:final stop, :final start) => l10n.todayNow(
         stop.name,
-        formatClock(context, start ?? now),
+        clock(start ?? now),
       ),
     };
     final quiet = theme.textTheme.bodySmall?.copyWith(
@@ -111,7 +111,8 @@ class TodayCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              Text(
+              timesText(
+                context,
                 nextLine,
                 key: const Key('todayNext'),
                 style: theme.textTheme.bodyLarge,
@@ -129,19 +130,20 @@ class TodayCard extends ConsumerWidget {
                 // The leg to a stop comes before it, as in the day.
                 if (stop.legBefore case final leg?)
                   for (final warning in leg.warnings)
-                    WarningLine(
-                      l10n.todayLegWarning(
+                    WarningLine.of(
+                      context,
+                      warning,
+                      sentence: (text) => l10n.todayLegWarning(
                         leg.leg.from.name,
                         leg.leg.to.name,
-                        warningText(context, warning),
+                        text,
                       ),
                     ),
                 for (final warning in stop.warnings)
-                  WarningLine(
-                    l10n.todayWarning(
-                      stop.stop.name,
-                      warningText(context, warning),
-                    ),
+                  WarningLine.of(
+                    context,
+                    warning,
+                    sentence: (text) => l10n.todayWarning(stop.stop.name, text),
                   ),
               ],
             ],

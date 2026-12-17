@@ -8,21 +8,47 @@ import 'day_schedule.dart';
 import 'stop_detail_panel.dart';
 
 /// A time of a day, in minutes from midnight, as the device writes times:
-/// 14:30 or 2:30 PM. After midnight it is marked as the next day.
-String formatClock(BuildContext context, int minutes) {
+/// 14:30 or 2:30 PM. After midnight it is marked as the next day: "(+1)",
+/// or in words for screen readers when [spoken].
+String formatClock(BuildContext context, int minutes, {bool spoken = false}) {
+  final l10n = AppLocalizations.of(context);
   final time = MaterialLocalizations.of(context).formatTimeOfDay(
     TimeOfDay(hour: minutes ~/ 60 % 24, minute: minutes % 60),
     alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
   );
-  return minutes >= 24 * 60
-      ? AppLocalizations.of(context).timeNextDay(time)
-      : time;
+  return switch (minutes >= 24 * 60) {
+    false => time,
+    true when spoken => l10n.timeNextDaySpoken(time),
+    true => l10n.timeNextDay(time),
+  };
 }
 
-/// The sentence of a warning (F1.3).
-String warningText(BuildContext context, StopWarning warning) {
+/// A text with times in it, made by [text] from the times as written: a
+/// time of the next day shows "(+1)", and screen readers read it in words.
+Text timesText(
+  BuildContext context,
+  String Function(String Function(int minutes) clock) text, {
+  Key? key,
+  TextStyle? style,
+}) => Text(
+  text((minutes) => formatClock(context, minutes)),
+  key: key,
+  style: style,
+  semanticsLabel: text(
+    (minutes) => formatClock(context, minutes, spoken: true),
+  ),
+);
+
+/// The sentence of a warning (F1.3); with [spoken], as screen readers read
+/// it.
+String warningText(
+  BuildContext context,
+  StopWarning warning, {
+  bool spoken = false,
+}) {
   final l10n = AppLocalizations.of(context);
-  String clock(int? minutes) => formatClock(context, minutes ?? 0);
+  String clock(int? minutes) =>
+      formatClock(context, minutes ?? 0, spoken: spoken);
   return switch (warning.kind) {
     StopWarningKind.late => l10n.warningLate(clock(warning.time)),
     StopWarningKind.beforeOpening => l10n.warningOpens(
@@ -76,10 +102,26 @@ class FreeTimeLine extends StatelessWidget {
 /// alone (docs/DESIGN.md).
 class WarningLine extends StatelessWidget {
   /// Creates the line of [text].
-  const WarningLine(this.text, {super.key});
+  const WarningLine(this.text, {this.spoken, super.key});
+
+  /// Creates the line of [warning] (F1.3), put in a [sentence] when given;
+  /// screen readers read its times of the next day in words.
+  WarningLine.of(
+    BuildContext context,
+    StopWarning warning, {
+    String Function(String warning) sentence = _alone,
+    super.key,
+  }) : text = sentence(warningText(context, warning)),
+       spoken = sentence(warningText(context, warning, spoken: true));
+
+  static String _alone(String warning) => warning;
 
   /// The sentence of the warning.
   final String text;
+
+  /// The sentence as screen readers read it, when it differs (times of the
+  /// next day).
+  final String? spoken;
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +139,9 @@ class WarningLine extends StatelessWidget {
             semanticLabel: AppLocalizations.of(context).warningLabel,
           ),
           const SizedBox(width: 4),
-          Expanded(child: Text(text, style: style)),
+          Expanded(
+            child: Text(text, style: style, semanticsLabel: spoken),
+          ),
         ],
       ),
     );

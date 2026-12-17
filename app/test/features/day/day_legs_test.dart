@@ -347,6 +347,46 @@ void main() {
     expect(startOf(tester, pranzo), '11:30 AM');
   });
 
+  testWidgets('after midnight the times show (+1), read as the next day', (
+    tester,
+  ) async {
+    final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
+    // Uffizi ends at 11:50 PM; the train leaves at 0:30, Pranzo is at 0:45.
+    await TripRepository(await EntityStore.open(database))
+        .setDayStart(day, const LocalTime(22, 50));
+    await enterFirstDuration(LegMode.train, 30);
+    await (await legs()).setDepartureTime(
+      (await storedLegs()).first,
+      const LocalTime(0, 30),
+    );
+    final repository = await stops();
+    await repository.setStartTime(
+      (await repository.stopsOfDay(day)).last.stopId,
+      const LocalTime(0, 45),
+    );
+    await openDay(tester);
+
+    Text shown(String text) => tester.widget<Text>(find.text(text));
+    expect(
+      shown('Leaves at 12:30 AM (+1)').semanticsLabel,
+      'Leaves at 12:30 AM, the next day',
+    );
+    expect(find.textContaining('You may miss'), findsNothing);
+    expect(startOf(tester, pranzo), '12:45 AM (+1)');
+    expect(
+      tester
+          .widget<Text>(find.byKey(Key('stopStart-${pranzo.value}')))
+          .semanticsLabel,
+      '12:45 AM, the next day',
+    );
+    // The train arrives at 1:00 AM, after the time of Pranzo.
+    expect(
+      shown('You may not make it by 12:45 AM (+1)').semanticsLabel,
+      'You may not make it by 12:45 AM, the next day',
+    );
+    expect(find.byKey(Key(legKey(uffizi, pranzo))), findsOneWidget);
+  });
+
   testWidgets('stops far apart: the means is to be chosen', (tester) async {
     final [duomo, torre] = await createDay(
       ['Duomo', 'Torre'],

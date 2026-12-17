@@ -98,7 +98,11 @@ class LegRow extends StatelessWidget {
         Text(l10n.legChooseMode)
       else ...[
         if (departure != null)
-          Text(l10n.legDepartsAt(formatClock(context, departure.minuteOfDay))),
+          // As the day counts it: "(+1)" after midnight.
+          timesText(
+            context,
+            (clock) => l10n.legDepartsAt(clock(scheduled.departure)),
+          ),
         if (minutes != null)
           Text(formatDuration(l10n, minutes))
         else
@@ -164,9 +168,7 @@ class LegRow extends StatelessWidget {
                                       children: facts,
                                     ),
                                     for (final warning in scheduled.warnings)
-                                      WarningLine(
-                                        warningText(context, warning),
-                                      ),
+                                      WarningLine.of(context, warning),
                                   ],
                                 ),
                               ),

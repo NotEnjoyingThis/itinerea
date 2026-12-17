@@ -709,8 +709,9 @@ class _StopRow extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (start != null)
-          Text(
-            formatClock(context, start),
+          timesText(
+            context,
+            (clock) => clock(start),
             key: Key('stopStart-${stop.slotId.value}'),
             style: AppTheme.numbers(context)
                 .copyWith(color: done ? quiet : null),
@@ -773,7 +774,7 @@ class _StopRow extends StatelessWidget {
                     Text(formatDuration(l10n, stop.durationMin)),
                     if (narrow) ?plansChip,
                     for (final warning in scheduled.warnings)
-                      WarningLine(warningText(context, warning)),
+                      WarningLine.of(context, warning),
                   ],
                 ),
                 trailing: Row(

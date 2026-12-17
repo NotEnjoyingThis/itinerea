@@ -128,8 +128,10 @@ class ScheduledStop {
 /// (PRD F1.3). A leg without a duration counts 0, and the day screen says
 /// how many there are (T4). A stop with a fixed time never moves, and so
 /// does the first one if its time is fixed; a fixed departure never moves
-/// either. A skipped stop takes no time and gets no warning, but the legs
-/// on both sides of it count: the way usually goes past it.
+/// either. A fixed time more than 12 hours before the moment it is reached
+/// is after midnight, except for the first stop: the day starts there. A
+/// skipped stop takes no time and gets no warning, but the legs on both
+/// sides of it count: the way usually goes past it.
 List<ScheduledStop> scheduleDay({
   required List<DayStop> stops,
   required LocalDate? date,
@@ -162,7 +164,12 @@ List<ScheduledStop> scheduleDay({
       first = false;
       continue;
     }
-    final fixed = stop.timeFixed ? stop.startTime?.minuteOfDay : null;
+    final time = stop.timeFixed ? stop.startTime : null;
+    final fixed = time == null
+        ? null
+        : first
+        ? time.minuteOfDay
+        : _fixedAt(time, clock);
     final start = fixed ?? clock;
     final warnings = <StopWarning>[
       if (fixed != null && !first && clock > fixed)
@@ -199,9 +206,10 @@ int legsWithoutDuration(List<ScheduledStop> day) => day
 ScheduledLeg _scheduleLeg(DayLeg leg, int clock) {
   // Only a means with a timetable has a departure: the two can come apart
   // when two devices change the leg at the same time.
-  final fixed = (leg.chosenMode?.hasTimetable ?? false)
-      ? leg.departureTime?.minuteOfDay
+  final time = (leg.chosenMode?.hasTimetable ?? false)
+      ? leg.departureTime
       : null;
+  final fixed = time == null ? null : _fixedAt(time, clock);
   return ScheduledLeg(
     leg: leg,
     departure: fixed ?? clock,
@@ -248,4 +256,12 @@ ScheduledLeg _scheduleLeg(DayLeg leg, int clock) {
             spans.map((s) => s.to).reduce(max),
           ),
   );
+}
+
+/// [time], fixed by hand, in minutes from midnight of the day when it is
+/// reached at [clock]: more than 12 hours before [clock], it is a time of
+/// the next day (PRD F1.3).
+int _fixedAt(LocalTime time, int clock) {
+  final minutes = time.minuteOfDay;
+  return minutes + (clock - minutes + 719) ~/ (24 * 60) * (24 * 60);
 }
