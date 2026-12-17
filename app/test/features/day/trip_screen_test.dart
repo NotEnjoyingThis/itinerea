@@ -3,9 +3,14 @@
 // The trip screen with its days and stops (S03, S04): every flow on a real
 // database in memory, as on a device.
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
+import 'package:itinerea/core/database/database_providers.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/money.dart';
@@ -15,6 +20,7 @@ import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_providers.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/features/trips/trip_screen.dart';
 import 'package:material_ui/material_ui.dart';
@@ -76,6 +82,7 @@ void main() {
     Locale locale = const Locale('en'),
     Brightness brightness = Brightness.light,
     double textScale = 1,
+    List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -86,6 +93,7 @@ void main() {
       database: database,
       systemLocale: locale,
       systemBrightness: brightness,
+      overrides: overrides,
     );
     await tapKey(tester, 'trip-${trip.value}');
     expect(find.byType(TripScreen), findsOneWidget);
@@ -256,6 +264,143 @@ void main() {
         operations.where((op) => op.fields.containsKey('estimatedCost')),
         hasLength(2), // created empty, then set once
       );
+    });
+
+    testWidgets('a change that could not be saved can be saved again', (
+      tester,
+    ) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi'],
+        ],
+      );
+      await openTrip(
+        tester,
+        trip.trip,
+        overrides: [
+          stopRepositoryProvider.overrideWith(
+            (ref) async =>
+                _RenameFailsOnce(await ref.watch(entityStoreProvider.future)),
+          ),
+        ],
+      );
+      await openDetails(tester, 'Uffizi');
+
+      await submit(tester, 'stopName', 'Galleria degli Uffizi');
+      expect(
+        find.text('The change could not be saved. Try again.'),
+        findsOneWidget,
+      );
+      expect((await stored(trip.days[0])).name, 'Uffizi');
+
+      // The same name, still in the field.
+      await tester.showKeyboard(find.byKey(const Key('stopName')));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect((await stored(trip.days[0])).name, 'Galleria degli Uffizi');
+    });
+
+    testWidgets('a change is saved once while an earlier one is still being '
+        'saved', (tester) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi'],
+        ],
+      );
+      late _SlowRenames slow;
+      await openTrip(
+        tester,
+        trip.trip,
+        overrides: [
+          stopRepositoryProvider.overrideWith(
+            (ref) async => slow = _SlowRenames(
+              await ref.watch(entityStoreProvider.future),
+            ),
+          ),
+        ],
+      );
+      await openDetails(tester, 'Uffizi');
+
+      await submit(tester, 'stopName', 'Galleria degli Uffizi');
+      await submit(tester, 'stopName', 'Gli Uffizi');
+      // The first save ends while the second is still running.
+      slow.endSave();
+      await tester.pumpAndSettle();
+      await tester.showKeyboard(find.byKey(const Key('stopName')));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(slow.names, ['Galleria degli Uffizi', 'Gli Uffizi']);
+      slow.endSave();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a text is saved once also when a later save ends before an '
+        'earlier one', (tester) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi'],
+        ],
+      );
+      late _SlowRenames slow;
+      await openTrip(
+        tester,
+        trip.trip,
+        overrides: [
+          stopRepositoryProvider.overrideWith(
+            (ref) async => slow = _SlowRenames(
+              await ref.watch(entityStoreProvider.future),
+            ),
+          ),
+        ],
+      );
+      await openDetails(tester, 'Uffizi');
+
+      await submit(tester, 'stopName', 'Galleria degli Uffizi');
+      await submit(tester, 'stopName', 'Gli Uffizi');
+      // The second save ends while the first is still running.
+      slow.endLastSave();
+      await tester.pumpAndSettle();
+      await tester.showKeyboard(find.byKey(const Key('stopName')));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(slow.names, ['Galleria degli Uffizi', 'Gli Uffizi']);
+      slow.endSave();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the saved text entered again while another is being saved '
+        'is saved too', (tester) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi'],
+        ],
+      );
+      late _SlowRenames slow;
+      await openTrip(
+        tester,
+        trip.trip,
+        overrides: [
+          stopRepositoryProvider.overrideWith(
+            (ref) async => slow = _SlowRenames(
+              await ref.watch(entityStoreProvider.future),
+            ),
+          ),
+        ],
+      );
+      await openDetails(tester, 'Uffizi');
+
+      await submit(tester, 'stopName', 'Galleria degli Uffizi');
+      // Back to the saved name while the other is still being saved.
+      await submit(tester, 'stopName', 'Uffizi');
+
+      expect(slow.names, ['Galleria degli Uffizi', 'Uffizi']);
+      slow
+        ..endSave()
+        ..endSave();
+      await tester.pumpAndSettle();
     });
 
     testWidgets('wrong values are refused and say why', (tester) async {
@@ -619,6 +764,56 @@ void main() {
       expect(find.byType(StopDetailPanel), findsNothing);
     });
 
+    testWidgets('moving a stop from its details closes them', (tester) async {
+      final trip = await createTrip(
+        days: 2,
+        stopsPerDay: [
+          ['Uffizi', 'Duomo'],
+        ],
+      );
+      await openTrip(tester, trip.trip, size: _desktop);
+      await tester.tap(find.text('Duomo'));
+      await tester.pumpAndSettle();
+
+      await tapKey(tester, 'stopMove');
+      await tapKey(tester, 'moveToDay-2');
+
+      // The stop is no longer on this day: nothing stays open for it.
+      expect(find.text('Duomo'), findsNothing);
+      expect(find.byType(StopDetailPanel), findsNothing);
+    });
+
+    testWidgets('details of a day the trip no longer has close', (
+      tester,
+    ) async {
+      final trip = await createTrip(
+        days: 2,
+        stopsPerDay: [
+          ['Uffizi'],
+          ['Duomo'],
+        ],
+      );
+      await openTrip(tester, trip.trip, size: _desktop);
+      await tapKey(tester, 'day-2');
+      await tester.tap(find.text('Duomo'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StopDetailPanel), findsOneWidget);
+
+      // The trip gets one day shorter, and its days are read again.
+      await (await trips()).changeDates(
+        trip.trip,
+        startDate: null,
+        dayCount: 1,
+        removedStops: RemovedStopsChoice.delete,
+      );
+      ProviderScope.containerOf(tester.element(find.byType(TripScreen)))
+          .invalidate(tripDaysProvider(trip.trip));
+      await tester.pumpAndSettle();
+
+      expect(dayTitle(tester), 'Day 1');
+      expect(find.byType(StopDetailPanel), findsNothing);
+    });
+
     testWidgets(
       'a tablet shows the day with its chips and the details beside',
       (tester) async {
@@ -718,4 +913,45 @@ void main() {
       }
     }
   });
+}
+
+/// The stops on the database of the app, as a full disk leaves them: the
+/// first rename is not saved.
+class _RenameFailsOnce extends StopRepository {
+  _RenameFailsOnce(super.store);
+
+  var _failed = false;
+
+  @override
+  Future<void> rename(EntityId stopId, String name) async {
+    if (!_failed) {
+      _failed = true;
+      throw Exception('The disk is full');
+    }
+    await super.rename(stopId, name);
+  }
+}
+
+/// The stops on the database of the app, on a slow disk: each rename is
+/// saved when the test says so, and nothing is written.
+class _SlowRenames extends StopRepository {
+  _SlowRenames(super.store);
+
+  /// The names whose save has started, in order.
+  final names = <String>[];
+  final _running = <Completer<void>>[];
+
+  /// Ends the first save still running.
+  void endSave() => _running.removeAt(0).complete();
+
+  /// Ends the last save still running, before the earlier ones.
+  void endLastSave() => _running.removeLast().complete();
+
+  @override
+  Future<void> rename(EntityId stopId, String name) {
+    names.add(name);
+    final save = Completer<void>();
+    _running.add(save);
+    return save.future;
+  }
 }

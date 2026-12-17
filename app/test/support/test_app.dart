@@ -2,6 +2,7 @@
 
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/app.dart';
 import 'package:itinerea/core/database/cache_database.dart';
@@ -38,6 +39,7 @@ Future<void> pumpItinerea(
   LocalTime now = const LocalTime(9, 30),
   String deviceTimezone = 'Europe/Rome',
   bool scaffoldCatalog = false,
+  List<Override> overrides = const [],
 }) async {
   tester.platformDispatcher.localesTestValue = [systemLocale];
   tester.platformDispatcher.platformBrightnessTestValue = systemBrightness;
@@ -61,6 +63,7 @@ Future<void> pumpItinerea(
         todayProvider.overrideWithValue(() => today ?? LocalDate(2026, 3, 10)),
         timeNowProvider.overrideWithValue((_) => now),
         scaffoldCatalogEnabledProvider.overrideWithValue(scaffoldCatalog),
+        ...overrides,
       ],
       child: const ItinereaApp(),
     ),

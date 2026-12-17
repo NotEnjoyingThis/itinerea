@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Accessibility of the screens of M3 (PRD T7, S01-S04 and their sheets):
+// Accessibility of the screens of M3 and M4 (PRD T7, S01-S05 and their
+// sheets):
 // targets to touch, labels and contrast in both themes, and no overflow
 // with system text at 200%, on a small phone and on a desktop. The whole
 // app on a database in memory.
@@ -11,12 +12,15 @@ import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
+import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/features/day/add_stop_sheet.dart';
+import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/plans_sheet.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/routes/leg_panel.dart';
 import 'package:itinerea/features/settings/settings_screen.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
@@ -34,6 +38,7 @@ final LocalDate _today = LocalDate(2026, 3, 10);
 void main() {
   late DataDatabase database;
   late EntityId tripId;
+  late EntityId colazione;
   late EntityId uffizi;
 
   /// A day with every kind of row: a fixed time, opening hours, a warning,
@@ -75,7 +80,11 @@ void main() {
       return slot;
     }
 
-    await add('Colazione', minutes: 45, fixedAt: const LocalTime(8, 30));
+    colazione = await add(
+      'Colazione',
+      minutes: 45,
+      fixedAt: const LocalTime(8, 30),
+    );
     uffizi = await add(
       'Galleria degli Uffizi',
       minutes: 120,
@@ -85,6 +94,19 @@ void main() {
     await add('Museo di San Marco', hours: 'Mo-Su 08:15-10:30');
     await add('Cena da Mario', fixedAt: const LocalTime(11, 0));
     await add('Duomo', fixedAt: const LocalTime(16, 0));
+    // A train with a duration and a departure entered by hand: a leg with
+    // every mark (F1.4).
+    final legs = LegRepository(await EntityStore.open(database));
+    Future<DayLeg> train() async =>
+        (await legs.legsOfDay(day, await stops.stopsOfDay(day))).first;
+    await legs.setDuration(
+      tripId: tripId,
+      dayId: day,
+      leg: await train(),
+      mode: LegMode.train,
+      minutes: 15,
+    );
+    await legs.setDepartureTime(await train(), const LocalTime(9, 20));
   }
 
   setUp(() async {
@@ -160,6 +182,14 @@ void main() {
     },
     'day': openTrip,
     'stop details': openDetails,
+    'leg details': (tester) async {
+      await openTrip(tester);
+      final leg = find.byKey(Key('leg-${colazione.value}-${uffizi.value}'));
+      await reach(tester, leg);
+      await tester.tap(leg);
+      await tester.pumpAndSettle();
+      expect(find.byType(LegPanel), findsOneWidget);
+    },
     'sheet to add a stop': (tester) async {
       await openTrip(tester);
       await tapKey(tester, 'addStop');

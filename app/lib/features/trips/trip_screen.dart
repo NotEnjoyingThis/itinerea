@@ -9,19 +9,22 @@ import '../../core/models/ids.dart';
 import '../../core/theme/window_size.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../day/day_view.dart';
+import '../day/leg_repository.dart';
 import '../day/stop_detail_panel.dart';
 import '../day/stop_repository.dart';
+import '../routes/leg_panel.dart';
 import 'edit_dates_screen.dart';
 import 'timezone_picker_screen.dart';
 import 'trip_list.dart';
+import 'trip_plan.dart';
 import 'trip_providers.dart';
 import 'trip_repository.dart';
 
 /// A trip: its days and, for the day selected, its stops (PRD 7.2).
 ///
 /// On a phone: the days as a row of chips above the day. On wider screens:
-/// the days in a column on the left, the day beside it and, when a stop is
-/// open, its details on the right (docs/DESIGN.md, section 7).
+/// the days in a column on the left, the day beside it and, when a stop or a
+/// leg is open, its details on the right (docs/DESIGN.md, section 7).
 // TODO(M4 F1.7): the map beside the day, and the tabs of the trip (map,
 // budget, bookings) as they come to exist.
 class TripScreen extends ConsumerStatefulWidget {
@@ -47,48 +50,95 @@ class _TripScreenState extends ConsumerState<TripScreen> {
 
   final _dayView = GlobalKey<DayViewState>();
   late int _dayIndex = widget.initialDayIndex;
-  // Stop whose details are open beside the day, on wide screens.
+  // Stop, or leg by its two positions, whose details are open beside the
+  // day, on wide screens. At most one of the two, on the day [_openDay].
   EntityId? _openSlot;
+  (EntityId, EntityId)? _openLeg;
+  EntityId? _openDay;
 
   EntityId get _tripId => widget.tripId;
 
   void _selectDay(int index) => setState(() {
     _dayIndex = index;
     _openSlot = null;
+    _openLeg = null;
   });
+
+  /// Shows a panel from the bottom, on phones, above the keyboard.
+  Future<void> _showSheet(Widget Function(BuildContext sheetContext) panel) =>
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (sheetContext) => Padding(
+          // Stay above the keyboard.
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
+            ),
+            child: panel(sheetContext),
+          ),
+        ),
+      );
 
   Future<void> _openStop(DayStop stop, DaySummary day, String currency) async {
     if (WindowSize.of(context) != WindowSize.compact) {
-      return setState(() => _openSlot = stop.slotId);
+      return setState(() {
+        _openLeg = null;
+        _openSlot = stop.slotId;
+        _openDay = day.id;
+      });
     }
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheetContext) => Padding(
-        // Stay above the keyboard.
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
-          ),
-          child: StopDetailPanel(
+    await _showSheet(
+      (sheetContext) => StopDetailPanel(
+        tripId: _tripId,
+        dayId: day.id,
+        slotId: stop.slotId,
+        currency: currency,
+        onClose: () => Navigator.of(sheetContext).pop(),
+        onMove: (stop) {
+          Navigator.of(sheetContext).pop();
+          unawaited(_dayView.currentState?.moveToAnotherDay(stop));
+        },
+        onDelete: (stop) {
+          Navigator.of(sheetContext).pop();
+          unawaited(_dayView.currentState?.deleteStop(stop));
+        },
+      ),
+    );
+  }
+
+  Future<void> _openLegDetails(
+    DayLeg leg,
+    DaySummary day,
+    SegmentInfo segment,
+  ) async {
+    final (from, to) = (leg.from.slotId, leg.to.slotId);
+    if (WindowSize.of(context) != WindowSize.compact) {
+      return setState(() {
+        _openSlot = null;
+        _openLeg = (from, to);
+        _openDay = day.id;
+      });
+    }
+    await _showSheet(
+      // A messenger of its own: "Restore" after a change of means shows in
+      // the sheet, not behind it.
+      (sheetContext) => ScaffoldMessenger(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          resizeToAvoidBottomInset: false,
+          body: LegPanel(
             tripId: _tripId,
             dayId: day.id,
-            slotId: stop.slotId,
-            currency: currency,
+            fromSlotId: from,
+            toSlotId: to,
+            segment: segment,
             onClose: () => Navigator.of(sheetContext).pop(),
-            onMove: (stop) {
-              Navigator.of(sheetContext).pop();
-              unawaited(_dayView.currentState?.moveToAnotherDay(stop));
-            },
-            onDelete: (stop) {
-              Navigator.of(sheetContext).pop();
-              unawaited(_dayView.currentState?.deleteStop(stop));
-            },
           ),
         ),
       ),
@@ -145,7 +195,13 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     }
     // The selected day may be gone after the trip got shorter.
     final day = days[(_dayIndex.clamp(1, days.length)) - 1];
+    // Details opened on a day that is gone close with it.
+    final (openSlot, openLeg) = _openDay == day.id
+        ? (_openSlot, _openLeg)
+        : (null, null);
     final currency = summary.currency;
+    final segment = Segments.ofDay(segments, day.index);
+    final wide = size != WindowSize.compact;
 
     final dayView = DayView(
       key: _dayView,
@@ -153,17 +209,46 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       day: day,
       days: days,
       segments: segments,
-      selectedSlot: size == WindowSize.compact ? null : _openSlot,
+      selectedSlot: wide ? openSlot : null,
+      selectedLeg: wide ? openLeg : null,
       onOpenStop: (stop) => _openStop(stop, day, currency),
+      onOpenLeg: (leg) => _openLegDetails(leg, day, segment),
     );
     final daySelector = _DayChips(
       days: days,
       selected: day.index,
       onSelected: _selectDay,
     );
-    // Details of a stop beside the day, on wide screens. They take the
-    // whole height, where the map will be from M4 (docs/DESIGN.md, 6).
-    final details = _openSlot == null
+    // Details of a stop or of a leg beside the day, on wide screens. They
+    // take the whole height, where the map will be from M4 (DESIGN, 6).
+    final panel = switch ((openSlot, openLeg)) {
+      (final slotId?, _) => StopDetailPanel(
+        tripId: _tripId,
+        dayId: day.id,
+        slotId: slotId,
+        currency: currency,
+        onClose: () => setState(() => _openSlot = null),
+        // As on a phone: the stop leaves the day, and its details close.
+        onMove: (stop) {
+          setState(() => _openSlot = null);
+          unawaited(_dayView.currentState?.moveToAnotherDay(stop));
+        },
+        onDelete: (stop) {
+          setState(() => _openSlot = null);
+          unawaited(_dayView.currentState?.deleteStop(stop));
+        },
+      ),
+      (_, (final from, final to)?) => LegPanel(
+        tripId: _tripId,
+        dayId: day.id,
+        fromSlotId: from,
+        toSlotId: to,
+        segment: segment,
+        onClose: () => setState(() => _openLeg = null),
+      ),
+      _ => null,
+    };
+    final details = panel == null
         ? const SizedBox.shrink()
         : Align(
             alignment: Alignment.centerLeft,
@@ -175,19 +260,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                 shape: Border(
                   right: BorderSide(color: theme.colorScheme.outlineVariant),
                 ),
-                child: StopDetailPanel(
-                  tripId: _tripId,
-                  dayId: day.id,
-                  slotId: _openSlot!,
-                  currency: currency,
-                  onClose: () => setState(() => _openSlot = null),
-                  onMove: (stop) =>
-                      _dayView.currentState?.moveToAnotherDay(stop),
-                  onDelete: (stop) {
-                    setState(() => _openSlot = null);
-                    unawaited(_dayView.currentState?.deleteStop(stop));
-                  },
-                ),
+                child: panel,
               ),
             ),
           );

@@ -92,10 +92,12 @@ class StopDetailPanel extends ConsumerWidget {
         .value
         ?.where((candidate) => candidate.id == dayId)
         .firstOrNull;
+    final legs = ref.watch(dayLegsProvider(dayId));
     final scheduled = scheduleDay(
       stops: dayStops,
       date: day?.date,
       dayStart: day?.startTime,
+      legs: legs.value ?? const [],
     ).firstWhere((candidate) => candidate.stop.slotId == slotId);
     final start = scheduled.start;
 
@@ -205,7 +207,7 @@ class StopDetailPanel extends ConsumerWidget {
               ),
             ),
           for (final warning in scheduled.warnings)
-            WarningLine(warningText(context, warning)),
+            WarningLine.of(context, warning),
           const SizedBox(height: 8),
           _CommitField(
             key: const Key('stopName'),
@@ -274,11 +276,10 @@ class StopDetailPanel extends ConsumerWidget {
                     child: TextButton(
                       key: const Key('stopTime'),
                       onPressed: () => chooseTime(start),
-                      child: Text(
-                        l10n.stopTimes(
-                          formatClock(context, start),
-                          formatClock(context, scheduled.end!),
-                        ),
+                      child: timesText(
+                        context,
+                        (clock) =>
+                            l10n.stopTimes(clock(start), clock(scheduled.end!)),
                         style: AppTheme.numbers(context),
                       ),
                     ),
@@ -290,22 +291,30 @@ class StopDetailPanel extends ConsumerWidget {
                       ? l10n.stopUnfixTime
                       : l10n.stopFixTime,
                   isSelected: stop.timeFixed,
-                  // A time after midnight cannot be fixed on this day.
-                  onPressed: stop.timeFixed || start < 24 * 60
-                      ? () => change(
-                          (stops) => stops.setStartTime(
-                            stop.stopId,
-                            stop.timeFixed
-                                ? null
-                                : LocalTime(start ~/ 60, start % 60),
-                          ),
-                        )
-                      : null,
+                  onPressed: () => change(
+                    (stops) => stops.setStartTime(
+                      stop.stopId,
+                      // After midnight too: the day reads it as a time of
+                      // the next day (PRD F1.3).
+                      stop.timeFixed
+                          ? null
+                          : LocalTime(start ~/ 60 % 24, start % 60),
+                    ),
+                  ),
                   icon: const Icon(Icons.lock_open_rounded),
                   selectedIcon: const Icon(Icons.lock_rounded),
                 ),
               ],
             ),
+            // Without the legs the times leave them out, as the day says.
+            if (legs is AsyncError)
+              Text(
+                l10n.dayLegsUnread,
+                key: const Key('stopLegsUnread'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
           ],
           const SizedBox(height: 20),
           Text(l10n.stopStatus, style: theme.textTheme.labelSmall),
@@ -703,6 +712,9 @@ class _CommitFieldState extends State<_CommitField> {
   // Text being saved: "done" on the keyboard and the loss of focus that
   // follows it must not save it twice.
   String? _saving;
+  // How many saves are running: [_saving] ends with the last of them,
+  // whatever the order they end in.
+  var _running = 0;
 
   @override
   void didUpdateWidget(_CommitField old) {
@@ -735,12 +747,24 @@ class _CommitFieldState extends State<_CommitField> {
     final text = _controller.text;
     final error = widget.validate?.call(text);
     if (mounted) setState(() => _error = error);
-    if (error != null || text == widget.value || text == _saving) return;
+    // Nothing new: the text being saved, or the saved one while none is.
+    // The last text entered wins; a field that empties itself (a new link)
+    // never saves its empty text.
+    final unchanged =
+        text == _saving ||
+        (text == widget.value && (_saving == null || widget.clearOnCommit));
+    if (error != null || unchanged) return;
     _saving = text;
+    _running++;
     if (widget.clearOnCommit) _controller.clear();
-    await widget.onCommit(text);
-    // A field that empties itself (a new link) may save the same text again.
-    if (widget.clearOnCommit) _saving = null;
+    try {
+      await widget.onCommit(text);
+    } finally {
+      // Saved or not, the same text may be saved again: after an error, or
+      // in a field that empties itself (a new link). A save that ends while
+      // another runs leaves that one pending.
+      if (--_running == 0) _saving = null;
+    }
   }
 
   @override

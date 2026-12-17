@@ -6,6 +6,7 @@ import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/features/day/day_schedule.dart';
+import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 
 // 7 December 2026 is a Monday.
@@ -31,6 +32,21 @@ DayStop _stop(
   startTime: fixedAt,
   timeFixed: fixedAt != null,
   place: hours == null ? null : PlaceSnapshot(name: name, openingHours: hours),
+);
+
+DayLeg _leg(
+  DayStop from,
+  DayStop to, {
+  int? minutes,
+  LegMode? mode,
+  LocalTime? departure,
+}) => DayLeg(
+  from: from,
+  to: to,
+  chosenMode: mode,
+  durationMin: minutes,
+  manual: minutes != null,
+  departureTime: departure,
 );
 
 List<int?> _starts(List<ScheduledStop> day) => [
@@ -138,6 +154,52 @@ void main() {
     expect(_starts(day), [_at(23), _at(25)]);
   });
 
+  group('a fixed time more than 12 hours before the arrival', () {
+    test('is after midnight', () {
+      final day = scheduleDay(
+        date: _tuesday,
+        dayStart: const LocalTime(22, 50),
+        stops: [
+          _stop('A'),
+          _stop('B', fixedAt: const LocalTime(0, 30)),
+        ],
+      );
+
+      expect(_starts(day), [_at(22, 50), _at(24, 30)]);
+      expect(day.last.freeBefore, 40);
+      expect(day.last.warnings, isEmpty);
+    });
+
+    test('is not when less: the stop is late', () {
+      final day = scheduleDay(
+        date: _tuesday,
+        dayStart: const LocalTime(22, 50),
+        stops: [
+          _stop('A'),
+          _stop('B', fixedAt: const LocalTime(23, 30)),
+        ],
+      );
+
+      expect(_starts(day), [_at(22, 50), _at(23, 30)]);
+      expect(day.last.warnings, [
+        (kind: StopWarningKind.late, arrival: _at(23, 50), time: _at(23, 30)),
+      ]);
+    });
+
+    test('is not for the first stop: the day starts there', () {
+      final day = scheduleDay(
+        date: _tuesday,
+        dayStart: const LocalTime(13, 0),
+        stops: [
+          _stop('A', fixedAt: const LocalTime(0, 30)),
+          _stop('B'),
+        ],
+      );
+
+      expect(_starts(day), [_at(0, 30), _at(1, 30)]);
+    });
+  });
+
   group('opening hours', () {
     List<StopWarning> warningsOf(
       String hours, {
@@ -233,6 +295,262 @@ void main() {
 
       expect(day.single.hours, HoursCheck.needsDate);
       expect(day.single.warnings, isEmpty);
+    });
+  });
+  group('legs (F1.4)', () {
+    final a = _stop('A');
+    final b = _stop('B', minutes: 90);
+    final c = _stop('C');
+
+    test('each stop starts when the one before ends, plus the leg', () {
+      final day = scheduleDay(
+        date: _tuesday,
+        stops: [a, b, c],
+        legs: [_leg(a, b, minutes: 20), _leg(b, c, minutes: 15)],
+      );
+
+      expect(_starts(day), [_at(9), _at(10, 20), _at(12, 5)]);
+      expect(day.first.legBefore, isNull);
+      expect(day[1].legBefore?.departure, _at(10));
+      expect(day[1].legBefore?.arrival, _at(10, 20));
+      expect(day.expand((stop) => stop.warnings), isEmpty);
+    });
+
+    test('a leg without a duration counts 0', () {
+      final day = scheduleDay(
+        date: _tuesday,
+        stops: [a, b],
+        legs: [_leg(a, b)],
+      );
+
+      expect(_starts(day), [_at(9), _at(10)]);
+      expect(day.last.legBefore?.arrival, _at(10));
+    });
+
+    test('a leg that does not link two neighbouring stops is left out, and '
+        'the pair gets a leg with no data', () {
+      final day = scheduleDay(
+        date: _tuesday,
+        stops: [a, b, c],
+        legs: [_leg(a, c, minutes: 30), _leg(c, b, minutes: 30)],
+      );
+
+      expect(_starts(day), [_at(9), _at(10), _at(11, 30)]);
+      expect(day.first.legBefore, isNull);
+      expect(
+        [for (final stop in day.skip(1)) stop.legBefore?.leg.durationMin],
+        [null, null],
+      );
+      expect(day[1].legBefore?.leg.from, a);
+      expect(day[2].legBefore?.leg.to, c);
+    });
+
+    test('without legs every pair gets one with no data', () {
+      final day = scheduleDay(date: _tuesday, stops: [a, b]);
+
+      expect(day.last.legBefore?.leg.legId, isNull);
+      expect(day.last.legBefore?.departure, _at(10));
+      expect(day.last.start, _at(10));
+    });
+
+    test('a fixed stop after a leg has the free time that is left', () {
+      final fixed = _stop('B', fixedAt: const LocalTime(11, 0));
+      final day = scheduleDay(
+        date: _tuesday,
+        stops: [a, fixed],
+        legs: [_leg(a, fixed, minutes: 20)],
+      );
+
+      expect(day.last.start, _at(11));
+      expect(day.last.freeBefore, 40);
+    });
+
+    test('a fixed stop that the leg makes late gets the warning', () {
+      final fixed = _stop('B', fixedAt: const LocalTime(10, 15));
+      final day = scheduleDay(
+        date: _tuesday,
+        stops: [a, fixed],
+        legs: [_leg(a, fixed, minutes: 30)],
+      );
+
+      expect(day.last.start, _at(10, 15));
+      expect(day.last.warnings, [
+        (kind: StopWarningKind.late, arrival: _at(10, 30), time: _at(10, 15)),
+      ]);
+    });
+
+    group('a fixed departure', () {
+      test('later than the stop before leaves free time and never moves', () {
+        final day = scheduleDay(
+          date: _tuesday,
+          stops: [a, b],
+          legs: [
+            _leg(
+              a,
+              b,
+              minutes: 45,
+              mode: LegMode.train,
+              departure: const LocalTime(10, 30),
+            ),
+          ],
+        );
+
+        final leg = day.last.legBefore!;
+        expect(leg.departure, _at(10, 30));
+        expect(leg.freeBefore, 30);
+        expect(leg.warnings, isEmpty);
+        expect(day.last.start, _at(11, 15));
+      });
+
+      test('earlier than the end of the stop before gives a warning', () {
+        final day = scheduleDay(
+          date: _tuesday,
+          stops: [a, b],
+          legs: [
+            _leg(
+              a,
+              b,
+              minutes: 30,
+              mode: LegMode.bus,
+              departure: const LocalTime(9, 45),
+            ),
+          ],
+        );
+
+        final leg = day.last.legBefore!;
+        expect(leg.departure, _at(9, 45));
+        expect(leg.freeBefore, 0);
+        expect(leg.warnings, [
+          (
+            kind: StopWarningKind.missedDeparture,
+            arrival: _at(10),
+            time: _at(9, 45),
+          ),
+        ]);
+        expect(day.last.start, _at(10, 15));
+      });
+
+      test('counts only for a means with a timetable', () {
+        final day = scheduleDay(
+          date: _tuesday,
+          stops: [a, b],
+          legs: [
+            _leg(
+              a,
+              b,
+              minutes: 10,
+              mode: LegMode.walk,
+              departure: const LocalTime(10, 30),
+            ),
+          ],
+        );
+
+        expect(day.last.legBefore?.departure, _at(10));
+        expect(day.last.start, _at(10, 10));
+      });
+
+      test('without a duration: the next stop starts at the departure', () {
+        final day = scheduleDay(
+          date: _tuesday,
+          stops: [a, b],
+          legs: [
+            _leg(a, b, mode: LegMode.ferry, departure: const LocalTime(11, 0)),
+          ],
+        );
+
+        expect(day.last.start, _at(11));
+      });
+
+      test('at 0:30 after a stop ending at 23:50 leaves the next day', () {
+        final day = scheduleDay(
+          date: _tuesday,
+          dayStart: const LocalTime(22, 50),
+          stops: [a, b],
+          legs: [
+            _leg(
+              a,
+              b,
+              minutes: 45,
+              mode: LegMode.train,
+              departure: const LocalTime(0, 30),
+            ),
+          ],
+        );
+
+        final leg = day.last.legBefore!;
+        expect(leg.departure, _at(24, 30));
+        expect(leg.freeBefore, 40);
+        expect(leg.warnings, isEmpty);
+        expect(day.last.start, _at(25, 15));
+      });
+
+      test('at 23:30 after a stop ending at 23:50 is missed', () {
+        final day = scheduleDay(
+          date: _tuesday,
+          dayStart: const LocalTime(22, 50),
+          stops: [a, b],
+          legs: [
+            _leg(
+              a,
+              b,
+              minutes: 45,
+              mode: LegMode.train,
+              departure: const LocalTime(23, 30),
+            ),
+          ],
+        );
+
+        final leg = day.last.legBefore!;
+        expect(leg.departure, _at(23, 30));
+        expect(leg.warnings, [
+          (
+            kind: StopWarningKind.missedDeparture,
+            arrival: _at(23, 50),
+            time: _at(23, 30),
+          ),
+        ]);
+        // A fixed departure never moves: the train arrives at 0:15.
+        expect(day.last.start, _at(24, 15));
+      });
+    });
+
+    test('the legs on both sides of a skipped stop count', () {
+      final skipped = _stop('B', status: StopStatus.skipped);
+      final day = scheduleDay(
+        date: _tuesday,
+        stops: [a, skipped, c],
+        legs: [_leg(a, skipped, minutes: 10), _leg(skipped, c, minutes: 20)],
+      );
+
+      expect(_starts(day), [_at(9), null, _at(10, 30)]);
+      expect(day[1].legBefore?.arrival, _at(10, 10));
+      expect(day[1].warnings, isEmpty);
+    });
+
+    test('after a skipped first stop, the next one can be late', () {
+      final skipped = _stop('A', status: StopStatus.skipped);
+      final fixed = _stop('B', fixedAt: const LocalTime(9, 15));
+      final day = scheduleDay(
+        date: _tuesday,
+        stops: [skipped, fixed],
+        legs: [_leg(skipped, fixed, minutes: 30)],
+      );
+
+      expect(day.last.start, _at(9, 15));
+      expect(day.last.warnings, [
+        (kind: StopWarningKind.late, arrival: _at(9, 30), time: _at(9, 15)),
+      ]);
+    });
+
+    test('times go on after midnight', () {
+      final day = scheduleDay(
+        date: _tuesday,
+        dayStart: const LocalTime(23, 0),
+        stops: [a, b],
+        legs: [_leg(a, b, minutes: 30)],
+      );
+
+      expect(_starts(day), [_at(23), _at(24, 30)]);
     });
   });
 }

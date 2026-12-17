@@ -14,6 +14,7 @@ import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/features/day/leg_row.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
@@ -145,6 +146,14 @@ void main() {
           .segments(tripId);
       expect(segments.single.type, SegmentType.roadtrip);
       expect(segments.single.vehicleKind, VehicleKind.motorbike);
+      // A leg whose means nobody chose follows the day (F1.4).
+      expect(
+        find.descendant(
+          of: find.byType(LegRow),
+          matching: find.byIcon(Icons.two_wheeler_rounded),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('FL9: move a stop to another day, 3 taps', (tester) async {
