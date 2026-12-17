@@ -263,5 +263,5 @@ ScheduledLeg _scheduleLeg(DayLeg leg, int clock) {
 /// the next day (PRD F1.3).
 int _fixedAt(LocalTime time, int clock) {
   final minutes = time.minuteOfDay;
-  return minutes + (clock - minutes + 719) ~/ (24 * 60) * (24 * 60);
+  return minutes + (clock - minutes + 719) ~/ _day * _day;
 }

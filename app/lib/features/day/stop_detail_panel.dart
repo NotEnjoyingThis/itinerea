@@ -92,11 +92,12 @@ class StopDetailPanel extends ConsumerWidget {
         .value
         ?.where((candidate) => candidate.id == dayId)
         .firstOrNull;
+    final legs = ref.watch(dayLegsProvider(dayId));
     final scheduled = scheduleDay(
       stops: dayStops,
       date: day?.date,
       dayStart: day?.startTime,
-      legs: ref.watch(dayLegsProvider(dayId)).value ?? const [],
+      legs: legs.value ?? const [],
     ).firstWhere((candidate) => candidate.stop.slotId == slotId);
     final start = scheduled.start;
 
@@ -290,22 +291,30 @@ class StopDetailPanel extends ConsumerWidget {
                       ? l10n.stopUnfixTime
                       : l10n.stopFixTime,
                   isSelected: stop.timeFixed,
-                  // A time after midnight cannot be fixed on this day.
-                  onPressed: stop.timeFixed || start < 24 * 60
-                      ? () => change(
-                          (stops) => stops.setStartTime(
-                            stop.stopId,
-                            stop.timeFixed
-                                ? null
-                                : LocalTime(start ~/ 60, start % 60),
-                          ),
-                        )
-                      : null,
+                  onPressed: () => change(
+                    (stops) => stops.setStartTime(
+                      stop.stopId,
+                      // After midnight too: the day reads it as a time of
+                      // the next day (PRD F1.3).
+                      stop.timeFixed
+                          ? null
+                          : LocalTime(start ~/ 60 % 24, start % 60),
+                    ),
+                  ),
                   icon: const Icon(Icons.lock_open_rounded),
                   selectedIcon: const Icon(Icons.lock_rounded),
                 ),
               ],
             ),
+            // Without the legs the times leave them out, as the day says.
+            if (legs is AsyncError)
+              Text(
+                l10n.dayLegsUnread,
+                key: const Key('stopLegsUnread'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
           ],
           const SizedBox(height: 20),
           Text(l10n.stopStatus, style: theme.textTheme.labelSmall),
@@ -703,8 +712,9 @@ class _CommitFieldState extends State<_CommitField> {
   // Text being saved: "done" on the keyboard and the loss of focus that
   // follows it must not save it twice.
   String? _saving;
-  // How many saves have started: only the last one to start ends [_saving].
-  var _saves = 0;
+  // How many saves are running: [_saving] ends with the last of them,
+  // whatever the order they end in.
+  var _running = 0;
 
   @override
   void didUpdateWidget(_CommitField old) {
@@ -745,15 +755,15 @@ class _CommitFieldState extends State<_CommitField> {
         (text == widget.value && (_saving == null || widget.clearOnCommit));
     if (error != null || unchanged) return;
     _saving = text;
-    final save = ++_saves;
+    _running++;
     if (widget.clearOnCommit) _controller.clear();
     try {
       await widget.onCommit(text);
     } finally {
       // Saved or not, the same text may be saved again: after an error, or
-      // in a field that empties itself (a new link). An earlier save that
-      // ends meanwhile leaves the later one pending.
-      if (save == _saves) _saving = null;
+      // in a field that empties itself (a new link). A save that ends while
+      // another runs leaves that one pending.
+      if (--_running == 0) _saving = null;
     }
   }
 

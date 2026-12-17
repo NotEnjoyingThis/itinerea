@@ -215,6 +215,26 @@ void main() {
       expect(duomo.startTime, isNull);
     });
 
+    testWidgets('the lock fixes a time after midnight too', (tester) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          [_stop('Uffizi'), _stop('Duomo')],
+        ],
+      );
+      final day = trip.days.first;
+      await (await trips()).setDayStart(day.id, const LocalTime(23, 30));
+      await openTrip(tester, trip.trip);
+
+      await openDetails(tester, 'Duomo');
+      await tapKey(tester, 'stopTimeLock');
+
+      final duomo = await stored(day, 'Duomo');
+      expect(duomo.timeFixed, isTrue);
+      expect(duomo.startTime, const LocalTime(0, 30));
+      // Still the night after the day start, not the start of the day.
+      expect(startOf(tester, duomo), '12:30 AM (+1)');
+    });
+
     testWidgets('a time chosen by hand fixes the stop and leaves free time', (
       tester,
     ) async {

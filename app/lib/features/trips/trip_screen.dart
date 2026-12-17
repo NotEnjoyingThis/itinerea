@@ -51,9 +51,10 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   final _dayView = GlobalKey<DayViewState>();
   late int _dayIndex = widget.initialDayIndex;
   // Stop, or leg by its two positions, whose details are open beside the
-  // day, on wide screens. At most one of the two.
+  // day, on wide screens. At most one of the two, on the day [_openDay].
   EntityId? _openSlot;
   (EntityId, EntityId)? _openLeg;
+  EntityId? _openDay;
 
   EntityId get _tripId => widget.tripId;
 
@@ -89,6 +90,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       return setState(() {
         _openLeg = null;
         _openSlot = stop.slotId;
+        _openDay = day.id;
       });
     }
     await _showSheet(
@@ -120,6 +122,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       return setState(() {
         _openSlot = null;
         _openLeg = (from, to);
+        _openDay = day.id;
       });
     }
     await _showSheet(
@@ -192,6 +195,10 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     }
     // The selected day may be gone after the trip got shorter.
     final day = days[(_dayIndex.clamp(1, days.length)) - 1];
+    // Details opened on a day that is gone close with it.
+    final (openSlot, openLeg) = _openDay == day.id
+        ? (_openSlot, _openLeg)
+        : (null, null);
     final currency = summary.currency;
     final segment = Segments.ofDay(segments, day.index);
     final wide = size != WindowSize.compact;
@@ -202,8 +209,8 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       day: day,
       days: days,
       segments: segments,
-      selectedSlot: wide ? _openSlot : null,
-      selectedLeg: wide ? _openLeg : null,
+      selectedSlot: wide ? openSlot : null,
+      selectedLeg: wide ? openLeg : null,
       onOpenStop: (stop) => _openStop(stop, day, currency),
       onOpenLeg: (leg) => _openLegDetails(leg, day, segment),
     );
@@ -214,7 +221,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     );
     // Details of a stop or of a leg beside the day, on wide screens. They
     // take the whole height, where the map will be from M4 (DESIGN, 6).
-    final panel = switch ((_openSlot, _openLeg)) {
+    final panel = switch ((openSlot, openLeg)) {
       (final slotId?, _) => StopDetailPanel(
         tripId: _tripId,
         dayId: day.id,

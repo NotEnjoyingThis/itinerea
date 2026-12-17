@@ -240,6 +240,40 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a duration is saved once also when a later save ends before '
+      'an earlier one', (tester) async {
+    final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
+    late _SlowLegs slow;
+    await openDay(
+      tester,
+      overrides: [
+        legRepositoryProvider.overrideWith(
+          (ref) async =>
+              slow = _SlowLegs(await ref.watch(entityStoreProvider.future)),
+        ),
+      ],
+    );
+    await tapKey(tester, legKey(uffizi, pranzo));
+    Future<void> done() async {
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(find.byKey(const Key('legMinutes')), '30');
+    await done();
+    await tester.enterText(find.byKey(const Key('legMinutes')), '45');
+    await done();
+    // The save of 45 ends while the one of 30 is still running.
+    slow.endLastSave();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('legMinutes')));
+    await done();
+
+    expect(slow.saves, [30, 45]);
+    slow.endSave();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('the saved duration entered again while another is being saved '
       'is saved too', (tester) async {
     final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
@@ -286,6 +320,26 @@ void main() {
     // What a leg holds is not known: no row shows it.
     expect(find.byKey(Key(legKey(uffizi, pranzo))), findsNothing);
     expect(find.textContaining('no duration'), findsNothing);
+  });
+
+  testWidgets('the details of a stop say the legs cannot be read', (
+    tester,
+  ) async {
+    await createDay(['Uffizi', 'Pranzo']);
+    await openDay(tester, overrides: [failingLegs(reads: true)]);
+
+    await tester.tap(find.text('Pranzo'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byType(StopDetailPanel),
+        matching: find.text(
+          'The legs cannot be read: the times leave them out',
+        ),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a new means removes the duration; Restore brings it back', (
@@ -492,6 +546,9 @@ class _SlowLegs extends LegRepository {
 
   /// Ends the first save still running.
   void endSave() => _running.removeAt(0).complete();
+
+  /// Ends the last save still running, before the earlier ones.
+  void endLastSave() => _running.removeLast().complete();
 
   @override
   Future<void> setDuration({
