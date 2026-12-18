@@ -1113,6 +1113,16 @@ void main() {
 
         expect(find.byType(LegPanel), findsOneWidget);
       });
+
+      // TODO(M6 F1.13): with two simulated devices, check that a change
+      // from the other device that moves or deletes the stop, or parts the
+      // two stops of the leg, closes the details as above. The rule reads
+      // the stops of the day, so it should hold, but nothing syncs yet.
+      test(
+        'a stop or a leg that a change from another device takes away',
+        () {},
+        skip: 'M6 – F1.13',
+      );
     });
 
     testWidgets('details of a day the trip no longer has close', (

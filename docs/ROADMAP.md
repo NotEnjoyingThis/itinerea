@@ -111,7 +111,7 @@ L'elenco completo, con il motivo di ognuna, è nei **punti aperti** di [`DECISIO
 | Inizio di M4 | Misurare la mappa su un telefono Android reale e su un PC Linux con scheda grafica; allineare `CLAUDE.md` al nome `ServiceProvider` |
 | M4 (F1.5) | Trovare un caso reale per "evita sterrato", oppure presentarlo come "segnala lo sterrato" |
 | Milestone che introduce le notifiche | Scrivere in CONTRIBUTING il requisito C++ ATL per compilare su Windows; risolvere il clic sulla notifica |
-| M6 (F1.13) | Provare Google Drive tra due dispositivi dello stesso account; registrare il client OAuth definitivo |
+| M6 (F1.13) | Provare Google Drive tra due dispositivi dello stesso account; registrare il client OAuth definitivo; verificare con un test che un dettaglio aperto si chiuda quando una modifica sincronizzata ne sposta o elimina la tappa |
 | Beta (M6) | Email di contatto pubblica del progetto; avviso su GitHub Discussions di Valhalla |
 | 1.0 (M7) | Contatto privato per il codice di condotta |
 | Inizio della Fase 2 | Provare OneDrive e Dropbox con due account; scegliere la tecnologia del Sync Server; scegliere il formato delle mappe offline; chiedere a OpenFreeMap degli estratti regionali |
