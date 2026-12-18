@@ -10,7 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   # Exact versions on purpose: the prototype measures these releases.
-  flutter_map: 8.3.2
+  flutter_map: 8.4.0
   http: ^1.6.0
   latlong2: ^0.10.1
   material_ui: ^1.1.0

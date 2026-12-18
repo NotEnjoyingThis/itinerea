@@ -38,7 +38,7 @@ Si procede in ordine: le funzioni di una milestone successiva non si iniziano pr
 
 | Prova | Esito | Conseguenza per le milestone |
 |---|---|---|
-| 1 — Mappa vettoriale OpenFreeMap | Funziona con limiti | M4 usa `vector_map_tiles` 9 beta in modalità `raster`; da riprovare su un telefono reale all'inizio di M4 |
+| 1 — Mappa vettoriale OpenFreeMap | Funziona con limiti | M4 usa `vector_map_tiles` 9 beta in modalità `raster`; sul telefono vero (18/12/2026) 77 fps in spostamento e 100 in zoom, con qualche scatto (PRD 16.3, Prova 1 bis) |
 | 2 — Mappa offline | Funziona con limiti | Formato locale e download per regioni rimandati alla Fase 2 (F2.8) |
 | 3 — Percorsi Valhalla e altitudine | Funziona con limiti | M4 controlla il risultato di ogni "evita" e avvisa se non è rispettato |
 | 4 — Google Drive tra due account | Limiti pesanti | Google Drive solo per sync personale e backup, solo su desktop (M6); per i gruppi altri spazi (Fase 2) |
@@ -108,12 +108,10 @@ L'elenco completo, con il motivo di ognuna, è nei **punti aperti** di [`DECISIO
 | Entro | Che cosa |
 |---|---|
 | Prime issue | Creare nel repository le etichette usate dai modelli di issue |
-| Inizio di M4 | Misurare la mappa su un telefono Android reale e su un PC Linux con scheda grafica; allineare `CLAUDE.md` al nome `ServiceProvider` |
-| M4 (F1.5) | Trovare un caso reale per "evita sterrato", oppure presentarlo come "segnala lo sterrato" |
 | Milestone che introduce le notifiche | Scrivere in CONTRIBUTING il requisito C++ ATL per compilare su Windows; risolvere il clic sulla notifica |
 | M6 (F1.13) | Provare Google Drive tra due dispositivi dello stesso account; registrare il client OAuth definitivo; verificare con un test che un dettaglio aperto si chiuda quando una modifica sincronizzata ne sposta o elimina la tappa |
-| Beta (M6) | Email di contatto pubblica del progetto; avviso su GitHub Discussions di Valhalla |
+| Beta (M6) | Email di contatto pubblica del progetto; avviso su GitHub Discussions di Valhalla; misurare la mappa su un PC Linux con scheda grafica (un tester lancia la misura automatica del prototipo 1) |
 | 1.0 (M7) | Contatto privato per il codice di condotta |
 | Inizio della Fase 2 | Provare OneDrive e Dropbox con due account; scegliere la tecnologia del Sync Server; scegliere il formato delle mappe offline; chiedere a OpenFreeMap degli estratti regionali |
-| Inizio di F2.8 | Provare `flutter_map_vector_tiles` come la Prova 1 (telefono, stili OpenFreeMap online e offline); ricontrollare Mapigrade |
+| Inizio di F2.8 | Riconsiderare `maplibre` solo se: User-Agent impostabile, riserva per i PC senza Vulkan, compilazione dal sorgente provata; provare `flutter_map_vector_tiles` come la Prova 1 (telefono, stili OpenFreeMap online e offline); ricontrollare Mapigrade |
 | Fase 3 (F3.3) | Licenza delle tabelle dei pedaggi; dati sulle vignette per paese |

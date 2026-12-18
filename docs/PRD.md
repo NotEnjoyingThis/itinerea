@@ -163,7 +163,7 @@ Questi termini vanno usati in modo coerente nel codice, nell'interfaccia e nei d
 | **Alternativa (Piano A/B/C/D)** | campo `plan` | Opzioni di riserva per una tappa o per una tratta. Il piano A è quello attivo di default. Gli altri si attivano a mano con un tocco. Massimo 4 piani (A–D). |
 | **Posizione** | `StopSlot` / `LegSlot` | Il posto di una tappa o di una tratta nel giorno. Contiene i piani A–D e indica quale è attivo (8.3). |
 | **Percorso** | `Route` | Il tracciato geografico di una tratta, calcolato in base al profilo di percorso e modificabile dall'utente. |
-| **Profilo di percorso** | `RouteProfile` | Le preferenze per calcolare il percorso: più veloce / panoramico (mare, lago, montagna) / con curve; evita autostrade, pedaggi, sterrato, traghetti. Vale per qualsiasi veicolo. |
+| **Profilo di percorso** | `RouteProfile` | Le preferenze per calcolare il percorso: più veloce / panoramico (mare, lago, montagna) / con curve; evita autostrade, pedaggi, traghetti. Lo sterrato si segnala, non si evita (F1.5, deciso il 05/12/2026). Vale per qualsiasi veicolo. |
 | **Prenotazione** | `Booking` | Una prenotazione con orario vincolante: volo, treno, bus, traghetto, hotel, museo, noleggio auto, ecc. Si crea da email, PDF o screenshot, oppure a mano. Ha un orario fisso: il ricalcolo automatico degli orari non la sposta (F1.3). |
 | **Allegato** | `Attachment` | File salvato in locale e collegato a una tappa, una tratta, una prenotazione o una spesa: PDF, screenshot, biglietto con QR. Disponibile offline. |
 | **Alloggio** | `Lodging` | Dove si dorme una notte: hotel/B&B, campeggio, area sosta, notte in auto. Collegato ai giorni corrispondenti, con check-in e check-out. |
@@ -669,7 +669,8 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 
 #### F1.5 Percorsi con preferenze
 **Requisiti**
-- **Profilo di percorso** a livello di viaggio, con possibilità di cambiarlo per singola tratta: più veloce / con curve; evita autostrade, pedaggi, traghetti. Le opzioni valgono per l'auto e la moto; "Con curve" per ora solo in moto (decisione del 17/12/2026). Lo sterrato si segnala, non si evita (decisione del 05/12/2026).
+- **Profilo di percorso** a livello di viaggio, con possibilità di cambiarlo per singola tratta: più veloce / con curve; evita autostrade, pedaggi, traghetti. Le opzioni valgono per l'auto e la moto; "Con curve" per ora solo in moto (decisione del 17/12/2026).
+- **Lo sterrato si segnala, non si evita (deciso il 05/12/2026):** il pannello della tratta dice quanto sterrato c'è e la riga della tratta ha un avviso. In M1 l'opzione di Valhalla per evitarlo non ha avuto effetto in nessuna prova (16.3): offrirla sarebbe una promessa falsa. Il campo `avoidUnpaved` resta nel modello e torna nell'interfaccia solo se un giorno funziona.
 - Il percorso proposto si **modifica trascinandolo** sulla mappa: si aggiungono punti di passaggio e il percorso si ricalcola passando da lì.
 - Ogni tratta può avere più **percorsi alternativi salvati** (vedi F1.6).
 - "Con curve" in moto usa l'opzione `use_curvature` di Valhalla (3.9.2); in auto arriva con F3.4, valutando sul dispositivo i percorsi alternativi per tortuosità (5.2). Decisione del 17/12/2026.
@@ -731,6 +732,10 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - Livelli attivabili: bagni, distributori, colonnine, campeggi e aree sosta, hotel, attrazioni. In Fase 1 si vedono quando si è online; offline in F2.8.
 - Toccando un luogo si vedono i dettagli e il pulsante "Aggiungi al giorno…".
 - La mappa segue il tema chiaro o scuro.
+- **Regole decise il 05/12/2026:**
+  - i livelli sono spenti di default;
+  - le richieste per i livelli partono solo da zoom 13 in su ed entro un'area massima; prima di usare Overpass se ne leggono e citano le condizioni d'uso (5.6);
+  - le tile si tengono nella cartella cache dell'app, con un limite di dimensione e nei limiti delle condizioni di OpenFreeMap.
 - **Come funziona in M4, passo 4 (18/12/2026):**
   - **dove sta:** sul desktop e sul tablet accanto al giorno; sul telefono nella scheda **Mappa** della barra in basso (Giorni | Mappa), con i giorni in alto. Nessun pulsante mappa dentro il giorno (decisione dell'utente). Il dettaglio di una tappa o di una tratta si apre sopra la mappa, a sinistra, e l'inquadratura si sposta perché le tappe non restino coperte. Cambiando layout la mappa resta la stessa; sul telefono nasce alla prima apertura della scheda e poi resta viva. La lista compare per prima, la mappa dal fotogramma dopo (T2);
   - **il giorno:** tappe numerate nell'ordine della lista. Una tappa senza posizione lascia libero il suo numero e la mappa lo scrive ("1 tappa senza posizione"). I percorsi salvati sono color lampone, anche quelli "Da ricalcolare" per le sole preferenze. Una tratta senza un percorso da disegnare (mezzi pubblici, percorso da calcolare, percorso di altri luoghi o di un altro mezzo) è una linea grigia tratteggiata in linea d'aria, con la legenda "Tratteggio: in linea d'aria, non la strada" (T4);
@@ -800,6 +805,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 **Requisiti**
 - Da una tratta o da un giorno intero: "Apri in…" Google Maps, Waze, Apple Maps, Sygic o un'altra app installata, con destinazione e tappe intermedie.
 - Se l'app di destinazione accetta un numero limitato di tappe intermedie, il percorso viene diviso in più parti e l'utente viene avvisato.
+- **Deciso il 05/12/2026:** tra le scelte c'è anche **OpenStreetMap**, anche su desktop. Non c'è un navigatore predefinito: la prima volta sceglie l'utente. Se un'app accetta solo la destinazione (per esempio Waze), l'app lo dice.
 
 **CA**
 - Su Android si apre l'app scelta con il percorso. Su desktop si apre la versione web, quando esiste.
@@ -1142,7 +1148,7 @@ Il conteggio parte dalla schermata del Giorno (S03), salvo dove indicato. La dig
 | FL2 | **Attivare il piano B** | Tocco "+2⇄" sulla tappa → tocco "Piano B" | 2 |
 | FL3 | **Registrare una spesa** | "+" → "Spesa" → importo → "Salva" (categoria e giorno precompilati, modificabili) | 3 |
 | FL4 | **Aprire il biglietto in viaggio** | Da Home: tocco il biglietto nella card "Oggi" | 1 |
-| FL5 | **Navigare verso la prossima tappa** | Da Home: "Naviga" nella card "Oggi" → app di navigazione predefinita | 1 |
+| FL5 | **Navigare verso la prossima tappa** | Da Home: "Naviga" nella card "Oggi" → app di navigazione scelta dall'utente (la prima volta la sceglie, F1.12) | 1 |
 | FL6 | **Importare una prenotazione** (F2) | Dall'email: "Condividi" → Itinerea → "Conferma" | 3 |
 | FL7 | **Cambiare percorso a una tratta** | Tocco la tratta → "Modifica percorso" → trascino → "Salva" | 3 + trascinamento |
 | FL8 | **Da un giorno in poi: Roadtrip** | Menu del giorno "⋯" → "Da qui: Roadtrip" → scelgo auto o moto (dalla Fase 2: il veicolo salvato, F2.5) | 3 |
@@ -1857,6 +1863,50 @@ Limiti trovati:
 - Dipendenza da una versione beta: va fissata la versione esatta e riprovata a ogni aggiornamento.
 
 Proposta: tenere `flutter_map` + `vector_map_tiles` 9 beta in modalità `raster` per M4; riprovare su un telefono Android reale all'inizio di M4, con il requisito T2 in mente; tenere `maplibre` come piano B.
+
+**Prova 1 bis — M4, passo 1 — 05–18/12/2026 — funziona con limiti**
+
+Obiettivo: rimisurare la mappa su un telefono Android vero, con `flutter_map` 8.4.0 (uscito il 01/12/2026) e `vector_map_tiles` 9.0.0-beta.13, ancora l'ultima versione utilizzabile: la 10.0.0-beta richiede `latlong2` ^0.9. Poi confrontarla con `maplibre` 0.4.1, che dal 18/11/2026 funziona anche su Windows, Linux e macOS. Criteri di esclusione di `maplibre` decisi dall'utente: la libreria nativa deve compilarsi dal sorgente per F-Droid, e deve esserci un piano di riserva per i PC senza Vulkan.
+
+`flutter_map` 8.4.0 + `vector_map_tiles` 9.0.0-beta.13 in modalità `raster`, stessa misura automatica di M1, **senza la griglia di sfondo** (vedi sotto):
+
+| Misura | Windows (PC di sviluppo) | Telefono Android vero | Linux (runner CI, senza scheda grafica) |
+|---|---|---|---|
+| Caricamento dello stile | 0,40–0,55 s | 0,53–0,64 s | 0,16–0,34 s |
+| Spostamento | 55 fps, nessun fotogramma oltre 16 ms | 77 fps; 91 fotogrammi su 771 oltre 16 ms, 50 oltre 33 ms | 21 fps |
+| Zoom continuo | 55 fps | 100 fps; 73 fotogrammi su 798 oltre 16 ms, 15 oltre 33 ms | 33 fps |
+| Memoria del processo (inizio → fine) | 149 → 218 MB | 236 → 251 MB | 602 → 1.024 MB |
+
+**Il telefono (misura del 18/12/2026, build `profile`):** Android 16, chip Qualcomm SM6375 (serie Snapdragon 695, la fascia media del 2022: vicino al telefono di riferimento di T2), schermo fino a 144 Hz, per questo i fps superano 60. Il tempo di un fotogramma va dal suo inizio alla fine del disegno:
+- in spostamento la mediana è 6,5 ms e il 90° percentile 19 ms; il disegno più lento arriva a 83 ms;
+- in zoom la mediana è 4,9 ms e il 90° percentile 16 ms;
+- i fotogrammi oltre 33 ms sono scatti visibili: 5 al secondo in spostamento continuo, 2 in zoom;
+- la memoria resta vicina a quella di Windows, lontana dal gigabyte del runner Linux;
+- anche qui il pacchetto lancia eccezioni "Cancelled" (13 nella misura): nell'app sono intercettate (decisione del 18/12/2026).
+
+**Griglia di sfondo di `flutter_map` 8.4.** La nuova versione disegna di default una griglia sotto i livelli (`MapOptions.backgroundGridOptions`). Sotto la mappa vettoriale non si vede, ma rallenta il disegno:
+- Windows: con la griglia 51 fps e 60 fotogrammi oltre 16 ms in 10 s di spostamento; senza, 55 fps e nessuno;
+- Linux (CI): con la griglia 6,6 fps in spostamento e 21,5 in zoom; senza, 21 e 33 fps, come in M1 (23 e 32).
+
+Nell'app la mappa si crea quindi con `backgroundGridOptions: null`.
+
+Su Windows la mappa è nitida, con etichette, tracciato, segnaposto e attribuzione; i numeri sono vicini a quelli di M1 (53–61 fps, 165 → 220 MB). Su Linux la modalità `vector` resta inutilizzabile (1,3 fps in spostamento, 8 in zoom).
+
+Peso nell'APK (build `release` arm64 del prototipo, 16,3 MB in tutto): il codice dei pacchetti della mappa vale circa 0,6 MB non compressi (`vector_tile_renderer` 218 KB, `flutter_map` 179 KB, `vector_map_tiles` 140 KB, `protobuf` 66 KB).
+
+Cosa dicono la documentazione e il codice di `maplibre` 0.4.1, letti il 05/12/2026 (nessuna build ancora):
+- **Motore:** `mln-rs`, porting in Rust di MapLibre Native, raggiunto da una C API che il suo progetto chiama "experimental" (`maplibre-native-ffi`). Versioni 0.x: "any release can break the API, the ABI, or documented behavior".
+- **Libreria nativa (criterio F-Droid):** il build hook di `maplibre_native_ffi` scarica la libreria C già compilata. Una build locale si indica con `hooks: user_defines: maplibre_native_ffi: local_build`. La build dal sorgente è documentata ma **non provata**: Rust fissato tramite `mise`, CMake e, per Android, l'NDK.
+- **Senza Vulkan (criterio dei PC):**
+  - su Windows e Linux il plugin crea sempre un dispositivo Vulkan (`RenderBackend.vulkan`);
+  - se la scheda di Flutter non ne ha uno, passa a una copia del fotogramma via CPU, ma non è documentato se funzioni senza nessun driver Vulkan;
+  - la libreria C ha anche D3D12 e OpenGL (Windows) e OpenGL (Linux), ma il plugin non li usa;
+  - **nessuna riserva documentata.**
+- **User-Agent:** la documentazione del plugin dice "Headers that the platform manages, such as `Host`, `User-Agent` or `Range`, can't be set". La C API ha l'opzione `user_agent`, ma il plugin non la espone. È in conflitto con 5.4 (User-Agent identificativo in ogni richiesta) e con le condizioni di OpenFreeMap per i download offline (5.6).
+
+**Deciso dall'utente (06/12/2026): `maplibre` è escluso.** Si resta su `flutter_map` + `vector_map_tiles` 9.0.0-beta.13 in modalità `raster`, con versione fissata; R14 resta aperto. `maplibre` si riconsidera all'inizio di F2.8, solo se valgono tre condizioni: lo User-Agent si può impostare; c'è una riserva per i PC senza Vulkan; la compilazione della libreria nativa dal sorgente è stata provata.
+
+**Esito (18/12/2026):** sul telefono vero la mappa in modalità `raster` scorre in media oltre 60 fps e usa poca memoria, ma in spostamento continuo ha circa 5 scatti al secondo: funziona con limiti, come in M1. Si resta sulla scelta del 06/12/2026 e R14 resta aperto. **La misura su un PC Linux con scheda grafica passa alla beta (M6)** (decisione dell'utente del 18/12/2026): la fa un tester, con la misura automatica del prototipo. Fino ad allora valgono i numeri della CI, senza scheda grafica.
 
 **Prova 2 — Mappa offline di una piccola regione (R3, R15) — 13/11/2026 — funziona con limiti; strada da decidere**
 
