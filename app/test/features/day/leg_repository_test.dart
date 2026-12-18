@@ -7,6 +7,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
+import 'package:itinerea/core/models/entity_kinds.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/route.dart';
@@ -16,6 +17,7 @@ import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_repository.dart';
 
 import '../../core/sync/simulated_devices.dart';
 
@@ -745,6 +747,159 @@ void main() {
 
       expect(route.isOldAt(DateTime.utc(2027, 6, 15, 10)), isFalse);
       expect(route.isOldAt(DateTime.utc(2027, 6, 15, 10, 1)), isTrue);
+    });
+  });
+
+  group('route preferences (F1.5)', () {
+    late TripRepository trips;
+
+    setUp(() async {
+      trips = TripRepository(store);
+      await store.create(
+        entity: EntityKinds.trip,
+        id: trip,
+        tripId: trip,
+        fields: const {'name': 'Toscana'},
+      );
+      await store.create(
+        entity: EntityKinds.day,
+        id: day,
+        tripId: trip,
+        fields: {'tripId': trip.value, 'index': 1},
+      );
+      await add('Firenze', place: _uffizi);
+      await add('Pisa', place: _pisa);
+    });
+
+    Future<void> preferForLeg(RouteProfile? profile) async =>
+        legs.setRouteProfile(
+          tripId: trip,
+          dayId: day,
+          leg: await legFrom('Firenze'),
+          profile: profile,
+        );
+
+    Route calculated(DayLeg leg, LegMode mode) => leg.routeOf(
+      const RouteCalculation(
+        geometry: '_onnrAo~~mT~moZonqC',
+        durationMin: 70,
+        distanceM: 80000,
+      ),
+      mode: mode,
+      provider: 'valhalla-fossgis',
+      now: DateTime.utc(2026, 12, 18, 10),
+    );
+
+    test('a leg follows those of the trip, until it has its own', () async {
+      expect((await legFrom('Firenze')).profile, const RouteProfile());
+
+      await trips.setRouteProfile(trip, const RouteProfile(avoidTolls: true));
+      expect(
+        (await legFrom('Firenze')).profile,
+        const RouteProfile(avoidTolls: true),
+      );
+
+      await preferForLeg(const RouteProfile(preference: RoutePreference.curvy));
+      await trips.setRouteProfile(trip, const RouteProfile(avoidFerries: true));
+      final own = await legFrom('Firenze');
+      expect(own.routeProfile, isNotNull);
+      expect(
+        own.profile,
+        const RouteProfile(preference: RoutePreference.curvy),
+      );
+
+      // "Same as the trip".
+      await preferForLeg(null);
+      final again = await legFrom('Firenze');
+      expect(again.routeProfile, isNull);
+      expect(again.profile, const RouteProfile(avoidFerries: true));
+    });
+
+    test('those of a segment are not used (decision of 17/12/2026)', () async {
+      await store.create(
+        entity: EntityKinds.segment,
+        id: EntityId.generate(),
+        tripId: trip,
+        fields: {
+          'tripId': trip.value,
+          'routeProfile': const RouteProfile(avoidHighways: true).toJson(),
+        },
+      );
+
+      expect((await legFrom('Firenze')).profile, const RouteProfile());
+    });
+
+    test('own ones save a leg never saved, with its means still to come from '
+        'the segment; "Same as the trip" on it saves nothing', () async {
+      await preferForLeg(null);
+      expect((await legFrom('Firenze')).legId, isNull);
+
+      await preferForLeg(const RouteProfile(avoidHighways: true));
+
+      final leg = await legFrom('Firenze');
+      expect(leg.legId, isNotNull);
+      expect(leg.chosenMode, isNull);
+      expect(leg.modeIn(_byMotorbike), LegMode.motorbike);
+    });
+
+    test('a route is saved with the options that apply to its means', () async {
+      await trips.setRouteProfile(
+        trip,
+        const RouteProfile(preference: RoutePreference.curvy, avoidTolls: true),
+      );
+      final leg = await legFrom('Firenze');
+
+      expect(
+        calculated(leg, LegMode.motorbike).profileUsed,
+        const RouteProfile(preference: RoutePreference.curvy, avoidTolls: true),
+      );
+      expect(
+        calculated(leg, LegMode.car).profileUsed,
+        const RouteProfile(avoidTolls: true),
+      );
+      expect(calculated(leg, LegMode.walk).profileUsed, const RouteProfile());
+    });
+
+    // The rule of 17/12/2026: with other preferences the old duration counts,
+    // labelled "To calculate again".
+    test('a route calculated before the preferences of the trip changed '
+        'counts, to calculate again; on foot they do not matter', () async {
+      final read = await legFrom('Firenze');
+      await legs.saveRoute(
+        tripId: trip,
+        dayId: day,
+        leg: read,
+        route: calculated(read, LegMode.motorbike),
+      );
+      final before = await legFrom('Firenze');
+      expect(before.routeFit(LegMode.motorbike), RouteFit.fits);
+
+      await trips.setRouteProfile(
+        trip,
+        const RouteProfile(avoidHighways: true),
+      );
+
+      final after = await legFrom('Firenze');
+      expect(after.routeFit(LegMode.motorbike), RouteFit.otherPreferences);
+      expect(after.countedMinutes(LegMode.motorbike), 70);
+      expect(
+        after.routeRequest(LegMode.motorbike),
+        isNot(before.routeRequest(LegMode.motorbike)),
+      );
+      expect(
+        after.routeRequest(LegMode.motorbike)?.profile,
+        const RouteProfile(avoidHighways: true),
+      );
+
+      await setMode(after, LegMode.walk);
+      final walking = await legFrom('Firenze');
+      await legs.saveRoute(
+        tripId: trip,
+        dayId: day,
+        leg: walking,
+        route: calculated(walking, LegMode.walk),
+      );
+      expect((await legFrom('Firenze')).routeFit(LegMode.walk), RouteFit.fits);
     });
   });
 

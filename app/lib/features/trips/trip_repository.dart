@@ -4,6 +4,7 @@ import '../../core/database/entity_store.dart';
 import '../../core/models/entity_kinds.dart';
 import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
+import '../../core/models/route.dart';
 import '../../core/models/time.dart';
 import '../../core/models/trip.dart';
 import '../../core/sync/fractional_index.dart';
@@ -21,6 +22,7 @@ class TripSummary {
     this.timezone,
     this.timezoneSource = TimezoneSource.device,
     this.currency = 'EUR',
+    this.routeProfile = const RouteProfile(),
   });
 
   /// Identifier of the trip.
@@ -46,6 +48,9 @@ class TripSummary {
 
   /// Where [timezone] comes from.
   final TimezoneSource timezoneSource;
+
+  /// Route preferences of the car and motorbike legs (F1.5).
+  final RouteProfile routeProfile;
 
   /// Last day, or null if the dates are not decided yet.
   LocalDate? get endDate => startDate?.addDays(dayCount - 1);
@@ -410,6 +415,11 @@ class TripRepository {
         }
       });
 
+  /// Sets the route preferences of a trip (F1.5). The routes calculated
+  /// with others are calculated again when their day is open.
+  Future<void> setRouteProfile(EntityId tripId, RouteProfile profile) =>
+      _store.set(tripId, {'defaultRouteProfile': profile.toJson()});
+
   /// Sets by hand the time zone of one day.
   Future<void> setDayTimezone(EntityId dayId, String timezone) => _store.set(
     dayId,
@@ -498,6 +508,9 @@ class TripRepository {
       _ => null,
     },
     timezoneSource: _source(trip.fields['timezoneSource']),
+    routeProfile:
+        routeProfileFrom(trip.fields['defaultRouteProfile']) ??
+        const RouteProfile(),
     currency: switch (trip.fields['currency']) {
       final String code => code,
       _ => 'EUR',

@@ -19,6 +19,7 @@ class FakeRouting implements RoutingProvider {
       Coordinates from,
       Coordinates to,
       LegMode mode,
+      RouteProfile profile,
       Completer<RouteCalculation> answer,
     })
   >
@@ -38,23 +39,38 @@ class FakeRouting implements RoutingProvider {
     required Coordinates from,
     required Coordinates to,
     required LegMode mode,
+    RouteProfile profile = const RouteProfile(),
   }) {
     final answer = Completer<RouteCalculation>();
-    calls.add((from: from, to: to, mode: mode, answer: answer));
+    calls.add((
+      from: from,
+      to: to,
+      mode: mode,
+      profile: profile,
+      answer: answer,
+    ));
     return answer.future;
   }
 
   /// Answers the last request with a route of [minutes] and [metres], of
-  /// which [unpaved] metres on unpaved roads.
-  void answer(int minutes, {int? metres, int unpaved = 0}) =>
-      calls.last.answer.complete(
-        RouteCalculation(
-          geometry: florenceSienaLine,
-          durationMin: minutes,
-          distanceM: metres ?? minutes * 80,
-          unpavedM: unpaved,
-        ),
-      );
+  /// which [unpaved] metres on unpaved roads and [highway] on motorways;
+  /// [fastest] is the duration of the fastest route, for a curvy one.
+  void answer(
+    int minutes, {
+    int? metres,
+    int unpaved = 0,
+    int highway = 0,
+    int? fastest,
+  }) => calls.last.answer.complete(
+    RouteCalculation(
+      geometry: florenceSienaLine,
+      durationMin: minutes,
+      distanceM: metres ?? minutes * 80,
+      unpavedM: unpaved,
+      highwayM: highway,
+      fastestMin: fastest,
+    ),
+  );
 
   /// Answers the last request with [error].
   void fail(Object error) => calls.last.answer.completeError(error);

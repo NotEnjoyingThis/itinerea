@@ -43,8 +43,9 @@ enum RouteFit {
 }
 
 /// The route to calculate for a leg (F1.5): between two positions of a
-/// day, their places and a means. Two requests are the same when these
-/// are, so that a plan in the same place asks nothing new.
+/// day, their places, a means and the preferences that apply to it. Two
+/// requests are the same when these are, so that a plan in the same place
+/// asks nothing new.
 class RouteRequest {
   /// Creates a request.
   const RouteRequest({
@@ -55,6 +56,7 @@ class RouteRequest {
     required this.mode,
     required this.from,
     required this.to,
+    this.profile = const RouteProfile(),
   });
 
   /// Position the leg starts from.
@@ -78,6 +80,9 @@ class RouteRequest {
   /// Where the route ends.
   final Coordinates to;
 
+  /// The preferences that apply to [mode] ([RouteProfile.appliedTo]).
+  final RouteProfile profile;
+
   @override
   bool operator ==(Object other) =>
       other is RouteRequest &&
@@ -85,11 +90,12 @@ class RouteRequest {
       other.toSlotId == toSlotId &&
       other.fromPlace == fromPlace &&
       other.toPlace == toPlace &&
-      other.mode == mode;
+      other.mode == mode &&
+      other.profile == profile;
 
   @override
   int get hashCode =>
-      Object.hash(fromSlotId, toSlotId, fromPlace, toPlace, mode);
+      Object.hash(fromSlotId, toSlotId, fromPlace, toPlace, mode, profile);
 }
 
 /// A leg as the day shows it: from one stop to the next one, with what is
@@ -106,6 +112,8 @@ class DayLeg {
     this.manualFor,
     this.departureTime,
     this.route,
+    this.routeProfile,
+    this.tripProfile = const RouteProfile(),
   });
 
   /// Straight-line distance above which a leg of an itinerary is no longer
@@ -140,6 +148,16 @@ class DayLeg {
   /// The route saved for the leg, if any; it may be for another means or
   /// other places ([routeFit]).
   final Route? route;
+
+  /// Route preferences chosen for this leg only; null: those of the trip.
+  final RouteProfile? routeProfile;
+
+  /// Route preferences of the trip.
+  final RouteProfile tripProfile;
+
+  /// The route preferences of the leg (F1.5): its own, otherwise those of
+  /// the trip. Those of the segment are not used (decision of 17/12/2026).
+  RouteProfile get profile => routeProfile ?? tripProfile;
 
   /// The means of the leg when the user did not choose one (F1.4): car or
   /// motorbike in a roadtrip; on foot in an itinerary, unless both stops
@@ -183,8 +201,7 @@ class DayLeg {
         route.toPlace != now.toPlace) {
       return RouteFit.stale;
     }
-    // TODO(M4 F1.5): the preferences of the leg or of the trip (step 3b).
-    return route.profileUsed == const RouteProfile()
+    return route.profileUsed == profile.appliedTo(route.mode)
         ? RouteFit.fits
         : RouteFit.otherPreferences;
   }
@@ -205,17 +222,19 @@ class DayLeg {
       mode: mode,
       from: a,
       to: b,
+      profile: profile.appliedTo(mode),
     );
   }
 
   /// [calculation] as the route of the leg travelled by [mode], for its
-  /// stops and places of now, calculated by the service [provider] at
-  /// [now].
+  /// stops and places of now, calculated by the service [provider] at [now]
+  /// with [profile]: by default, the preferences of the leg for [mode].
   Route routeOf(
     RouteCalculation calculation, {
     required LegMode mode,
     required String provider,
     required DateTime now,
+    RouteProfile? profile,
   }) {
     final at = _endpointsNow;
     return Route(
@@ -231,8 +250,9 @@ class DayLeg {
       tollM: calculation.tollM,
       ferryM: calculation.ferryM,
       unpavedM: calculation.unpavedM,
+      fastestMin: calculation.fastestMin,
       provider: provider,
-      profileUsed: const RouteProfile(),
+      profileUsed: profile ?? this.profile.appliedTo(mode),
       computedAt: now.toUtc(),
     );
   }
@@ -297,12 +317,18 @@ class LegRepository {
   Future<List<DayLeg>> legsOfDay(EntityId dayId, List<DayStop> stops) async {
     if (stops.length < 2) return const [];
     final slots = await _slotsByPair(dayId);
+    final tripId = (await _store.read(dayId))?.tripId;
+    final trip = tripId == null ? null : await _store.read(tripId);
+    final tripProfile =
+        routeProfileFrom(trip?.fields['defaultRouteProfile']) ??
+        const RouteProfile();
     return [
       for (var i = 1; i < stops.length; i++)
         await _toDayLeg(
           stops[i - 1],
           stops[i],
           slots[(stops[i - 1].slotId, stops[i].slotId)],
+          tripProfile,
         ),
     ];
   }
@@ -383,6 +409,22 @@ class LegRepository {
         // As with [setMode]: only a means with a timetable has a departure.
         if (!mode.hasTimetable) 'departureTime': null,
       });
+    });
+  }
+
+  /// Sets the route preferences of [leg] only (F1.5); null: those of the
+  /// trip again. Its route is then calculated again.
+  Future<void> setRouteProfile({
+    required EntityId tripId,
+    required EntityId dayId,
+    required DayLeg leg,
+    required RouteProfile? profile,
+    DateTime? now,
+  }) async {
+    if (profile == null && leg.legId == null) return;
+    await _store.atomically(() async {
+      final id = await _legFor(tripId, dayId, leg, now);
+      await _store.set(id, {'routeProfile': profile?.toJson()});
     });
   }
 
@@ -546,12 +588,24 @@ class LegRepository {
         .firstOrNull;
   }
 
-  Future<DayLeg> _toDayLeg(DayStop from, DayStop to, StoredEntity? slot) async {
+  Future<DayLeg> _toDayLeg(
+    DayStop from,
+    DayStop to,
+    StoredEntity? slot,
+    RouteProfile tripProfile,
+  ) async {
     final leg = slot == null ? null : await _activeLeg(slot);
-    return leg == null ? DayLeg(from: from, to: to) : _dayLegOf(from, to, leg);
+    return leg == null
+        ? DayLeg(from: from, to: to, tripProfile: tripProfile)
+        : _dayLegOf(from, to, leg, tripProfile: tripProfile);
   }
 
-  static DayLeg _dayLegOf(DayStop from, DayStop to, StoredEntity leg) {
+  static DayLeg _dayLegOf(
+    DayStop from,
+    DayStop to,
+    StoredEntity leg, {
+    RouteProfile tripProfile = const RouteProfile(),
+  }) {
     final fields = leg.fields;
     return DayLeg(
       from: from,
@@ -569,6 +623,8 @@ class LegRepository {
         _ => null,
       },
       route: _routeFrom(fields['route']),
+      routeProfile: routeProfileFrom(fields['routeProfile']),
+      tripProfile: tripProfile,
     );
   }
 

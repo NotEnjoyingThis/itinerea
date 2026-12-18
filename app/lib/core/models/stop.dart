@@ -330,7 +330,7 @@ class LegEndpoints {
 }
 
 /// A leg: how one travels between two stops under one plan (PRD 8.3).
-// TODO(M4 F1.5): route preferences (step 3b), plans of a leg (step 5).
+// TODO(M4 F1.6): plans of a leg (step 5).
 class Leg extends SyncedEntity {
   /// Creates a leg.
   const Leg({
@@ -364,7 +364,8 @@ class Leg extends SyncedEntity {
   /// of the day (F1.4).
   final LegMode? mode;
 
-  /// Route profile that replaces the one of the segment, if set.
+  /// Route preferences of this leg only, in place of those of the trip
+  /// (F1.5); null: those of the trip.
   final RouteProfile? routeProfile;
 
   /// Calculated route, for the means with a route only

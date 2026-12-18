@@ -91,4 +91,140 @@ void main() {
       isNot(const RouteProfile(avoidFerries: true)),
     );
   });
+
+  group('the options that apply to a means (F1.5)', () {
+    const everything = RouteProfile(
+      preference: RoutePreference.curvy,
+      scenicType: ScenicType.sea,
+      avoidHighways: true,
+      avoidTolls: true,
+      avoidUnpaved: true,
+      avoidFerries: true,
+    );
+
+    test('by motorbike: curvy and the roads to avoid', () {
+      expect(
+        everything.appliedTo(LegMode.motorbike),
+        const RouteProfile(
+          preference: RoutePreference.curvy,
+          avoidHighways: true,
+          avoidTolls: true,
+          avoidFerries: true,
+        ),
+      );
+    });
+
+    test('by car: the roads to avoid, never curvy', () {
+      expect(
+        everything.appliedTo(LegMode.car),
+        const RouteProfile(
+          avoidHighways: true,
+          avoidTolls: true,
+          avoidFerries: true,
+        ),
+      );
+    });
+
+    test('on foot and by bicycle: none', () {
+      expect(everything.appliedTo(LegMode.walk), const RouteProfile());
+      expect(everything.appliedTo(LegMode.bike), const RouteProfile());
+    });
+
+    test('scenic routes and unpaved roads are not applied yet', () {
+      const scenic = RouteProfile(
+        preference: RoutePreference.scenic,
+        avoidUnpaved: true,
+      );
+      expect(scenic.appliedTo(LegMode.motorbike), const RouteProfile());
+    });
+  });
+
+  test('a changed profile keeps what it does not change', () {
+    final profile = RouteProfile.fromJson(const {
+      'scenicType': 'lake',
+      'avoidUnpaved': true,
+      'fromANewerVersion': 1,
+    });
+
+    final changed = profile.copyWith(avoidTolls: true);
+
+    expect(changed.avoidTolls, isTrue);
+    expect(changed.scenicType, ScenicType.lake);
+    expect(changed.avoidUnpaved, isTrue);
+    expect(changed.toJson()['fromANewerVersion'], 1);
+  });
+
+  test('a saved profile that cannot be read counts as none', () {
+    expect(routeProfileFrom(null), isNull);
+    expect(routeProfileFrom('fastest'), isNull);
+    expect(routeProfileFrom({'preference': 'boring'}), isNull);
+    expect(
+      routeProfileFrom({'avoidTolls': true}),
+      const RouteProfile(avoidTolls: true),
+    );
+  });
+
+  group('what a route says about its preferences', () {
+    Route route({
+      RouteProfile profile = const RouteProfile(),
+      int highway = 0,
+      int toll = 0,
+      int ferry = 0,
+      int minutes = 152,
+      int? fastest,
+    }) => Route.fromJson({
+      ...routeJson(),
+      'durationMin': minutes,
+      'highwayM': highway,
+      'tollM': toll,
+      'ferryM': ferry,
+      'fastestMin': ?fastest,
+      'profileUsed': profile.toJson(),
+    });
+
+    test('the roads it uses though it avoids them, with their length', () {
+      const avoidAll = RouteProfile(
+        avoidHighways: true,
+        avoidTolls: true,
+        avoidFerries: true,
+      );
+      expect(route(profile: avoidAll).avoidsNotKept, isEmpty);
+      expect(route(highway: 3000, toll: 1200, ferry: 0).avoidsNotKept, isEmpty);
+      expect(
+        route(profile: avoidAll, highway: 3000, ferry: 32000).avoidsNotKept,
+        [(RouteAvoid.highways, 3000), (RouteAvoid.ferries, 32000)],
+      );
+    });
+
+    test('a curvy route found says how much longer it takes', () {
+      final curvy = route(
+        profile: const RouteProfile(preference: RoutePreference.curvy),
+        fastest: 71,
+      );
+
+      expect(curvy.curvyMissing, isFalse);
+      expect(curvy.curvyExtraMin, 81);
+      expect(curvy.toJson()['fastestMin'], 71);
+      expect(Route.fromJson(curvy.toJson()).fastestMin, 71);
+    });
+
+    test('a curvy route not found is the fastest, and says so', () {
+      final fallback = route(
+        profile: const RouteProfile(preference: RoutePreference.curvy),
+        minutes: 71,
+      );
+
+      expect(fallback.curvyMissing, isTrue);
+      expect(fallback.curvyExtraMin, isNull);
+      expect(fallback.toJson().containsKey('fastestMin'), isFalse);
+      expect(route().curvyMissing, isFalse);
+    });
+
+    test('a negative duration of the fastest route is refused', () {
+      expect(
+        () => Route.fromJson({...routeJson(), 'fastestMin': -1}),
+        throwsFormatException,
+      );
+    });
+  });
 }

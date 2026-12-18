@@ -42,7 +42,9 @@ void main() {
   Future<RouteCalculation> florenceSiena(
     ValhallaRouting routing, {
     LegMode mode = LegMode.motorbike,
-  }) => routing.route(from: _florence, to: _siena, mode: mode);
+    RouteProfile profile = const RouteProfile(),
+  }) =>
+      routing.route(from: _florence, to: _siena, mode: mode, profile: profile);
 
   Map<String, Object?> request(Uri uri) =>
       jsonDecode(uri.queryParameters['json']!) as Map<String, Object?>;
@@ -165,6 +167,126 @@ void main() {
 
     expect(ValhallaRouting.minimumInterval, const Duration(milliseconds: 1100));
     expect(waits, [const Duration(milliseconds: 1100)]);
+  });
+
+  group('preferences (F1.5)', () {
+    const avoidAll = RouteProfile(
+      avoidHighways: true,
+      avoidTolls: true,
+      avoidFerries: true,
+    );
+    const curvy = RouteProfile(preference: RoutePreference.curvy);
+
+    test('the roads to avoid are asked by car and by motorbike only', () async {
+      final routing = valhalla();
+      for (final (mode, costing) in [
+        (LegMode.car, 'auto'),
+        (LegMode.motorbike, 'motorcycle'),
+      ]) {
+        await florenceSiena(routing, mode: mode, profile: avoidAll);
+        expect(request(transport.requests.last)['costing_options'], {
+          costing: {'use_highways': 0, 'use_tolls': 0, 'use_ferry': 0},
+        });
+      }
+      for (final mode in [LegMode.walk, LegMode.bike]) {
+        await florenceSiena(routing, mode: mode, profile: avoidAll);
+        expect(
+          request(transport.requests.last),
+          isNot(contains('costing_options')),
+        );
+      }
+      expect(transport.requests, hasLength(4));
+    });
+
+    test('a car never asks for bends, nor as a motorbike', () async {
+      await florenceSiena(valhalla(), mode: LegMode.car, profile: curvy);
+
+      final asked = request(transport.requests.single);
+      expect(asked['costing'], 'auto');
+      expect(asked, isNot(contains('costing_options')));
+    });
+
+    test('a curvy route by motorbike: the fastest one, then the curvy one, '
+        'which says how much longer it takes', () async {
+      transport.handler = (uri) => TransportResponse(
+        200,
+        valhallaRecorded(
+          uri.queryParameters['json']!.contains('use_curvature')
+              ? 'moto_curvy'
+              : 'moto_fastest',
+        ),
+      );
+
+      final route = await florenceSiena(
+        valhalla(),
+        profile: curvy.copyWith(avoidFerries: true),
+      );
+
+      expect(
+        transport.requests
+            .map(request)
+            .map((asked) => asked['costing_options']),
+        [
+          {
+            'motorcycle': {'use_ferry': 0},
+          },
+          {
+            'motorcycle': {'use_ferry': 0, 'use_curvature': 1},
+          },
+        ],
+      );
+      // The recorded routes: 2 h 32 and 90.9 km, against 1 h 11.
+      expect(route.durationMin, 152);
+      expect(route.distanceM, 90927);
+      expect(route.fastestMin, 71);
+      expect(route.durationMin - route.fastestMin!, 81);
+    });
+
+    test('an instance without curvy routes gives the fastest one, without '
+        'error', () async {
+      // The answer recorded without bends, to both requests: as an instance
+      // that does not know use_curvature, which it ignores.
+      final route = await florenceSiena(valhalla(), profile: curvy);
+
+      expect(transport.requests, hasLength(2));
+      expect(route.durationMin, 71);
+      expect(route.distanceM, 79754);
+      expect(route.fastestMin, isNull);
+    });
+
+    test(
+      'a curvy request that fails gives the fastest one, without error',
+      () async {
+        for (final failure in <TransportResponse Function()>[
+          () => throw const ServiceFailure(ServiceFailureKind.noConnection),
+          () => const TransportResponse(429, ''),
+          () => valhallaError(442),
+          () => const TransportResponse(500, ''),
+        ]) {
+          transport.handler = (uri) =>
+              uri.queryParameters['json']!.contains('use_curvature')
+              ? failure()
+              : TransportResponse(200, valhallaRecorded('moto_fastest'));
+
+          final route = await florenceSiena(valhalla(), profile: curvy);
+
+          expect(route.durationMin, 71);
+          expect(route.fastestMin, isNull);
+        }
+      },
+    );
+
+    test('the fastest route is not asked again for the curvy one', () async {
+      final routing = valhalla();
+
+      await florenceSiena(routing);
+      await florenceSiena(routing, profile: curvy);
+
+      expect(transport.requests, hasLength(2));
+      expect(request(transport.requests.last)['costing_options'], {
+        'motorcycle': {'use_curvature': 1},
+      });
+    });
   });
 
   group('when Valhalla finds no route', () {

@@ -33,9 +33,8 @@ enum ScenicType {
 }
 
 /// Preferences used to calculate a route (PRD 8.3). Embedded in trips,
-/// segments and legs.
-// TODO(M4 F1.5): translate the profile into routing requests (step 3b). The
-// "avoid" options are preferences, not prohibitions (PRD 16.3, prototype 3).
+/// segments and legs. The "avoid" options are preferences, not
+/// prohibitions: a route may still use such roads ([Route.avoidsNotKept]).
 class RouteProfile {
   /// Creates a route profile.
   const RouteProfile({
@@ -110,6 +109,40 @@ class RouteProfile {
   /// Keys written by a newer version of the app, kept as they are.
   final Map<String, Object?> unknown;
 
+  /// The options that apply to a route travelled by [mode] (F1.5): the
+  /// "avoid" options by car and by motorbike, "Curvy" by motorbike only
+  /// (by car it comes with F3.4); on foot and by bicycle none. Unpaved
+  /// roads are reported, not avoided, and scenic routes come with F3.4.
+  RouteProfile appliedTo(LegMode mode) => switch (mode) {
+    LegMode.car || LegMode.motorbike => RouteProfile(
+      preference:
+          mode == LegMode.motorbike && preference == RoutePreference.curvy
+          ? RoutePreference.curvy
+          : RoutePreference.fastest,
+      avoidHighways: avoidHighways,
+      avoidTolls: avoidTolls,
+      avoidFerries: avoidFerries,
+    ),
+    _ => const RouteProfile(),
+  };
+
+  /// The profile with the given preferences changed; the others, unknown
+  /// keys included, stay.
+  RouteProfile copyWith({
+    RoutePreference? preference,
+    bool? avoidHighways,
+    bool? avoidTolls,
+    bool? avoidFerries,
+  }) => RouteProfile(
+    preference: preference ?? this.preference,
+    scenicType: scenicType,
+    avoidHighways: avoidHighways ?? this.avoidHighways,
+    avoidTolls: avoidTolls ?? this.avoidTolls,
+    avoidUnpaved: avoidUnpaved,
+    avoidFerries: avoidFerries ?? this.avoidFerries,
+    unknown: unknown,
+  );
+
   /// The profile as a JSON object, unknown keys included.
   Map<String, Object?> toJson() => {
     ...unknown,
@@ -143,6 +176,29 @@ class RouteProfile {
   );
 }
 
+/// The profile saved as [value]; null if there is none, or if it cannot be
+/// read (from a newer version, or damaged).
+RouteProfile? routeProfileFrom(Object? value) {
+  if (value is! Map<Object?, Object?>) return null;
+  try {
+    return RouteProfile.fromJson(value.cast<String, Object?>());
+  } on FormatException {
+    return null;
+  }
+}
+
+/// Roads a route profile can avoid (F1.5).
+enum RouteAvoid {
+  /// Motorways.
+  highways,
+
+  /// Toll roads.
+  tolls,
+
+  /// Ferries.
+  ferries,
+}
+
 /// What a routing service gives for one leg (F1.5): the way, its duration
 /// and its length, and how much of it is on roads the user may want to
 /// avoid. Those lengths count every manoeuvre that has a part on such a
@@ -157,6 +213,7 @@ class RouteCalculation {
     this.tollM = 0,
     this.ferryM = 0,
     this.unpavedM = 0,
+    this.fastestMin,
   });
 
   /// The way, as a polyline of precision 6 ([decodePolyline6]).
@@ -179,6 +236,10 @@ class RouteCalculation {
 
   /// Metres on unpaved roads.
   final int unpavedM;
+
+  /// For a curvy route, the duration of the fastest one, in minutes; null
+  /// for any other route, or when no curvy route was found.
+  final int? fastestMin;
 }
 
 /// A calculated route, embedded in a leg (PRD 8.3).
@@ -206,6 +267,7 @@ class Route {
     this.tollM = 0,
     this.ferryM = 0,
     this.unpavedM = 0,
+    this.fastestMin,
     this.waypoints = const [],
     this.editedByUser = false,
     this.unknown = const {},
@@ -238,6 +300,9 @@ class Route {
       tollM: amount(_tollM),
       ferryM: amount(_ferryM),
       unpavedM: amount(_unpavedM),
+      fastestMin: object.readOptional<int>(_fastestMin) == null
+          ? null
+          : amount(_fastestMin),
       waypoints: [
         for (final point
             in object.readOptional<List<Object?>>(_waypoints) ?? const [])
@@ -267,6 +332,7 @@ class Route {
         _tollM,
         _ferryM,
         _unpavedM,
+        _fastestMin,
         _waypoints,
         _provider,
         _profileUsed,
@@ -288,6 +354,7 @@ class Route {
   static const String _tollM = 'tollM';
   static const String _ferryM = 'ferryM';
   static const String _unpavedM = 'unpavedM';
+  static const String _fastestMin = 'fastestMin';
   static const String _waypoints = 'waypoints';
   static const String _provider = 'provider';
   static const String _profileUsed = 'profileUsed';
@@ -331,6 +398,10 @@ class Route {
   /// Metres on unpaved roads, about.
   final int unpavedM;
 
+  /// For a curvy route, the duration of the fastest one, in minutes; null
+  /// for any other route, or when no curvy route was found ([curvyMissing]).
+  final int? fastestMin;
+
   /// Waypoints added by dragging the route.
   final List<Coordinates> waypoints;
 
@@ -355,6 +426,28 @@ class Route {
   /// True if the route was calculated more than [oldAfter] before [now].
   bool isOldAt(DateTime now) => now.difference(computedAt) > oldAfter;
 
+  /// True if a curvy route was asked for but none was found: the route is
+  /// the fastest one (F1.5).
+  bool get curvyMissing =>
+      profileUsed.preference == RoutePreference.curvy && fastestMin == null;
+
+  /// Minutes a curvy route takes more than the fastest one; null for any
+  /// other route, or when it takes no more.
+  int? get curvyExtraMin => switch (fastestMin) {
+    final int fastest when durationMin > fastest => durationMin - fastest,
+    _ => null,
+  };
+
+  /// The "avoid" options of [profileUsed] the route could not keep, with
+  /// the metres it still travels on such roads: Valhalla takes them as
+  /// preferences (PRD 16.3).
+  List<(RouteAvoid, int)> get avoidsNotKept => [
+    if (profileUsed.avoidHighways && highwayM > 0)
+      (RouteAvoid.highways, highwayM),
+    if (profileUsed.avoidTolls && tollM > 0) (RouteAvoid.tolls, tollM),
+    if (profileUsed.avoidFerries && ferryM > 0) (RouteAvoid.ferries, ferryM),
+  ];
+
   /// Keys written by a newer version of the app, kept as they are.
   final Map<String, Object?> unknown;
 
@@ -373,6 +466,7 @@ class Route {
     _tollM: tollM,
     _ferryM: ferryM,
     _unpavedM: unpavedM,
+    if (fastestMin != null) _fastestMin: fastestMin,
     if (waypoints.isNotEmpty)
       _waypoints: [for (final point in waypoints) point.toJson()],
     _provider: provider,

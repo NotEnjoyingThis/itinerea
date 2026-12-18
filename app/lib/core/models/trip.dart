@@ -146,7 +146,8 @@ class Trip extends SyncedEntity {
   /// Budget of the whole trip, when [budgetMode] is total.
   final Money? budgetTotal;
 
-  /// Route profile used unless a segment or a leg replaces it.
+  /// Route preferences of the car and motorbike legs, unless a leg has
+  /// its own (F1.5).
   final RouteProfile defaultRouteProfile;
 
   /// Where the trip is synchronised, or null if it is only on this device.
@@ -245,7 +246,9 @@ class Segment extends SyncedEntity {
   /// Data of the vehicle used (phase 2).
   final VehicleSnapshot? vehicleSnapshot;
 
-  /// Route profile that replaces the one of the trip, if set.
+  /// Not used: no screen sets it, and no setting the user cannot see
+  /// changes the routes (decision of 17/12/2026). Routes take the profile
+  /// of the leg, otherwise the one of the trip.
   final RouteProfile? routeProfile;
 
   /// How fuel or charging stops are planned.

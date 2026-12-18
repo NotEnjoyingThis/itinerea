@@ -232,6 +232,83 @@ void main() {
     expect((await storedLegs()).single.countedMinutes(LegMode.bike), 5);
   });
 
+  // A bug: the route on foot had been calculated once, so it was not
+  // calculated again when the leg went back on foot.
+  test('a means changed and changed back is calculated again', () async {
+    await createDay([_uffizi, _duomo]);
+    await open();
+    routing.answer(12);
+    await pumpEventQueue();
+
+    Future<void> travel(LegMode mode) async {
+      await (await legs()).setMode(
+        tripId: trip,
+        dayId: day,
+        leg: (await storedLegs()).single,
+        mode: mode,
+      );
+      await reread();
+    }
+
+    await travel(LegMode.bike);
+    routing.answer(5);
+    await pumpEventQueue();
+    await travel(LegMode.walk);
+
+    expect(routing.calls.map((call) => call.mode), [
+      LegMode.walk,
+      LegMode.bike,
+      LegMode.walk,
+    ]);
+    routing.answer(12);
+    await pumpEventQueue();
+    expect((await storedLegs()).single.countedMinutes(LegMode.walk), 12);
+  });
+
+  test('new preferences are calculated at once, and so are the old ones '
+      'again', () async {
+    await createDay([_uffizi, _duomo]);
+    final repository = await legs();
+    await repository.setMode(
+      tripId: trip,
+      dayId: day,
+      leg: (await storedLegs()).single,
+      mode: LegMode.car,
+    );
+    await open();
+    routing.answer(6);
+    await pumpEventQueue();
+
+    Future<void> prefer(RouteProfile? profile) async {
+      await repository.setRouteProfile(
+        tripId: trip,
+        dayId: day,
+        leg: (await storedLegs()).single,
+        profile: profile,
+      );
+      await reread();
+    }
+
+    await prefer(const RouteProfile(avoidHighways: true));
+    expect(routing.calls.last.profile.avoidHighways, isTrue);
+    // Until the new route comes, the old one counts, to recalculate.
+    final leg = (await storedLegs()).single;
+    expect(leg.routeFit(LegMode.car), RouteFit.otherPreferences);
+    expect(leg.countedMinutes(LegMode.car), 6);
+    routing.answer(9);
+    await pumpEventQueue();
+    expect((await storedLegs()).single.countedMinutes(LegMode.car), 9);
+
+    await prefer(null);
+    expect(routing.calls, hasLength(3));
+    expect(routing.calls.last.profile, const RouteProfile());
+    routing.answer(6);
+    await pumpEventQueue();
+    final back = (await storedLegs()).single;
+    expect(back.routeFit(LegMode.car), RouteFit.fits);
+    expect(back.countedMinutes(LegMode.car), 6);
+  });
+
   group('without a route found', () {
     for (final (kind, status) in [
       (RouteFailureKind.tooLong, LegRouteStatus.tooLong),

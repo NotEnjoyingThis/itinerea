@@ -314,7 +314,7 @@ Il backup serve a **non perdere i dati** e a spostarli tra dispositivi senza spa
 | **Mappa base online** | Servizio pubblico (OpenFreeMap) o server dell'utente | Tile vettoriali della mappa |
 | **Mappe offline** | **Sul dispositivo** | L'app scarica dall'archivio PMTiles pubblico di **OpenFreeMap** solo le tile della regione scelta (richieste parziali HTTP) e le salva in un archivio locale. Si usa OpenFreeMap anche offline perché ha **lo stesso schema delle tile** (OpenMapTiles) della mappa online, quindi lo stesso stile grafico. **Esito M1 (13/11/2026):** la mappa offline funziona, ma la strada descritta qui (richieste parziali sul planet PMTiles) non è quella prevista dalle condizioni d'uso di OpenFreeMap e il pacchetto per leggere PMTiles oggi non è compatibile con il resto dello stack. Tre strade provate e **decisione in sospeso**: vedi 16.3. |
 | **Luoghi offline** (bagni, distributori, colonnine, campeggi, attrazioni) | **Sul dispositivo** | Scaricati dalla Overpass API di OpenStreetMap per l'area del viaggio e salvati nel database locale |
-| **Calcolo percorsi** | Servizio pubblico (Valhalla di FOSSGIS) o server dell'utente | Percorsi auto, moto, bici e a piedi con preferenze. Curve e panoramicità si ottengono **valutando sul dispositivo** più percorsi alternativi (5.2). |
+| **Calcolo percorsi** | Servizio pubblico (Valhalla di FOSSGIS) o server dell'utente | Percorsi auto, moto, bici e a piedi con preferenze. "Con curve" in moto usa l'opzione `use_curvature` di Valhalla (F1.5, decisione del 17/12/2026); il panoramico, e le curve in auto (F3.4), si ottengono **valutando sul dispositivo** più percorsi alternativi (5.2). |
 | **Altitudine** | Servizio pubblico (5.2) o server dell'utente | Quote lungo i percorsi, per il panoramico "montagna" (F3.4) |
 | **Ricerca luoghi e indirizzi** | Servizio pubblico (Photon) o server dell'utente | |
 | **Mezzi pubblici** | Servizio pubblico (Transitous) o server MOTIS dell'utente | |
@@ -414,7 +414,7 @@ CLAUDE.md           regole per Claude Code
 | **Mappa base online** | OpenFreeMap (dati OpenStreetMap) | Gratis, nessuna chiave | Servizio a donazioni, senza garanzie, senza limiti dichiarati sul numero di richieste. Attribuzione obbligatoria, da mostrare sulla mappa (testo esatto in 5.6). | Server di tile dell'utente |
 | **Mappe offline** | Planet **PMTiles** settimanale di **OpenFreeMap** (schema OpenMapTiles, uguale alla mappa online) | ODbL (dati OSM) | Il formato PMTiles permette di leggere solo le parti necessarie di un archivio remoto; il pacchetto Dart `pmtiles` lo supporta in lettura. Salvare le tile scaricate in un archivio locale (PMTiles o MBTiles) va implementato. **Da prototipare** e da verificare con OpenFreeMap che lo scaricamento parziale del planet da parte di un'app sia gradito. **Non mischiare schemi:** le tile Protomaps hanno uno schema diverso e richiederebbero un altro stile. | Importare un file PMTiles/MBTiles preparato dall'utente; cache delle tile già viste. **Esito M1:** vedi 16.3 e le condizioni in 5.6 (download dal server delle tile ammesso entro 3.000 tile o 50 MB per download). |
 | **Percorsi** (auto, moto, bici, a piedi) | **Valhalla pubblico di FOSSGIS** (lo stesso usato da openstreetmap.org) | Gratis, fair use | Opzioni utili: evitare autostrade, pedaggi, traghetti, sterrato; profilo moto. Uso moderato, User-Agent identificativo. **Condizioni d'uso da rileggere prima del rilascio** (pagina FOSSGIS non accessibile durante la verifica). | OSRM pubblico di FOSSGIS (senza preferenze avanzate) oppure server GraphHopper/Valhalla dell'utente. **Esito M1 (13/11/2026): funziona con limiti** (16.3). Condizioni lette (5.6): al massimo **una richiesta al secondo**, User-Agent dell'app, intestazione `X-Client-Id`, avviso su GitHub Discussions per le app pubblicate, email di contatto pubblica. |
-| **Curve e panoramico** (mare, lago, montagna) | **Valutazione sul dispositivo**: l'app chiede a Valhalla più percorsi alternativi (parametro `alternates`, anche con punti di passaggio diversi) e li ordina per tortuosità (dalla geometria), vicinanza a coste o laghi (dati OSM via Overpass lungo il corridoio) e quota | — | **Risultato "il meglio possibile"**, non un giudizio umano sulla bellezza. **Attenzione (esito M1, 16.3):** `alternates` ha restituito alternative solo sulla tratta lunga (2 su 2 per Aosta–Bari) e nessuna su tratte da 80 e 200 km né con punti di passaggio. I percorsi candidati vanno quindi generati cambiando opzioni o punti di passaggio, una richiesta al secondo. | Profilo personalizzato su un GraphHopper dell'utente |
+| **Curve e panoramico** (mare, lago, montagna) | In moto, "Con curve" usa `use_curvature: 1` di Valhalla 3.9.2 (F1.5, decisione del 17/12/2026). Per il panoramico, e per le curve in auto (F3.4), **valutazione sul dispositivo**: l'app chiede a Valhalla più percorsi alternativi (parametro `alternates`, anche con punti di passaggio diversi) e li ordina per tortuosità (dalla geometria), vicinanza a coste o laghi (dati OSM via Overpass lungo il corridoio) e quota | — | **Risultato "il meglio possibile"**, non un giudizio umano sulla bellezza. **Attenzione (esito M1, 16.3):** `alternates` ha restituito alternative solo sulla tratta lunga (2 su 2 per Aosta–Bari) e nessuna su tratte da 80 e 200 km né con punti di passaggio. I percorsi candidati vanno quindi generati cambiando opzioni o punti di passaggio, una richiesta al secondo. | Profilo personalizzato su un GraphHopper dell'utente |
 | **Altitudine** | Endpoint `/height` di Valhalla, se attivo sull'istanza usata; altrimenti **Open-Meteo Elevation API** | Open-Meteo: gratis per uso non commerciale (Itinerea lo è) | Da verificare in M1 quale delle due è disponibile e con quali limiti. **Esito M1 (13/11/2026): `/height` è attivo sull'istanza FOSSGIS** (1.932 punti in 0,13 s) e diventa la fonte principale; Open-Meteo funziona (100 punti per richiesta, 0,25 s) e resta il piano B. | Open-Meteo Elevation; poi solo tag OSM (passi di montagna, vette vicine) |
 | **Ricerca luoghi e indirizzi** | **Photon pubblico di komoot** (dati OSM) per i suggerimenti mentre si scrive: da 3 lettere, 300 ms dopo l'ultimo tasto, una richiesta alla volta e almeno 0,4 s tra due, 6 risultati, gli ultimi 50 testi tenuti in memoria. **Mai Nominatim per i suggerimenti** (le sue regole lo vietano, 5.6). Orari e contatti con **una sola richiesta `lookup` a Nominatim** con `extratags` quando l'utente sceglie il luogo (condizioni lette il 16/11/2026, 5.6; in uso da M3) | Fair use | Photon: "please be fair", uso intensivo rallentato o bloccato, nessuna garanzia; l'istanza pubblica accetta solo `lang` = `de`, `en`, `fr` o i nomi locali (con `it` risponde errore 400: in italiano si chiedono i nomi locali). Nominatim: al massimo una richiesta al secondo **sommando tutti gli utenti dell'app**, risultati da tenere in cache, servizio da poter cambiare senza aggiornare l'app (R17) | Istanze Photon e Nominatim dell'utente (indirizzo configurabile, F1.15) |
 | **Dettagli dei luoghi** (orari, telefono, sito, descrizione, foto) | OpenStreetMap + Wikidata e Wikimedia Commons. **In M3:** orari, telefono, sito e ID Wikidata dai tag OSM (Nominatim `extratags`); descrizione e foto più avanti | OSM: ODbL. Wikidata: CC0 | **Meno completi di Google**, soprattutto orari. Nessuna recensione. | Valutazioni personali dell'utente (F4.4) |
@@ -522,7 +522,7 @@ Per ogni servizio: pagina, frase esatta (in lingua originale) e data in cui è s
 
 **Obblighi che ne derivano per Itinerea verso FOSSGIS/Valhalla:** al massimo una richiesta al secondo per dispositivo e una sola connessione; User-Agent `Itinerea/<versione> (+<url del repository>)` e intestazione `X-Client-Id`; attribuzione a OpenStreetMap con link a `https://www.openstreetmap.org/fixthemap` nella schermata "Fonti dei dati"; un'**email di contatto pubblica** nella pagina del progetto e nelle schede degli store; un **avviso su GitHub Discussions di Valhalla** prima della pubblicazione; indirizzo del servizio non fisso nel codice ma modificabile (il fornitore configurabile del PRD 4.6 lo soddisfa; l'indirizzo predefinito può stare in un pacchetto dati aggiornabile senza rilasciare l'app).
 
-**Come l'app li rispetta dal passo 3 di M4 (17/12/2026):** una richiesta alla volta, quindi una sola connessione, e almeno 1,1 s tra l'inizio di due; User-Agent dell'app e `X-Client-Id: github.com/NotEnjoyingThis/itinerea`, mai dati dell'utente; calcolo solo per le tratte del giorno aperto, un tentativo per tratta e nessuna richiesta nuova in sottofondo (F1.5); "© OpenStreetMap contributors" nel dettaglio della tratta. Restano da fare l'indirizzo modificabile e il link a `fixthemap` in "Fonti dei dati" (M6, F1.15), l'email di contatto e l'avviso su GitHub Discussions (prima della beta).
+**Come l'app li rispetta dal passo 3 di M4 (17/12/2026):** una richiesta alla volta, quindi una sola connessione, e almeno 1,1 s tra l'inizio di due; User-Agent dell'app e `X-Client-Id: github.com/NotEnjoyingThis/itinerea`, mai dati dell'utente; calcolo solo per le tratte del giorno aperto, nessun nuovo tentativo da solo per una richiesta non riuscita e nessuna richiesta nuova in sottofondo (F1.5); "© OpenStreetMap contributors" nel dettaglio della tratta. Restano da fare l'indirizzo modificabile e il link a `fixthemap` in "Fonti dei dati" (M6, F1.15), l'email di contatto e l'avviso su GitHub Discussions (prima della beta).
 
 Le condizioni di OpenFreeMap **non dicono nulla** sull'estrazione di regioni dal planet né sulla ridistribuzione di estratti: parlano solo del servizio delle tile. I dati sono OpenStreetMap (ODbL) nello schema OpenMapTiles, entrambi ridistribuibili con attribuzione.
 
@@ -660,15 +660,15 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 
 #### F1.5 Percorsi con preferenze
 **Requisiti**
-- **Profilo di percorso** a livello di viaggio, con possibilità di cambiarlo per singola tratta: più veloce / con curve; evita autostrade, pedaggi, sterrato, traghetti. Le opzioni valgono per qualsiasi veicolo.
+- **Profilo di percorso** a livello di viaggio, con possibilità di cambiarlo per singola tratta: più veloce / con curve; evita autostrade, pedaggi, traghetti. Le opzioni valgono per l'auto e la moto; "Con curve" per ora solo in moto (decisione del 17/12/2026). Lo sterrato si segnala, non si evita (decisione del 05/12/2026).
 - Il percorso proposto si **modifica trascinandolo** sulla mappa: si aggiungono punti di passaggio e il percorso si ricalcola passando da lì.
 - Ogni tratta può avere più **percorsi alternativi salvati** (vedi F1.6).
-- "Con curve" si ottiene valutando sul dispositivo i percorsi alternativi per tortuosità (5.2).
+- "Con curve" in moto usa l'opzione `use_curvature` di Valhalla (3.9.2); in auto arriva con F3.4, valutando sul dispositivo i percorsi alternativi per tortuosità (5.2). Decisione del 17/12/2026.
 - Il percorso panoramico (mare, lago, montagna) arriva in F3.4.
 - **Come funziona in M4, passo 3, prima parte (17/12/2026):**
   - si calcolano da sole solo le tratte **del giorno aperto** a piedi, in auto, in moto e in bici, con il luogo di entrambe le tappe e un mezzo scelto o predefinito (non "da scegliere"). La card "Oggi" e gli altri giorni non calcolano nulla: usano i percorsi già salvati (decisione del 05/12/2026);
   - servizio: Valhalla di FOSSGIS (`https://valhalla1.openstreetmap.de/`), una richiesta alla volta e almeno 1,1 s tra l'inizio di due, con User-Agent e `X-Client-Id` (5.6). Le ultime 20 risposte restano in memoria finché l'app è aperta. L'indirizzo diventa modificabile in M6 (F1.15);
-  - un tentativo per tratta finché il giorno resta aperto. Senza connessione, o con il servizio occupato (HTTP 429 o 503), il calcolo si ferma alla prima richiesta e l'intestazione del giorno lo dice ("Percorsi non calcolati: nessuna connessione.", "Percorsi non calcolati: il servizio è occupato. Riprova tra poco."), con "Riprova". Chiudendo il giorno il calcolo si ferma e la risposta in arrivo si scarta;
+  - una richiesta che non riesce non si riprova da sola finché il giorno resta aperto; una riuscita non conta come tentativo, così una tratta riportata a un mezzo o a preferenze già calcolati si ricalcola (18/12/2026). Senza connessione, o con il servizio occupato (HTTP 429 o 503), il calcolo si ferma alla prima richiesta e l'intestazione del giorno lo dice ("Percorsi non calcolati: nessuna connessione.", "Percorsi non calcolati: il servizio è occupato. Riprova tra poco."), con "Riprova". Chiudendo il giorno il calcolo si ferma e la risposta in arrivo si scarta;
   - **in sottofondo** (app nascosta o ridotta a icona; su desktop non basta perdere il fuoco) non parte nessuna richiesta nuova: quella già partita finisce e si salva. **Tornando in primo piano** il calcolo riparte, e le tratte fermate da connessione o servizio occupato si riprovano una volta; quelle con un errore di Valhalla no;
   - errori di Valhalla, verificati nel sorgente della versione 3.9.3 (`src/exceptions.cc`): arrivano con HTTP 400 e un JSON con `error_code`. Ogni codice gestito ha il suo messaggio, con il **mezzo vero della tratta** (a piedi, in auto, in moto, in bici; qui gli esempi in auto), e non si riprova da solo ("Riprova" nel dettaglio):
     - **154**, la distanza supera il limite del server per quel mezzo ("Path distance exceeds the max distance limit"): "Tratta troppo lunga per il servizio: aggiungi una tappa intermedia";
@@ -682,7 +682,13 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - la durata a mano vince sempre; il percorso si calcola lo stesso, per la distanza e, dal passo 4, per la mappa;
   - **percorso modificato a mano** (`editedByUser`; la modifica arriva nel passo 5): non si ricalcola da solo, nemmeno se cambiano mezzo o tappe; lo sostituisce solo "Ricalcola" (CA 2);
   - il salvataggio non scrive su una tratta cambiata nel frattempo (mezzo, luoghi, tappe non più vicine): la tratta si ricalcola con i dati nuovi;
-  - preferenze di percorso e "Con curve" arrivano nella seconda parte del passo 3; il link a `fixthemap` in "Fonti dei dati" in M6 (F1.15).
+  - il link a `fixthemap` in "Fonti dei dati" arriva in M6 (F1.15).
+- **Come funziona in M4, passo 3, seconda parte (18/12/2026), preferenze e "Con curve":**
+  - **preferenze di una tratta:** le sue, se ne ha, altrimenti quelle del viaggio. Quelle del segmento restano nel modello ma non si usano finché non hanno un'interfaccia: nessuna impostazione invisibile deve cambiare i percorsi (decisione del 17/12/2026). Un viaggio che non ne ha usa le predefinite: più veloce, nessun "evita";
+  - valgono per l'auto e la moto; a piedi e in bici si calcola con le impostazioni di Valhalla. Gli "evita" diventano `use_highways`, `use_tolls` e `use_ferry` a 0. Sono preferenze, non divieti (16.3): se il percorso usa comunque quelle strade, la riga e il dettaglio lo dicono, con i metri sommati dalle manovre ("Usa comunque l'autostrada (12 km)", "Usa comunque strade a pedaggio (…)", "Usa comunque un traghetto (…)");
+  - **dove si scelgono:** "Preferenze di percorso" nel menu del viaggio (evita autostrade, pedaggi, traghetti), e la sezione "Preferenze di percorso" nel dettaglio di una tratta in auto o in moto ("Più veloce" o "Con curve", e gli stessi "evita"). Ogni scelta si salva subito. Cambiando una preferenza nel dettaglio, la tratta ha le sue ("Solo per questa tratta") finché non si tocca "Come il viaggio";
+  - **"Con curve"** si sceglie solo sulla tratta, in moto (decisione del 05/12/2026). L'app chiede prima il più veloce e poi quello con `use_curvature: 1`; la memoria delle risposte evita di ripetere la prima. La riga e il dettaglio dicono quanto costa: "+1 h 21 min rispetto al più veloce". Se la richiesta con curve fallisce, o dà lo stesso percorso del più veloce (un'istanza senza `use_curvature` la ignora), si salva il più veloce con l'avviso "Percorso con curve non disponibile: questo è il più veloce", senza errori; "Riprova con curve" nel dettaglio la ripete, da sola non si ripete. In auto non si può scegliere: "Con curve: per ora solo in moto" (F3.4), e il profilo della moto non si usa mai per un percorso in auto;
+  - **cambiando le preferenze**, del viaggio o della tratta, i percorsi calcolati con altre contano negli orari con "Da ricalcolare" (regola del 17/12/2026, F1.4) e online si ricalcolano appena il loro giorno è aperto. Tornando a preferenze, o a un mezzo, già calcolati mentre il giorno è aperto, il percorso si ricalcola di nuovo: la risposta di solito è già in memoria.
 
 **CA**
 - Con "evita autostrade" attivo, il percorso calcolato non usa autostrade, se esiste un'alternativa.
@@ -959,7 +965,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 #### F3.4 Percorso panoramico
 **Requisiti**
 - Profilo "Panoramico" con preferenza **mare / lago / montagna / indifferente**. Il percorso privilegia strade vicine a coste o laghi, o in quota, se esistono nella zona.
-- Il calcolo avviene **sul dispositivo** (5.2): l'app richiede più percorsi alternativi e li ordina per vicinanza a coste o laghi, quota e tortuosità. Lo stesso metodo vale per la preferenza "con curve" (F1.5).
+- Il calcolo avviene **sul dispositivo** (5.2): l'app richiede più percorsi alternativi e li ordina per vicinanza a coste o laghi, quota e tortuosità. Con lo stesso metodo arriva "Con curve" in auto: in moto c'è da M4 con l'opzione `use_curvature` di Valhalla (F1.5, decisione del 17/12/2026), e fino ad allora il dettaglio di una tratta in auto dice "Con curve: per ora solo in moto".
 - Etichetta: "Percorso panoramico calcolato automaticamente".
 
 **CA**
@@ -1203,7 +1209,7 @@ Una modifica locale scrive entità, HLC dei campi e operazione **in un'unica tra
 | `currency` | ISO 4217 | Valuta principale |
 | `budgetMode` | `total` \| `perDay` \| `none` | |
 | `budgetTotal` | `Money?` | Se `budgetMode = total` |
-| `defaultRouteProfile` | `RouteProfile` | |
+| `defaultRouteProfile` | `RouteProfile` | Preferenze delle tratte in auto e in moto, salvo quelle che hanno le proprie (F1.5). Se manca, le predefinite: più veloce, nessun "evita" |
 | `syncSpace` | riferimento | Tipo di spazio e percorso; `null` se solo locale |
 | `encrypted` | booleano | Cifratura end-to-end (4.3) |
 | `ownerParticipantId` | ID | |
@@ -1226,7 +1232,7 @@ Una modifica locale scrive entità, HLC dei campi e operazione **in un'unica tra
 | `startDayIndex` | intero | Primo giorno del segmento; il segmento vale fino all'inizio del successivo |
 | `vehicleKind` | `car` \| `motorbike`? | Tipo di veicolo, solo per i Roadtrip (Fase 1) |
 | `vehicleSnapshot` | `VehicleSnapshot?` | Fase 2: copia dei dati del veicolo usato (i veicoli sono dati personali, 8.4) |
-| `routeProfile` | `RouteProfile?` | Sostituisce quello del viaggio, se presente |
+| `routeProfile` | `RouteProfile?` | Non si usa finché non ha un'interfaccia: nessuna impostazione invisibile cambia i percorsi (decisione del 17/12/2026) |
 | `stopPlanning` | `auto` \| `manual` | Pianificazione delle soste carburante o ricarica |
 
 **Day** (Giorno)
@@ -1274,7 +1280,7 @@ Un `LegSlot` si crea solo quando la sua tratta riceve un dato (mezzo scelto, dur
 | Campo di `Leg` | Tipo | Note |
 |---|---|---|
 | `mode` | `walk` \| `car` \| `motorbike` \| `bike` \| `bus` \| `train` \| `metro` \| `tram` \| `ferry` \| `plane` \| `taxi` \| `other`, facoltativo | Vuoto: il mezzo predefinito del segmento, che non si salva (F1.4). Una durata inserita a mano lo fissa |
-| `routeProfile` | `RouteProfile?` | Sostituisce quello del segmento |
+| `routeProfile` | `RouteProfile?` | Preferenze di questa tratta, al posto di quelle del viaggio; vuoto: quelle del viaggio ("Come il viaggio", F1.5) |
 | `route` | `Route?` | Solo a piedi, in auto, in moto e in bici (F1.5). Conta negli orari solo se vale per il mezzo e per i luoghi delle due tappe (F1.4) |
 | `transitSolution` | `TransitSolution?` | Soluzione dei mezzi salvata, con `savedAt` |
 | `durationMin`, `distanceM` | interi | `durationMin` è la durata inserita a mano: quella calcolata sta in `route`. `distanceM` per ora non si usa (17/12/2026) |
@@ -1295,12 +1301,13 @@ Un `LegSlot` si crea solo quando la sua tratta riceve un dato (mezzo scelto, dur
 | `highwayM`, `tollM`, `ferryM`, `unpavedM` | interi | Metri in autostrada, a pedaggio, in traghetto e su sterrato, sommati dalle manovre di Valhalla (per eccesso) |
 | `waypoints` | lista di coordinate | Punti di passaggio aggiunti trascinando |
 | `provider` | testo | Es. `valhalla-fossgis` |
-| `profileUsed` | `RouteProfile` | Le opzioni applicate a quel mezzo |
+| `profileUsed` | `RouteProfile` | Le opzioni applicate a quel mezzo: gli "evita" in auto e in moto, "Con curve" solo in moto, nessuna a piedi e in bici (F1.5). Se sono diverse da quelle della tratta, il percorso conta con "Da ricalcolare" |
+| `fastestMin` | intero? | Per un percorso con curve trovato, la durata del più veloce ("+1 h 21 min rispetto al più veloce"). Manca se il percorso non è con curve, o se un percorso con curve non è stato trovato: allora è il più veloce, con l'avviso (F1.5) |
 | `computedAt` | istante | Oltre 180 giorni il calcolo è vecchio: etichetta e "Ricalcola" (F1.5) |
 | `editedByUser` | booleano | Se `true` non si ricalcola da solo (F1.5) |
 
 **RouteProfile** (Profilo di percorso, oggetto incorporato)
-`preference` (`fastest` \| `curvy` \| `scenic`), `scenicType` (`sea` \| `lake` \| `mountain` \| `any`), `avoidHighways`, `avoidTolls`, `avoidUnpaved`, `avoidFerries` (booleani).
+`preference` (`fastest` \| `curvy` \| `scenic`), `scenicType` (`sea` \| `lake` \| `mountain` \| `any`), `avoidHighways`, `avoidTolls`, `avoidUnpaved`, `avoidFerries` (booleani). In M4 si applicano `preference` (`fastest`, o `curvy` in moto), `avoidHighways`, `avoidTolls` e `avoidFerries`; `scenic` arriva con F3.4, `avoidUnpaved` non si applica perché lo sterrato si segnala (decisione del 05/12/2026). Chi riscrive un profilo conserva i campi che non conosce (8.1).
 
 **VehicleSnapshot** (oggetto incorporato in `Segment`, Fase 2): copia dei campi di `Vehicle` (8.4) al momento della scelta, così il viaggio resta corretto anche se l'utente modifica o cancella il veicolo.
 
@@ -1917,6 +1924,8 @@ Proposta:
 | Moto, `use_curvature: 1` | 90,9 | 2 h 32 | 380 |
 | Auto, senza autostrade | 73,0 | 1 h 58 | 276 |
 | Auto, più breve | 66,8 | 1 h 39 | 233 |
+
+Uso nell'app (passo 3 di M4, seconda parte): gli "evita" come `use_highways`, `use_tolls` e `use_ferry` a 0, solo in auto e in moto; "Con curve" in moto con `use_curvature: 1`, dopo la richiesta del più veloce, per dire quanto costa (F1.5).
 
 **Prova 4 — Sincronizzazione su Google Drive tra due account (R1, R10) — 14/11/2026 — funziona solo con limiti pesanti (desktop); non praticabile su Android**
 

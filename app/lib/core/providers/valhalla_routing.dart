@@ -18,6 +18,9 @@ import 'service_provider.dart';
 /// app named in X-Client-Id. Requests go one at a time, a little more than a
 /// second apart, and the last answers are kept in memory: the same leg is
 /// not asked twice.
+///
+/// The "avoid" options become use_highways, use_tolls and use_ferry at 0;
+/// "Curvy", by motorbike only, the use_curvature of Valhalla 3.9.2 (F1.5).
 class ValhallaRouting implements RoutingProvider {
   /// Creates the routing on the instance at [baseUrl].
   ValhallaRouting({required this._transport, Uri? baseUrl, Throttle? throttle})
@@ -62,6 +65,7 @@ class ValhallaRouting implements RoutingProvider {
     required Coordinates from,
     required Coordinates to,
     required LegMode mode,
+    RouteProfile profile = const RouteProfile(),
   }) async {
     final costing = switch (mode) {
       LegMode.walk => 'pedestrian',
@@ -70,9 +74,49 @@ class ValhallaRouting implements RoutingProvider {
       LegMode.bike => 'bicycle',
       _ => throw ArgumentError.value(mode, 'mode', 'Not a means on roads'),
     };
+    // Only what applies to the means: a car never gets "Curvy".
+    final applied = profile.appliedTo(mode);
+    final options = {
+      if (applied.avoidHighways) 'use_highways': 0,
+      if (applied.avoidTolls) 'use_tolls': 0,
+      if (applied.avoidFerries) 'use_ferry': 0,
+    };
+    final fastest = await _ask(from, to, costing, options);
+    if (applied.preference != RoutePreference.curvy) return fastest;
+
+    // The fastest route first, to say what the bends cost. An instance
+    // without use_curvature gives the same route again: like a failed
+    // request, the fastest one is kept, and the leg says so.
+    final RouteCalculation curvy;
+    try {
+      curvy = await _ask(from, to, costing, {...options, 'use_curvature': 1});
+    } on Exception {
+      return fastest;
+    }
+    if (curvy.geometry == fastest.geometry) return fastest;
+    return RouteCalculation(
+      geometry: curvy.geometry,
+      durationMin: curvy.durationMin,
+      distanceM: curvy.distanceM,
+      highwayM: curvy.highwayM,
+      tollM: curvy.tollM,
+      ferryM: curvy.ferryM,
+      unpavedM: curvy.unpavedM,
+      fastestMin: fastest.durationMin,
+    );
+  }
+
+  /// One request to Valhalla, or its answer kept in memory.
+  Future<RouteCalculation> _ask(
+    Coordinates from,
+    Coordinates to,
+    String costing,
+    Map<String, Object> options,
+  ) async {
     final request = jsonEncode({
       'locations': [_location(from), _location(to)],
       'costing': costing,
+      if (options.isNotEmpty) 'costing_options': {costing: options},
       'directions_type': 'maneuvers',
       'units': 'kilometers',
     });
