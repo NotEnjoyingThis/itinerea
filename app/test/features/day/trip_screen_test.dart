@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,7 @@ import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/routes/leg_panel.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_providers.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
@@ -537,6 +539,217 @@ void main() {
     });
   });
 
+  group('dragging a stop onto a day (FL9 on a desktop)', () {
+    Future<Finder> rowOf(DaySummary day, String name) async {
+      final stop = (await (await stops()).stopsOfDay(day.id))
+          .singleWhere((stop) => stop.name == name);
+      return find.byKey(Key('stop-${stop.slotId.value}'));
+    }
+
+    /// Drags [row] onto [target] a step at a time, with the mouse unless
+    /// told otherwise, and leaves the button down over the target.
+    Future<TestGesture> dragOnto(
+      WidgetTester tester,
+      Finder row,
+      Finder target, {
+      PointerDeviceKind kind = PointerDeviceKind.mouse,
+    }) async {
+      final (from, to) = (tester.getCenter(row), tester.getCenter(target));
+      final gesture = await tester.startGesture(from, kind: kind);
+      await tester.pump();
+      for (var step = 1; step <= 10; step++) {
+        await gesture.moveTo(Offset.lerp(from, to, step / 10)!);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      return gesture;
+    }
+
+    ListTile railDay(WidgetTester tester, int index) =>
+        tester.widget<ListTile>(find.byKey(Key('day-$index')));
+
+    testWidgets('the row goes to the end of the day it is dropped on', (
+      tester,
+    ) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi', 'Pranzo'],
+          ['Siena'],
+        ],
+      );
+      await openTrip(tester, trip.trip, size: _desktop);
+
+      final gesture = await dragOnto(
+        tester,
+        await rowOf(trip.days[0], 'Pranzo'),
+        find.byKey(const Key('day-2')),
+      );
+      // The name follows the mouse, and the day under it lights up.
+      expect(find.byKey(const Key('draggedStop')), findsOneWidget);
+      expect(railDay(tester, 2).tileColor, isNotNull);
+      expect(railDay(tester, 3).tileColor, isNull);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(dayTitle(tester), 'Day 1');
+      expect(shownNames(tester), ['Uffizi']);
+      expect(await storedNames(trip.days[1]), ['Siena', 'Pranzo']);
+      expect(railDay(tester, 2).tileColor, isNull);
+    });
+
+    testWidgets('the day shown does not take its own stop', (tester) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi', 'Pranzo'],
+        ],
+      );
+      await openTrip(tester, trip.trip, size: _desktop);
+
+      final gesture = await dragOnto(
+        tester,
+        await rowOf(trip.days[0], 'Pranzo'),
+        find.byKey(const Key('day-1')),
+      );
+      expect(railDay(tester, 1).tileColor, isNull);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(shownNames(tester), ['Uffizi', 'Pranzo']);
+      expect(await storedNames(trip.days[0]), ['Uffizi', 'Pranzo']);
+    });
+
+    testWidgets('the handle still reorders the day', (tester) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi', 'Pranzo', 'Duomo'],
+        ],
+      );
+      await openTrip(tester, trip.trip, size: _desktop);
+      final duomo = (await (await stops()).stopsOfDay(trip.days[0].id)).last;
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(Key('drag-${duomo.slotId.value}'))),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      for (var step = 0; step < 20; step++) {
+        await gesture.moveBy(const Offset(0, -12));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(find.byKey(const Key('draggedStop')), findsNothing);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(shownNames(tester), ['Duomo', 'Uffizi', 'Pranzo']);
+      expect(await storedNames(trip.days[0]), ['Duomo', 'Uffizi', 'Pranzo']);
+    });
+
+    testWidgets('a finger does not drag the row', (tester) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi', 'Pranzo'],
+        ],
+      );
+      await openTrip(tester, trip.trip, size: _desktop);
+
+      final gesture = await dragOnto(
+        tester,
+        await rowOf(trip.days[0], 'Pranzo'),
+        find.byKey(const Key('day-2')),
+        kind: PointerDeviceKind.touch,
+      );
+      expect(find.byKey(const Key('draggedStop')), findsNothing);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(await storedNames(trip.days[0]), ['Uffizi', 'Pranzo']);
+    });
+
+    testWidgets('without the column of days the row is not dragged', (
+      tester,
+    ) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi', 'Pranzo'],
+        ],
+      );
+      await openTrip(tester, trip.trip, size: const Size(800, 1100));
+
+      final gesture = await dragOnto(
+        tester,
+        await rowOf(trip.days[0], 'Pranzo'),
+        find.byKey(const Key('day-2')),
+      );
+      expect(find.byKey(const Key('draggedStop')), findsNothing);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(await storedNames(trip.days[0]), ['Uffizi', 'Pranzo']);
+    });
+
+    testWidgets('the details of the stop dragged away close', (tester) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi', 'Pranzo'],
+        ],
+      );
+      await openTrip(tester, trip.trip, size: _desktop);
+      final pranzo = await rowOf(trip.days[0], 'Pranzo');
+      await tester.tap(pranzo);
+      await tester.pumpAndSettle();
+      expect(find.byType(StopDetailPanel), findsOneWidget);
+
+      final gesture = await dragOnto(
+        tester,
+        pranzo,
+        find.byKey(const Key('day-2')),
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StopDetailPanel), findsNothing);
+      expect(await storedNames(trip.days[1]), ['Pranzo']);
+    });
+
+    testWidgets('the details of a leg to the stop dragged away close', (
+      tester,
+    ) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          ['Uffizi', 'Pranzo', 'Duomo'],
+        ],
+      );
+      await openTrip(tester, trip.trip, size: _desktop);
+      final [_, pranzo, duomo] = [
+        for (final stop in await (await stops()).stopsOfDay(trip.days[0].id))
+          stop.slotId,
+      ];
+      Future<void> openLeg(EntityId from, EntityId to) async {
+        await tester.tap(find.byKey(Key('leg-${from.value}-${to.value}')));
+        await tester.pumpAndSettle();
+        expect(find.byType(LegPanel), findsOneWidget);
+      }
+
+      Future<void> dragAway(String name) async {
+        final gesture = await dragOnto(
+          tester,
+          await rowOf(trip.days[0], name),
+          find.byKey(const Key('day-2')),
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      // A leg that does not reach the stop stays open.
+      await openLeg(pranzo, duomo);
+      await dragAway('Uffizi');
+      expect(find.byType(LegPanel), findsOneWidget);
+
+      await dragAway('Pranzo');
+      expect(find.byType(LegPanel), findsNothing);
+      expect(await storedNames(trip.days[1]), ['Uffizi', 'Pranzo']);
+    });
+  });
+
   group('kind of trip from a day on (FL8)', () {
     testWidgets('"From here: Roadtrip" in three taps, undone the same way', (
       tester,
@@ -781,6 +994,135 @@ void main() {
       // The stop is no longer on this day: nothing stays open for it.
       expect(find.text('Duomo'), findsNothing);
       expect(find.byType(StopDetailPanel), findsNothing);
+    });
+
+    group('details close with what they show', () {
+      // Before, a stop that left the day from the menu, or a leg whose
+      // stops a reorder parted, left the details open and empty.
+      late ({EntityId trip, List<DaySummary> days}) trip;
+      late List<EntityId> slots;
+
+      Future<void> open(WidgetTester tester) async {
+        trip = await createTrip(
+          days: 2,
+          stopsPerDay: [
+            ['Uffizi', 'Pranzo', 'Duomo'],
+          ],
+        );
+        slots = [
+          for (final stop in await (await stops()).stopsOfDay(trip.days[0].id))
+            stop.slotId,
+        ];
+        await openTrip(tester, trip.trip, size: _desktop);
+      }
+
+      Finder row(int index) => find.byKey(Key('stop-${slots[index].value}'));
+
+      Future<void> openLeg(WidgetTester tester, int from) async {
+        final (a, b) = (slots[from].value, slots[from + 1].value);
+        await tapKey(tester, 'leg-$a-$b');
+        expect(find.byType(LegPanel), findsOneWidget);
+      }
+
+      Future<void> fromMenu(WidgetTester tester, int index, String key) async {
+        await tester.longPress(row(index));
+        await tester.pumpAndSettle();
+        await tapKey(tester, key);
+      }
+
+      testWidgets('a stop moved from the menu', (tester) async {
+        await open(tester);
+        await tester.tap(row(1));
+        await tester.pumpAndSettle();
+        expect(find.byType(StopDetailPanel), findsOneWidget);
+
+        await fromMenu(tester, 1, 'menuMoveStop');
+        await tapKey(tester, 'moveToDay-2');
+
+        expect(find.byType(StopDetailPanel), findsNothing);
+        expect(await storedNames(trip.days[1]), ['Pranzo']);
+      });
+
+      testWidgets('a leg to a stop moved from the menu', (tester) async {
+        await open(tester);
+        await openLeg(tester, 1);
+
+        await fromMenu(tester, 1, 'menuMoveStop');
+        await tapKey(tester, 'moveToDay-2');
+
+        expect(find.byType(LegPanel), findsNothing);
+      });
+
+      testWidgets('a stop deleted from the menu', (tester) async {
+        await open(tester);
+        await tester.tap(row(1));
+        await tester.pumpAndSettle();
+
+        await fromMenu(tester, 1, 'menuDeleteStop');
+
+        expect(find.byType(StopDetailPanel), findsNothing);
+        expect(await storedNames(trip.days[0]), ['Uffizi', 'Duomo']);
+      });
+
+      testWidgets('a leg whose stops a reorder parts', (tester) async {
+        await open(tester);
+        await openLeg(tester, 1);
+
+        // Duomo goes first: Pranzo and Duomo are no longer neighbours.
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byKey(Key('drag-${slots[2].value}'))),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        for (var step = 0; step < 20; step++) {
+          await gesture.moveBy(const Offset(0, -12));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(shownNames(tester), ['Duomo', 'Uffizi', 'Pranzo']);
+        expect(find.byType(LegPanel), findsNothing);
+      });
+
+      testWidgets('they stay if "Move to…" is cancelled, and come back with '
+          '"Restore"', (tester) async {
+        await open(tester);
+        await tester.tap(row(1));
+        await tester.pumpAndSettle();
+
+        await tapKey(tester, 'stopMove');
+        // Away from the list of days: the sheet closes, nothing moves.
+        await tester.tapAt(const Offset(720, 20));
+        await tester.pumpAndSettle();
+        expect(find.byType(StopDetailPanel), findsOneWidget);
+
+        await tapKey(tester, 'stopDelete');
+        expect(find.byType(StopDetailPanel), findsNothing);
+        await tester.tap(find.text('Restore'));
+        await tester.pumpAndSettle();
+        expect(find.byType(StopDetailPanel), findsOneWidget);
+        expect(await storedNames(trip.days[0]), ['Uffizi', 'Pranzo', 'Duomo']);
+      });
+
+      testWidgets('but not a leg whose stops stay neighbours', (tester) async {
+        await open(tester);
+        await openLeg(tester, 0);
+
+        await fromMenu(tester, 2, 'menuDeleteStop');
+
+        expect(find.byType(LegPanel), findsOneWidget);
+      });
+
+      // TODO(M6 F1.13): with two simulated devices, check that a change
+      // from the other device that moves or deletes the stop, or parts the
+      // two stops of the leg, closes the details as above. The rule reads
+      // the stops of the day, so it should hold, but nothing syncs yet.
+      test(
+        'a stop or a leg that a change from another device takes away',
+        () {},
+        skip: 'M6 – F1.13',
+      );
     });
 
     testWidgets('details of a day the trip no longer has close', (

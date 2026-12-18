@@ -78,6 +78,20 @@ class DayStop {
   final String note;
 }
 
+/// What the stops of a day, in their order, say about a stop or a leg.
+extension DayStops on List<DayStop> {
+  /// Whether the stop of [slotId] is in the day: no longer once it was
+  /// moved to another day or deleted.
+  bool hasStop(EntityId slotId) => any((stop) => stop.slotId == slotId);
+
+  /// Whether the day has a leg from the stop of [from] to the stop of
+  /// [to]: a leg joins two neighbouring stops, in this order.
+  bool hasLeg(EntityId from, EntityId to) {
+    final index = indexWhere((stop) => stop.slotId == from);
+    return index >= 0 && index + 1 < length && this[index + 1].slotId == to;
+  }
+}
+
 /// Reads and writes the stops of a day (F1.2).
 ///
 /// A stop is two entities: the position in the day (`StopSlot`) and the stop
