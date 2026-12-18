@@ -2,6 +2,12 @@
 
 import 'dart:async';
 
+import 'package:flutter/gestures.dart'
+    show
+        GestureMultiDragStartCallback,
+        ImmediateMultiDragGestureRecognizer,
+        MultiDragGestureRecognizer,
+        PointerDeviceKind;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -57,6 +63,7 @@ class DayView extends ConsumerStatefulWidget {
     required this.selectedLeg,
     required this.onOpenStop,
     required this.onOpenLeg,
+    required this.dragOntoDays,
     super.key,
   });
 
@@ -84,6 +91,10 @@ class DayView extends ConsumerStatefulWidget {
 
   /// Called when a leg is tapped.
   final ValueChanged<DayLeg> onOpenLeg;
+
+  /// True when the days are listed beside the day (desktop): a stop row is
+  /// dragged with the mouse onto one of them (flow FL9).
+  final bool dragOntoDays;
 
   @override
   ConsumerState<DayView> createState() => DayViewState();
@@ -172,8 +183,7 @@ class DayViewState extends ConsumerState<DayView> {
     if (mounted) setState(() => _reordered = null);
   }
 
-  /// Asks which day to move [stop] to, then moves it to the end of that day
-  /// (flow FL9).
+  /// Asks which day to move [stop] to, then moves it there (flow FL9).
   Future<void> moveToAnotherDay(DayStop stop) async {
     final target = await showModalBottomSheet<DaySummary>(
       context: context,
@@ -200,7 +210,14 @@ class DayViewState extends ConsumerState<DayView> {
         ),
       ),
     );
-    if (target == null) return;
+    if (target != null) await moveToDay(stop, target);
+  }
+
+  /// Moves [stop] to the end of [target] (flow FL9): chosen with "Move
+  /// to…", or dragged onto the day on a desktop.
+  Future<void> moveToDay(DayStop stop, DaySummary target) async {
+    final dayId = _dayId;
+    if (target.id == dayId) return;
     await _run(() async {
       // A position past the end means "at the end".
       await (await _stops).moveStop(
@@ -209,7 +226,7 @@ class DayViewState extends ConsumerState<DayView> {
         toIndex: 1 << 20,
       );
       ref
-        ..invalidate(dayStopsProvider(_dayId))
+        ..invalidate(dayStopsProvider(dayId))
         ..invalidate(dayStopsProvider(target.id));
     });
   }
@@ -553,6 +570,19 @@ class DayViewState extends ConsumerState<DayView> {
                   itemBuilder: (context, index) {
                     final stop = shown[index];
                     final leg = schedule[index].legBefore;
+                    final row = _StopRow(
+                      scheduled: schedule[index],
+                      index: index,
+                      selected: stop.slotId == widget.selectedSlot,
+                      onTap: () => widget.onOpenStop(stop),
+                      onLongPress: () => _stopMenu(stop),
+                      onOpenPlans: () => showPlans(
+                        context,
+                        tripId: widget.tripId,
+                        dayId: _dayId,
+                        stop: stop,
+                      ),
+                    );
                     // The leg that leads to a stop goes with it: the list
                     // moves stops, and the legs follow the new order.
                     return Column(
@@ -570,19 +600,7 @@ class DayViewState extends ConsumerState<DayView> {
                                 (leg.leg.from.slotId, leg.leg.to.slotId),
                             onTap: () => widget.onOpenLeg(leg.leg),
                           ),
-                        _StopRow(
-                          scheduled: schedule[index],
-                          index: index,
-                          selected: stop.slotId == widget.selectedSlot,
-                          onTap: () => widget.onOpenStop(stop),
-                          onLongPress: () => _stopMenu(stop),
-                          onOpenPlans: () => showPlans(
-                            context,
-                            tripId: widget.tripId,
-                            dayId: _dayId,
-                            stop: stop,
-                          ),
-                        ),
+                        if (widget.dragOntoDays) _draggable(stop, row) else row,
                       ],
                     );
                   },
@@ -596,6 +614,17 @@ class DayViewState extends ConsumerState<DayView> {
       ],
     );
   }
+
+  /// A stop row that the mouse drags onto a day of the column beside the
+  /// list (flow FL9). The handle still reorders the day, and a finger still
+  /// scrolls the list: only a mouse starts this drag.
+  static Widget _draggable(DayStop stop, Widget row) => _MouseDraggable(
+    data: stop,
+    dragAnchorStrategy: pointerDragAnchorStrategy,
+    feedback: _DraggedStop(stop.name),
+    childWhenDragging: Opacity(opacity: 0.4, child: row),
+    child: row,
+  );
 
   /// A row being dragged floats above the others: the one place where a
   /// shadow is used in a list (docs/DESIGN.md, section 4).
@@ -688,6 +717,64 @@ class _EmptyDay extends StatelessWidget {
               label: Text(l10n.stopAdd),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A [Draggable] that only a mouse starts.
+class _MouseDraggable extends Draggable<DayStop> {
+  const _MouseDraggable({
+    required super.data,
+    required super.dragAnchorStrategy,
+    required super.feedback,
+    required super.childWhenDragging,
+    required super.child,
+  });
+
+  @override
+  MultiDragGestureRecognizer createRecognizer(
+    GestureMultiDragStartCallback onStart,
+  ) => ImmediateMultiDragGestureRecognizer(
+    supportedDevices: const {PointerDeviceKind.mouse},
+  )..onStart = onStart;
+}
+
+/// What follows the mouse while a stop is dragged onto a day: its name on a
+/// lifted card, like a row being reordered.
+class _DraggedStop extends StatelessWidget {
+  const _DraggedStop(this.name);
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      key: const Key('draggedStop'),
+      elevation: 6,
+      color: theme.colorScheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 280),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.drag_indicator_rounded, size: 18),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

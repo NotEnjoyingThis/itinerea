@@ -79,6 +79,21 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     _openLeg = null;
   });
 
+  /// A stop dragged onto a day of the column (flow FL9 on a desktop): as
+  /// with "Move to…", it leaves the day, and its details close. So do those
+  /// of a leg to or from it, which goes with it.
+  void _dropStop(DayStop stop, DaySummary day) {
+    final slot = stop.slotId;
+    setState(() {
+      if (_openSlot == slot) _openSlot = null;
+      if (_openLeg case (final from, final to)
+          when from == slot || to == slot) {
+        _openLeg = null;
+      }
+    });
+    unawaited(_dayView.currentState?.moveToDay(stop, day));
+  }
+
   /// Shows a panel from the bottom, on phones, above the keyboard.
   Future<void> _showSheet(Widget Function(BuildContext sheetContext) panel) =>
       showModalBottomSheet<void>(
@@ -228,6 +243,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       selectedLeg: wide ? openLeg : null,
       onOpenStop: (stop) => _openStop(stop, day, currency),
       onOpenLeg: (leg) => _openLegDetails(leg, day, segment),
+      dragOntoDays: size == WindowSize.expanded,
     );
     final daySelector = _DayChips(
       days: days,
@@ -375,6 +391,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                   days: days,
                   selected: day.index,
                   onSelected: _selectDay,
+                  onDropStop: _dropStop,
                 ),
               ),
               const VerticalDivider(width: 1),
@@ -497,11 +514,15 @@ class _DayRail extends StatelessWidget {
     required this.days,
     required this.selected,
     required this.onSelected,
+    required this.onDropStop,
   });
 
   final List<DaySummary> days;
   final int selected;
   final ValueChanged<int> onSelected;
+
+  /// Called when a stop of the day shown is dropped onto another day.
+  final void Function(DayStop stop, DaySummary day) onDropStop;
 
   @override
   Widget build(BuildContext context) {
@@ -517,14 +538,27 @@ class _DayRail extends StatelessWidget {
             child: Text(l10n.tripDays, style: theme.textTheme.labelSmall),
           ),
           for (final day in days)
-            ListTile(
-              key: Key('day-${day.index}'),
-              dense: true,
-              selected: day.index == selected,
-              selectedTileColor: theme.colorScheme.primaryContainer,
-              selectedColor: theme.colorScheme.onPrimaryContainer,
-              title: Text(dayTitle(context, day)),
-              onTap: () => onSelected(day.index),
+            // A stop dragged over another day lights it up (flow FL9).
+            DragTarget<DayStop>(
+              onWillAcceptWithDetails: (_) => day.index != selected,
+              onAcceptWithDetails: (dragged) => onDropStop(dragged.data, day),
+              builder: (context, over, _) => ListTile(
+                key: Key('day-${day.index}'),
+                dense: true,
+                selected: day.index == selected,
+                selectedTileColor: theme.colorScheme.primaryContainer,
+                selectedColor: theme.colorScheme.onPrimaryContainer,
+                // Not the accent of the day shown: the outline marks
+                // where the stop goes, without looking selected.
+                tileColor: over.isEmpty
+                    ? null
+                    : theme.colorScheme.surfaceContainerHighest,
+                shape: over.isEmpty
+                    ? null
+                    : Border.all(color: theme.colorScheme.primary, width: 2),
+                title: Text(dayTitle(context, day)),
+                onTap: () => onSelected(day.index),
+              ),
             ),
         ],
       ),
