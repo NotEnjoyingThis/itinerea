@@ -284,5 +284,22 @@
   "dayRoutesNoConnection": "Percorsi non calcolati: nessuna connessione.",
   "dayRoutesBusy": "Percorsi non calcolati: il servizio è occupato. Riprova tra poco.",
   "dayRoutesLegend": "≈ stima di {service}, senza traffico",
-  "dayRoutesLegendSpoken": "Le durate indicate con \"circa\" sono stime di {service}, senza traffico"
+  "dayRoutesLegendSpoken": "Le durate indicate con \"circa\" sono stime di {service}, senza traffico",
+  "mapViewDay": "Giorno",
+  "mapViewTrip": "Viaggio",
+  "mapZoomIn": "Ingrandisci",
+  "mapZoomOut": "Riduci",
+  "mapFrameDay": "Inquadra il giorno",
+  "mapFrameTrip": "Inquadra il viaggio",
+  "mapOffline": "Offline: si vedono solo le zone già viste",
+  "mapUnavailableOffline": "Mappa non disponibile offline: aprila una volta con la connessione",
+  "mapUnavailable": "Mappa non disponibile: il servizio non risponde",
+  "mapUnplaced": "{count, plural, =1{1 tappa senza posizione} other{{count} tappe senza posizione}}",
+  "mapStraightLegend": "Tratteggio: in linea d'aria, non la strada",
+  "mapStopLabel": "Tappa {number}: {name}",
+  "mapOtherDayStopLabel": "Giorno {day}, tappa {number}: {name}",
+  "mapGroupLabel": "{count, plural, =1{1 tappa qui} other{{count} tappe qui}}: {names}",
+  "mapChooseStop": "Quale tappa?",
+  "mapDayLabel": "Mappa del giorno {day}, {count, plural, =0{nessuna tappa} =1{1 tappa} other{{count} tappe}}",
+  "mapTripLabel": "Mappa del viaggio, {count, plural, =0{nessuna tappa} =1{1 tappa} other{{count} tappe}}"
 }

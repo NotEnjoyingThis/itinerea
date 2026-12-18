@@ -12,6 +12,7 @@ import '../day/day_view.dart';
 import '../day/leg_repository.dart';
 import '../day/stop_detail_panel.dart';
 import '../day/stop_repository.dart';
+import '../map/trip_map.dart';
 import '../routes/leg_panel.dart';
 import '../routes/route_preferences.dart';
 import 'edit_dates_screen.dart';
@@ -21,13 +22,16 @@ import 'trip_plan.dart';
 import 'trip_providers.dart';
 import 'trip_repository.dart';
 
-/// A trip: its days and, for the day selected, its stops (PRD 7.2).
+/// A trip: its days and, for the day selected, its stops and its map (PRD
+/// 7.2, F1.7).
 ///
-/// On a phone: the days as a row of chips above the day. On wider screens:
-/// the days in a column on the left, the day beside it and, when a stop or a
-/// leg is open, its details on the right (docs/DESIGN.md, section 7).
-// TODO(M4 F1.7): the map beside the day, and the tabs of the trip (map,
-// budget, bookings) as they come to exist.
+/// On a phone: the days as a row of chips above the day or above the map,
+/// chosen at the bottom. On wider screens: the days in a column on the left
+/// (desktops), the day beside them and the map beside the day; when a stop
+/// or a leg is open, its details cover the left of the map (docs/DESIGN.md,
+/// section 7).
+// TODO(M5 F1.9 F1.10): the tabs of the bookings and of the budget, at the
+// bottom on phones.
 class TripScreen extends ConsumerStatefulWidget {
   /// Creates the screen of the trip [tripId], open on day [initialDayIndex].
   const TripScreen({required this.tripId, this.initialDayIndex = 1, super.key});
@@ -49,8 +53,18 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   /// Width of the column of the day, on tablets and desktops.
   static const double _dayColumnWidth = 400;
 
+  /// Width of the details of a stop or a leg, over the map on wide screens.
+  static const double _detailsWidth = 440;
+
   final _dayView = GlobalKey<DayViewState>();
+  // One map for every layout: it is not created again when the window
+  // changes size.
+  final _map = GlobalKey<State<TripMap>>();
   late int _dayIndex = widget.initialDayIndex;
+  // On phones: the map shown in place of the day. It exists from the first
+  // time it is shown, then it stays (T2).
+  bool _mapShown = false;
+  bool _mapBuilt = false;
   // Stop, or leg by its two positions, whose details are open beside the
   // day, on wide screens. At most one of the two, on the day [_openDay].
   EntityId? _openSlot;
@@ -220,8 +234,8 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       selected: day.index,
       onSelected: _selectDay,
     );
-    // Details of a stop or of a leg beside the day, on wide screens. They
-    // take the whole height, where the map will be from M4 (DESIGN, 6).
+    // Details of a stop or of a leg over the left of the map, on wide
+    // screens, the whole height (DESIGN, 6).
     final panel = switch ((openSlot, openLeg)) {
       (final slotId?, _) => StopDetailPanel(
         tripId: _tripId,
@@ -254,7 +268,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
         : Align(
             alignment: Alignment.centerLeft,
             child: SizedBox(
-              width: 440,
+              width: _detailsWidth,
               height: double.infinity,
               child: Material(
                 color: theme.colorScheme.surface,
@@ -265,6 +279,21 @@ class _TripScreenState extends ConsumerState<TripScreen> {
               ),
             ),
           );
+    // On wide screens the map is always there; on phones from the first
+    // time it is shown. Kept once built, also when the window narrows.
+    _mapBuilt = _mapBuilt || wide;
+    final map = TripMap(
+      key: _map,
+      days: days,
+      segments: segments,
+      day: day,
+      selectedSlot: wide ? openSlot : null,
+      selectedLeg: wide ? openLeg : null,
+      coveredLeft: wide && panel != null ? _detailsWidth : 0,
+      onOpenStop: (stop) => _openStop(stop, day, currency),
+      onOpenDay: _selectDay,
+    );
+    final mapAndDetails = Stack(fit: StackFit.expand, children: [map, details]);
 
     return Scaffold(
       appBar: AppBar(
@@ -301,17 +330,23 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       ),
       body: SafeArea(
         child: switch (size) {
-          // Phone: the days as chips above the day.
+          // Phone: the days as chips above the day, or above the map.
           WindowSize.compact => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               daySelector,
               const Divider(),
-              Expanded(child: dayView),
+              Expanded(
+                child: IndexedStack(
+                  index: _mapShown ? 1 : 0,
+                  sizing: StackFit.expand,
+                  children: [dayView, if (_mapBuilt) map],
+                ),
+              ),
             ],
           ),
           // Tablet or narrow window: the day with its chips, and beside it
-          // the details of a stop (docs/DESIGN.md, section 7).
+          // the map (docs/DESIGN.md, section 7).
           WindowSize.medium => Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -327,10 +362,10 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                 ),
               ),
               const VerticalDivider(width: 1),
-              Expanded(child: details),
+              Expanded(child: mapAndDetails),
             ],
           ),
-          // Desktop: days, day and details side by side.
+          // Desktop: days, day and map side by side.
           WindowSize.expanded => Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -345,17 +380,43 @@ class _TripScreenState extends ConsumerState<TripScreen> {
               const VerticalDivider(width: 1),
               SizedBox(width: _dayColumnWidth, child: dayView),
               const VerticalDivider(width: 1),
-              Expanded(child: details),
+              Expanded(child: mapAndDetails),
             ],
           ),
         },
       ),
-      floatingActionButton: FloatingActionButton(
-        key: const Key('addStop'),
-        tooltip: l10n.stopAdd,
-        onPressed: () => _dayView.currentState?.addStop(),
-        child: const Icon(Icons.add_rounded),
-      ),
+      bottomNavigationBar: wide
+          ? null
+          : NavigationBar(
+              selectedIndex: _mapShown ? 1 : 0,
+              onDestinationSelected: (index) => setState(() {
+                _mapShown = index == 1;
+                _mapBuilt = _mapBuilt || _mapShown;
+              }),
+              destinations: [
+                NavigationDestination(
+                  key: const Key('tripTabDays'),
+                  icon: const Icon(Icons.view_agenda_outlined),
+                  selectedIcon: const Icon(Icons.view_agenda_rounded),
+                  label: l10n.tripDays,
+                ),
+                NavigationDestination(
+                  key: const Key('tripTabMap'),
+                  icon: const Icon(Icons.map_outlined),
+                  selectedIcon: const Icon(Icons.map_rounded),
+                  label: l10n.screenMap,
+                ),
+              ],
+            ),
+      // On phones the "+" belongs to the days, not to the map.
+      floatingActionButton: !wide && _mapShown
+          ? null
+          : FloatingActionButton(
+              key: const Key('addStop'),
+              tooltip: l10n.stopAdd,
+              onPressed: () => _dayView.currentState?.addStop(),
+              child: const Icon(Icons.add_rounded),
+            ),
       floatingActionButtonLocation: switch (size) {
         WindowSize.compact => FloatingActionButtonLocation.endFloat,
         // At the bottom of the day column, not at the far right.

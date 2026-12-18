@@ -124,7 +124,7 @@
   },
   "screenMap": "Map",
   "@screenMap": {
-    "description": "Name of screen S06: the map with stops, routes and layers. Short, it is a title."
+    "description": "Name of the map of a trip (screen S06), and of its tab at the bottom of the trip on phones. Short, it is a title."
   },
   "screenEditRoute": "Edit route",
   "@screenEditRoute": {
@@ -1584,6 +1584,122 @@
       "service": {
         "type": "String",
         "example": "Valhalla (FOSSGIS)"
+      }
+    }
+  },
+  "mapViewDay": "Day",
+  "@mapViewDay": {
+    "description": "On the map, a two-way switch: show only the day open in the list. Short."
+  },
+  "mapViewTrip": "Trip",
+  "@mapViewTrip": {
+    "description": "On the map, a two-way switch: show every day of the trip, the open one highlighted. Short."
+  },
+  "mapZoomIn": "Zoom in",
+  "@mapZoomIn": {
+    "description": "Button of the map (tooltip and screen readers): zoom in."
+  },
+  "mapZoomOut": "Zoom out",
+  "@mapZoomOut": {
+    "description": "Button of the map (tooltip and screen readers): zoom out."
+  },
+  "mapFrameDay": "Fit the day",
+  "@mapFrameDay": {
+    "description": "Button of the map (tooltip and screen readers): move the map so that every stop of the day is in view."
+  },
+  "mapFrameTrip": "Fit the trip",
+  "@mapFrameTrip": {
+    "description": "Button of the map (tooltip and screen readers): move the map so that every stop of the trip is in view."
+  },
+  "mapOffline": "Offline: only the areas already seen are shown",
+  "@mapOffline": {
+    "description": "Label on the map when the device has no connection: the map shows only the areas seen before, kept on the device."
+  },
+  "mapUnavailableOffline": "Map not available offline: open it once with a connection",
+  "@mapUnavailableOffline": {
+    "description": "In place of the map, when it was never opened with a connection: nothing of it is on the device yet. The stops still show on a plain background."
+  },
+  "mapUnavailable": "Map not available: the service is not answering",
+  "@mapUnavailable": {
+    "description": "In place of the map, when the map service sent nothing usable. The stops still show on a plain background."
+  },
+  "mapUnplaced": "{count, plural, =1{1 stop without a position} other{{count} stops without a position}}",
+  "@mapUnplaced": {
+    "description": "On the map: how many stops of the day are not on it, because they have no position (no place chosen).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mapStraightLegend": "Dashed: as the crow flies, not the road",
+  "@mapStraightLegend": {
+    "description": "Small label on the map when it shows a dashed line: that leg has no route calculated, the line goes straight from stop to stop."
+  },
+  "mapStopLabel": "Stop {number}: {name}",
+  "@mapStopLabel": {
+    "description": "Screen readers, on a marker of the map: the stop number [number] of the open day, named [name].",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String",
+        "example": "Uffizi"
+      }
+    }
+  },
+  "mapOtherDayStopLabel": "Day {day}, stop {number}: {name}",
+  "@mapOtherDayStopLabel": {
+    "description": "Screen readers, on a marker of another day in the map of the trip: stop [number] of day [day], named [name]. Tapping it opens that day.",
+    "placeholders": {
+      "day": {
+        "type": "int"
+      },
+      "number": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String",
+        "example": "Uffizi"
+      }
+    }
+  },
+  "mapGroupLabel": "{count, plural, =1{1 stop here} other{{count} stops here}}: {names}",
+  "@mapGroupLabel": {
+    "description": "Screen readers, on a marker that stands for stops close to each other: how many, then their names separated by commas. Tapping it asks which one.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String",
+        "example": "Duomo, Uffizi"
+      }
+    }
+  },
+  "mapChooseStop": "Which stop?",
+  "@mapChooseStop": {
+    "description": "Title of the list shown after tapping a marker that stands for stops close to each other."
+  },
+  "mapDayLabel": "Map of day {day}, {count, plural, =0{no stops} =1{1 stop} other{{count} stops}}",
+  "@mapDayLabel": {
+    "description": "Screen readers: the map, showing day [day] and how many of its stops are on it.",
+    "placeholders": {
+      "day": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mapTripLabel": "Map of the trip, {count, plural, =0{no stops} =1{1 stop} other{{count} stops}}",
+  "@mapTripLabel": {
+    "description": "Screen readers: the map, showing every day of the trip and how many stops are on it.",
+    "placeholders": {
+      "count": {
+        "type": "int"
       }
     }
   }

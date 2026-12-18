@@ -115,4 +115,5 @@ L'elenco completo, con il motivo di ognuna, è nei **punti aperti** di [`DECISIO
 | Beta (M6) | Email di contatto pubblica del progetto; avviso su GitHub Discussions di Valhalla |
 | 1.0 (M7) | Contatto privato per il codice di condotta |
 | Inizio della Fase 2 | Provare OneDrive e Dropbox con due account; scegliere la tecnologia del Sync Server; scegliere il formato delle mappe offline; chiedere a OpenFreeMap degli estratti regionali |
+| Inizio di F2.8 | Provare `flutter_map_vector_tiles` come la Prova 1 (telefono, stili OpenFreeMap online e offline); ricontrollare Mapigrade |
 | Fase 3 (F3.3) | Licenza delle tabelle dei pedaggi; dati sulle vignette per paese |

@@ -20,9 +20,10 @@ void main() {
   );
 
   test('the scaffolding lists the screens that are still placeholders', () {
-    // S01-S04 and S20 (settings) are real since milestone M3, S05 since M4.
+    // S01-S04 and S20 (settings) are real since milestone M3, S05 and S06
+    // (the map, in the screen of the trip) since M4.
     expect(scaffoldEntries.map((entry) => entry.code), [
-      for (var n = 6; n <= 21; n++)
+      for (var n = 7; n <= 21; n++)
         if (n != 20) 'S${n.toString().padLeft(2, '0')}',
     ]);
   });
