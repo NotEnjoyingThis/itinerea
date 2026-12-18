@@ -996,6 +996,125 @@ void main() {
       expect(find.byType(StopDetailPanel), findsNothing);
     });
 
+    group('details close with what they show', () {
+      // Before, a stop that left the day from the menu, or a leg whose
+      // stops a reorder parted, left the details open and empty.
+      late ({EntityId trip, List<DaySummary> days}) trip;
+      late List<EntityId> slots;
+
+      Future<void> open(WidgetTester tester) async {
+        trip = await createTrip(
+          days: 2,
+          stopsPerDay: [
+            ['Uffizi', 'Pranzo', 'Duomo'],
+          ],
+        );
+        slots = [
+          for (final stop in await (await stops()).stopsOfDay(trip.days[0].id))
+            stop.slotId,
+        ];
+        await openTrip(tester, trip.trip, size: _desktop);
+      }
+
+      Finder row(int index) => find.byKey(Key('stop-${slots[index].value}'));
+
+      Future<void> openLeg(WidgetTester tester, int from) async {
+        final (a, b) = (slots[from].value, slots[from + 1].value);
+        await tapKey(tester, 'leg-$a-$b');
+        expect(find.byType(LegPanel), findsOneWidget);
+      }
+
+      Future<void> fromMenu(WidgetTester tester, int index, String key) async {
+        await tester.longPress(row(index));
+        await tester.pumpAndSettle();
+        await tapKey(tester, key);
+      }
+
+      testWidgets('a stop moved from the menu', (tester) async {
+        await open(tester);
+        await tester.tap(row(1));
+        await tester.pumpAndSettle();
+        expect(find.byType(StopDetailPanel), findsOneWidget);
+
+        await fromMenu(tester, 1, 'menuMoveStop');
+        await tapKey(tester, 'moveToDay-2');
+
+        expect(find.byType(StopDetailPanel), findsNothing);
+        expect(await storedNames(trip.days[1]), ['Pranzo']);
+      });
+
+      testWidgets('a leg to a stop moved from the menu', (tester) async {
+        await open(tester);
+        await openLeg(tester, 1);
+
+        await fromMenu(tester, 1, 'menuMoveStop');
+        await tapKey(tester, 'moveToDay-2');
+
+        expect(find.byType(LegPanel), findsNothing);
+      });
+
+      testWidgets('a stop deleted from the menu', (tester) async {
+        await open(tester);
+        await tester.tap(row(1));
+        await tester.pumpAndSettle();
+
+        await fromMenu(tester, 1, 'menuDeleteStop');
+
+        expect(find.byType(StopDetailPanel), findsNothing);
+        expect(await storedNames(trip.days[0]), ['Uffizi', 'Duomo']);
+      });
+
+      testWidgets('a leg whose stops a reorder parts', (tester) async {
+        await open(tester);
+        await openLeg(tester, 1);
+
+        // Duomo goes first: Pranzo and Duomo are no longer neighbours.
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byKey(Key('drag-${slots[2].value}'))),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        for (var step = 0; step < 20; step++) {
+          await gesture.moveBy(const Offset(0, -12));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(shownNames(tester), ['Duomo', 'Uffizi', 'Pranzo']);
+        expect(find.byType(LegPanel), findsNothing);
+      });
+
+      testWidgets('they stay if "Move to…" is cancelled, and come back with '
+          '"Restore"', (tester) async {
+        await open(tester);
+        await tester.tap(row(1));
+        await tester.pumpAndSettle();
+
+        await tapKey(tester, 'stopMove');
+        // Away from the list of days: the sheet closes, nothing moves.
+        await tester.tapAt(const Offset(720, 20));
+        await tester.pumpAndSettle();
+        expect(find.byType(StopDetailPanel), findsOneWidget);
+
+        await tapKey(tester, 'stopDelete');
+        expect(find.byType(StopDetailPanel), findsNothing);
+        await tester.tap(find.text('Restore'));
+        await tester.pumpAndSettle();
+        expect(find.byType(StopDetailPanel), findsOneWidget);
+        expect(await storedNames(trip.days[0]), ['Uffizi', 'Pranzo', 'Duomo']);
+      });
+
+      testWidgets('but not a leg whose stops stay neighbours', (tester) async {
+        await open(tester);
+        await openLeg(tester, 0);
+
+        await fromMenu(tester, 2, 'menuDeleteStop');
+
+        expect(find.byType(LegPanel), findsOneWidget);
+      });
+    });
+
     testWidgets('details of a day the trip no longer has close', (
       tester,
     ) async {

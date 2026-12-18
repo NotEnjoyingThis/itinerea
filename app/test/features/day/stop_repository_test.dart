@@ -116,6 +116,39 @@ void main() {
     Future<DayStop> stopOf(EntityId slotId) async =>
         (await stops.stopsOfDay(day)).firstWhere((s) => s.slotId == slotId);
 
+    test(
+      'a stop, and a leg to or from it, are in the day while it is',
+      () async {
+        final [uffizi, pranzo, duomo] = [
+          for (final name in ['Uffizi', 'Pranzo', 'Duomo']) await add(name),
+        ];
+        var inDay = await stops.stopsOfDay(day);
+
+        expect(inDay.hasStop(pranzo), isTrue);
+        // A leg joins two neighbouring stops, in their order.
+        expect(inDay.hasLeg(uffizi, pranzo), isTrue);
+        expect(inDay.hasLeg(pranzo, duomo), isTrue);
+        expect(inDay.hasLeg(pranzo, uffizi), isFalse);
+        expect(inDay.hasLeg(uffizi, duomo), isFalse);
+        // Nothing comes after the last stop.
+        expect(inDay.hasLeg(duomo, uffizi), isFalse);
+
+        await stops.moveStop(pranzo, toDayId: otherDay, toIndex: 0);
+        inDay = await stops.stopsOfDay(day);
+
+        expect(inDay.hasStop(pranzo), isFalse);
+        expect(inDay.hasLeg(uffizi, pranzo), isFalse);
+        expect(inDay.hasLeg(uffizi, duomo), isTrue);
+
+        await stops.deleteStop(duomo);
+        inDay = await stops.stopsOfDay(day);
+
+        expect(inDay.hasStop(duomo), isFalse);
+        expect(inDay.hasLeg(uffizi, duomo), isFalse);
+        expect(const <DayStop>[].hasLeg(uffizi, duomo), isFalse);
+      },
+    );
+
     test('a free stop has a name, one hour and nothing else', () async {
       final slot = await add('  Pranzo  ');
 
