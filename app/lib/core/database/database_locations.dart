@@ -44,6 +44,12 @@ class DatabaseLocations {
   Directory get attachmentsFolder =>
       Directory(_join(dataFolder, 'attachments'));
 
+  /// Folder of the style of the base map (F1.7): it can be downloaded again.
+  Directory get mapStyleFolder => Directory(_join(cacheFolder, 'map_style'));
+
+  /// Folder of the tiles of the base map seen so far (F1.7).
+  Directory get mapTilesFolder => Directory(_join(cacheFolder, 'map_tiles'));
+
   /// Opens the database of trips and personal data.
   DataDatabase openData() =>
       DataDatabase(NativeDatabase.createInBackground(dataDatabaseFile));

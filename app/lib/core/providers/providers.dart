@@ -32,8 +32,7 @@ enum PoiLayer {
   attractions,
 }
 
-/// Online base map (default: OpenFreeMap).
-// TODO(M4 F1.7): vector map in raster mode (PRD 16.3, prototype 1).
+/// Online base map (default: OpenFreeMap, openfreemap_map.dart).
 abstract interface class MapTileProvider implements ServiceProvider {
   /// Address of the style for the light or the dark theme.
   Uri styleUrl({required bool dark});

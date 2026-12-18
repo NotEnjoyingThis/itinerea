@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Accessibility of the screens of M3 and M4 (PRD T7, S01-S05 and their
+// Accessibility of the screens of M3 and M4 (PRD T7, S01-S06 and their
 // sheets):
 // targets to touch, labels and contrast in both themes, and no overflow
 // with system text at 200%, on a small phone and on a desktop. The whole
@@ -21,6 +21,7 @@ import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/plans_sheet.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/map/trip_map.dart';
 import 'package:itinerea/features/routes/leg_panel.dart';
 import 'package:itinerea/features/routes/route_preferences.dart';
 import 'package:itinerea/features/settings/settings_screen.dart';
@@ -227,6 +228,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// The map of the trip: one tap away on a phone, beside the day on wider
+  /// screens.
+  Future<void> showMap(WidgetTester tester) async {
+    await openTrip(tester);
+    if (find.byKey(const Key('tripTabMap')).evaluate().isNotEmpty) {
+      await tapKey(tester, 'tripTabMap');
+    }
+    expect(find.byType(TripMap), findsOneWidget);
+  }
+
   Future<void> openDetails(WidgetTester tester) async {
     await openTrip(tester);
     await reach(tester, find.text('Galleria degli Uffizi'));
@@ -266,6 +277,17 @@ void main() {
       expect(find.byKey(const Key('dayRoutesStopped')), findsOneWidget);
     },
     'stop details': openDetails,
+    'map of the day': showMap,
+    'map of the trip': (tester) async {
+      await showMap(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('mapView')),
+          matching: find.text('Viaggio'),
+        ),
+      );
+      await tester.pumpAndSettle();
+    },
     'leg details, calculated route': (tester) async {
       await openTrip(tester);
       final leg = find.byKey(Key('leg-${sanMarco.value}-${cena.value}'));

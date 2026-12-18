@@ -36,16 +36,34 @@ class ServiceFailure implements Exception {
       'ServiceFailure(${kind.name}${detail == null ? '' : ': $detail'})';
 }
 
-/// The answer of a service: status code and text of the body.
+/// The answer of a service: status code and body.
 class TransportResponse {
-  /// Creates an answer.
-  const TransportResponse(this.status, this.body);
+  /// Creates an answer with a text [body].
+  const TransportResponse(this.status, String body) : _content = body;
+
+  /// Creates an answer with the [bytes] of its body, as they arrived.
+  const TransportResponse.bytes(this.status, Uint8List bytes)
+    : _content = bytes;
 
   /// HTTP status code.
   final int status;
 
+  /// The body, as text or as bytes.
+  final Object _content;
+
   /// Body, decoded as UTF-8.
-  final String body;
+  String get body => switch (_content) {
+    final String text => text,
+    final Uint8List bytes => utf8.decode(bytes, allowMalformed: true),
+    _ => '',
+  };
+
+  /// Body as bytes: for data that is not text, such as the tiles of a map.
+  Uint8List get bytes => switch (_content) {
+    final Uint8List bytes => bytes,
+    final String text => utf8.encode(text),
+    _ => Uint8List(0),
+  };
 
   /// The body as JSON, for a successful answer.
   ///
@@ -114,8 +132,9 @@ class IoHttpTransport implements HttpTransport {
     }
     try {
       final request = await _client.getUrl(uri).timeout(timeout);
-      headers.forEach(request.headers.set);
+      // JSON unless the caller asks for something else, such as a tile.
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      headers.forEach(request.headers.set);
       final response = await request.close().timeout(timeout);
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in response.timeout(timeout)) {
@@ -127,10 +146,7 @@ class IoHttpTransport implements HttpTransport {
           );
         }
       }
-      return TransportResponse(
-        response.statusCode,
-        utf8.decode(bytes.takeBytes(), allowMalformed: true),
-      );
+      return TransportResponse.bytes(response.statusCode, bytes.takeBytes());
     } on SocketException catch (error) {
       throw ServiceFailure(ServiceFailureKind.noConnection, error.message);
     } on HandshakeException catch (error) {
