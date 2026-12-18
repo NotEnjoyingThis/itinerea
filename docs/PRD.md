@@ -1864,7 +1864,7 @@ Limiti trovati:
 
 Proposta: tenere `flutter_map` + `vector_map_tiles` 9 beta in modalità `raster` per M4; riprovare su un telefono Android reale all'inizio di M4, con il requisito T2 in mente; tenere `maplibre` come piano B.
 
-**Prova 1 bis — M4, passo 1 — 05/12/2026 — in corso**
+**Prova 1 bis — M4, passo 1 — 05–18/12/2026 — funziona con limiti**
 
 Obiettivo: rimisurare la mappa su un telefono Android vero, con `flutter_map` 8.4.0 (uscito il 01/12/2026) e `vector_map_tiles` 9.0.0-beta.13, ancora l'ultima versione utilizzabile: la 10.0.0-beta richiede `latlong2` ^0.9. Poi confrontarla con `maplibre` 0.4.1, che dal 18/11/2026 funziona anche su Windows, Linux e macOS. Criteri di esclusione di `maplibre` decisi dall'utente: la libreria nativa deve compilarsi dal sorgente per F-Droid, e deve esserci un piano di riserva per i PC senza Vulkan.
 
@@ -1872,10 +1872,17 @@ Obiettivo: rimisurare la mappa su un telefono Android vero, con `flutter_map` 8.
 
 | Misura | Windows (PC di sviluppo) | Telefono Android vero | Linux (runner CI, senza scheda grafica) |
 |---|---|---|---|
-| Caricamento dello stile | 0,40–0,55 s | da misurare | 0,16–0,34 s |
-| Spostamento | 55 fps, nessun fotogramma oltre 16 ms | da misurare | 21 fps |
-| Zoom continuo | 55 fps | da misurare | 33 fps |
-| Memoria del processo (inizio → fine) | 149 → 218 MB | da misurare | 602 → 1.024 MB |
+| Caricamento dello stile | 0,40–0,55 s | 0,53–0,64 s | 0,16–0,34 s |
+| Spostamento | 55 fps, nessun fotogramma oltre 16 ms | 77 fps; 91 fotogrammi su 771 oltre 16 ms, 50 oltre 33 ms | 21 fps |
+| Zoom continuo | 55 fps | 100 fps; 73 fotogrammi su 798 oltre 16 ms, 15 oltre 33 ms | 33 fps |
+| Memoria del processo (inizio → fine) | 149 → 218 MB | 236 → 251 MB | 602 → 1.024 MB |
+
+**Il telefono (misura del 18/12/2026, build `profile`):** Android 16, chip Qualcomm SM6375 (serie Snapdragon 695, la fascia media del 2022: vicino al telefono di riferimento di T2), schermo fino a 144 Hz, per questo i fps superano 60. Il tempo di un fotogramma va dal suo inizio alla fine del disegno:
+- in spostamento la mediana è 6,5 ms e il 90° percentile 19 ms; il disegno più lento arriva a 83 ms;
+- in zoom la mediana è 4,9 ms e il 90° percentile 16 ms;
+- i fotogrammi oltre 33 ms sono scatti visibili: 5 al secondo in spostamento continuo, 2 in zoom;
+- la memoria resta vicina a quella di Windows, lontana dal gigabyte del runner Linux;
+- anche qui il pacchetto lancia eccezioni "Cancelled" (13 nella misura): nell'app sono intercettate (decisione del 18/12/2026).
 
 **Griglia di sfondo di `flutter_map` 8.4.** La nuova versione disegna di default una griglia sotto i livelli (`MapOptions.backgroundGridOptions`). Sotto la mappa vettoriale non si vede, ma rallenta il disegno:
 - Windows: con la griglia 51 fps e 60 fotogrammi oltre 16 ms in 10 s di spostamento; senza, 55 fps e nessuno;
@@ -1898,6 +1905,8 @@ Cosa dicono la documentazione e il codice di `maplibre` 0.4.1, letti il 05/12/20
 - **User-Agent:** la documentazione del plugin dice "Headers that the platform manages, such as `Host`, `User-Agent` or `Range`, can't be set". La C API ha l'opzione `user_agent`, ma il plugin non la espone. È in conflitto con 5.4 (User-Agent identificativo in ogni richiesta) e con le condizioni di OpenFreeMap per i download offline (5.6).
 
 **Deciso dall'utente (06/12/2026): `maplibre` è escluso.** Si resta su `flutter_map` + `vector_map_tiles` 9.0.0-beta.13 in modalità `raster`, con versione fissata; R14 resta aperto. `maplibre` si riconsidera all'inizio di F2.8, solo se valgono tre condizioni: lo User-Agent si può impostare; c'è una riserva per i PC senza Vulkan; la compilazione della libreria nativa dal sorgente è stata provata.
+
+**Esito (18/12/2026):** sul telefono vero la mappa in modalità `raster` scorre in media oltre 60 fps e usa poca memoria, ma in spostamento continuo ha circa 5 scatti al secondo: funziona con limiti, come in M1. Si resta sulla scelta del 06/12/2026 e R14 resta aperto. **La misura su un PC Linux con scheda grafica passa alla beta (M6)** (decisione dell'utente del 18/12/2026): la fa un tester, con la misura automatica del prototipo. Fino ad allora valgono i numeri della CI, senza scheda grafica.
 
 **Prova 2 — Mappa offline di una piccola regione (R3, R15) — 13/11/2026 — funziona con limiti; strada da decidere**
 
