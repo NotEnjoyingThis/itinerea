@@ -480,6 +480,54 @@
   "@tripTimezoneOfTrip": {
     "description": "Menu entry that changes the time zone of the whole trip."
   },
+  "routePreferences": "Route preferences",
+  "@routePreferences": {
+    "description": "Title of the preferences used to calculate routes by car and by motorbike: menu entry of the trip, its panel, and the section in the details of a leg."
+  },
+  "routeFastest": "Fastest",
+  "@routeFastest": {
+    "description": "Route preference: the fastest route."
+  },
+  "routeCurvy": "Curvy",
+  "@routeCurvy": {
+    "description": "Route preference by motorbike: a route with more bends, slower than the fastest."
+  },
+  "routeCurvyMotorbikeOnly": "Curvy: only by motorbike for now",
+  "@routeCurvyMotorbikeOnly": {
+    "description": "Note under the route preferences of a leg by car: curvy routes are not available by car yet."
+  },
+  "routeAvoidHighways": "Avoid motorways",
+  "@routeAvoidHighways": {
+    "description": "Route preference: avoid motorways if possible."
+  },
+  "routeAvoidTolls": "Avoid tolls",
+  "@routeAvoidTolls": {
+    "description": "Route preference: avoid toll roads if possible."
+  },
+  "routeAvoidFerries": "Avoid ferries",
+  "@routeAvoidFerries": {
+    "description": "Route preference: avoid ferries if possible."
+  },
+  "routePreferencesOfTrip": "Same as the trip",
+  "@routePreferencesOfTrip": {
+    "description": "In the details of a leg: its route preferences are those of the trip. Also the button that makes them so again."
+  },
+  "routePreferencesOwn": "Only for this leg",
+  "@routePreferencesOwn": {
+    "description": "In the details of a leg: its route preferences are its own, not those of the trip."
+  },
+  "tripRoutePreferencesHint": "For legs by car and by motorbike. Their routes are calculated again when you open their day.",
+  "@tripRoutePreferencesHint": {
+    "description": "Note in the route preferences of the trip: which legs they apply to, and when routes are calculated again."
+  },
+  "routeAvoidHint": "Preferences, not bans: when there is no other way, the leg says so.",
+  "@routeAvoidHint": {
+    "description": "Note under the \"avoid\" preferences: a route may still use such roads, and then its leg shows a warning."
+  },
+  "tripRoutePreferencesCurvy": "Curvy routes are chosen leg by leg, by motorbike.",
+  "@tripRoutePreferencesCurvy": {
+    "description": "Note in the route preferences of the trip: the curvy preference is set in the details of each leg by motorbike."
+  },
   "dayMenu": "Day options",
   "@dayMenu": {
     "description": "Tooltip of the menu of a day."
@@ -1394,6 +1442,38 @@
         "example": "12 km"
       }
     }
+  },
+  "legRouteAvoidNotKept": "{road, select, highways{Uses a motorway anyway ({distance})} tolls{Uses toll roads anyway ({distance})} other{Uses a ferry anyway ({distance})}}",
+  "@legRouteAvoidNotKept": {
+    "description": "Warning: the route of a leg still uses a kind of road the user asked to avoid, because there was no other way the routing service liked. The road is highways, tolls or ferries; the distance is how much of the route is on it.",
+    "placeholders": {
+      "road": {
+        "type": "String",
+        "example": "highways"
+      },
+      "distance": {
+        "type": "String",
+        "example": "12 km"
+      }
+    }
+  },
+  "legRouteCurvyExtra": "+{duration} compared with the fastest",
+  "@legRouteCurvyExtra": {
+    "description": "How much longer a curvy route by motorbike takes than the fastest one.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "1 h 21"
+      }
+    }
+  },
+  "legRouteCurvyMissing": "No curvy route available: this is the fastest",
+  "@legRouteCurvyMissing": {
+    "description": "Warning: the user chose a curvy route by motorbike, but the routing service gave none; the route shown is the fastest one."
+  },
+  "legRouteCurvyRetry": "Try curvy again",
+  "@legRouteCurvyRetry": {
+    "description": "Button that asks the routing service again for a curvy route by motorbike."
   },
   "legRouteTooLong": "Too long for the service: add a stop in between",
   "@legRouteTooLong": {

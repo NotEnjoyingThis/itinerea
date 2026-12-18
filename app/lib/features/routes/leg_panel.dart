@@ -20,6 +20,7 @@ import '../day/stop_detail_panel.dart' show formatDuration;
 import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import 'day_routes.dart';
+import 'route_preferences.dart';
 
 /// Details of a leg (S05): its means, its calculated route (F1.5), its
 /// duration and, for a means with a timetable, its departure, each saved as
@@ -27,8 +28,7 @@ import 'day_routes.dart';
 ///
 /// Shown as a panel from the bottom on phones and beside the day on wide
 /// screens, like the details of a stop (PRD 7.1).
-// TODO(M4 F1.5): route preferences (step 3b), alternatives and "Edit route"
-// (step 5), "Open in…" (step 7).
+// TODO(M4 F1.5): alternatives and "Edit route" (step 5), "Open in…" (step 7).
 class LegPanel extends ConsumerWidget {
   /// Creates the details of the leg from [fromSlotId] to [toSlotId] of
   /// [dayId], a day of [segment].
@@ -239,6 +239,22 @@ class LegPanel extends ConsumerWidget {
               onUseCalculated: () => change((legs) => legs.clearDuration(leg)),
             ),
           ],
+          if (mode == LegMode.car || mode == LegMode.motorbike) ...[
+            const SizedBox(height: 20),
+            LegRoutePreferences(
+              key: const Key('legRoutePreferences'),
+              leg: leg,
+              mode: mode!,
+              onChange: (profile) => change(
+                (legs) => legs.setRouteProfile(
+                  tripId: tripId,
+                  dayId: dayId,
+                  leg: leg,
+                  profile: profile,
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           // A wrap: with large text the label goes under "Duration".
           Wrap(
@@ -399,10 +415,9 @@ class _RouteSection extends StatelessWidget {
             Text(
               l10n.legRouteDuration(formatDuration(l10n, route.durationMin)),
             ),
-            if (route.unpavedM > 0)
-              WarningLine(
-                l10n.legRouteUnpaved(formatDistance(l10n, route.unpavedM)),
-              ),
+            if (curvyExtraText(l10n, route) case final extra?) Text(extra),
+            for (final warning in routeWarnings(l10n, route))
+              WarningLine(warning),
             const SizedBox(height: 4),
             Text(
               l10n.legRouteSource(
@@ -422,6 +437,12 @@ class _RouteSection extends StatelessWidget {
                   key: const Key('legRouteRetry'),
                   onPressed: onRecalculate,
                   child: Text(l10n.retry),
+                )
+              else if (!calculating && (route?.curvyMissing ?? false))
+                TextButton(
+                  key: const Key('legRouteCurvyRetry'),
+                  onPressed: onRecalculate,
+                  child: Text(l10n.legRouteCurvyRetry),
                 )
               else if (!calculating && outdated)
                 TextButton(

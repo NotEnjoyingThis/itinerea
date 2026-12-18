@@ -70,11 +70,11 @@ final dayRoutesProvider = NotifierProvider.autoDispose
 /// Calculates by itself the routes of the open day (decision of
 /// 05/12/2026): the legs on foot, by car, by motorbike and by bicycle
 /// between stops with coordinates, without a route that fits or one edited
-/// by hand. One request at a time, one try per leg while the day stays
-/// open. No connection or a busy service stop it until "Retry"; an error of
-/// the service stays on its leg. In the background no request starts (the
-/// one under way ends and is saved); back in the foreground it starts again
-/// as when the day is opened.
+/// by hand. One request at a time; a request that fails is not tried again
+/// while the day stays open. No connection or a busy service stop it until
+/// "Retry"; an error of the service stays on its leg. In the background no
+/// request starts (the one under way ends and is saved); back in the
+/// foreground it starts again as when the day is opened.
 class DayRoutes extends Notifier<DayRoutesState> {
   /// Creates the calculation of [day].
   DayRoutes(this.day);
@@ -82,7 +82,8 @@ class DayRoutes extends Notifier<DayRoutesState> {
   /// The day whose routes are calculated.
   final OpenDay day;
 
-  /// Requests tried since the day was opened.
+  /// Requests tried since the day was opened and not answered with a route
+  /// now saved.
   final Set<RouteRequest> _tried = {};
 
   /// Requests stopped by the connection or a busy service, for "Retry".
@@ -219,10 +220,11 @@ class DayRoutes extends Notifier<DayRoutesState> {
         from: request.from,
         to: request.to,
         mode: request.mode,
+        profile: request.profile,
       );
       if (_closed) return;
       final repository = await ref.read(legRepositoryProvider.future);
-      final saved = await repository.saveRoute(
+      await repository.saveRoute(
         tripId: day.tripId,
         dayId: day.dayId,
         leg: leg,
@@ -231,13 +233,16 @@ class DayRoutes extends Notifier<DayRoutesState> {
           mode: request.mode,
           provider: routing.id,
           now: DateTime.now(),
+          profile: request.profile,
         ),
         replaceEdited: asked,
       );
       if (_closed) return;
-      // Refused because the leg changed meanwhile: a try with the leg of
-      // now, which the memory of the service answers without a request.
-      if (!saved) _tried.remove(request);
+      // Saved, the route fits until the leg changes: if it comes back to
+      // this request (an old means, old preferences), it is calculated
+      // again. Refused because the leg changed meanwhile: a try with the
+      // leg of now. The memory of the service answers both, mostly.
+      _tried.remove(request);
       // Its status goes when the day is read again.
       ref.invalidate(dayLegsProvider(day.dayId));
       return;

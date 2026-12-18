@@ -13,6 +13,7 @@ import '../day/leg_repository.dart';
 import '../day/stop_detail_panel.dart';
 import '../day/stop_repository.dart';
 import '../routes/leg_panel.dart';
+import '../routes/route_preferences.dart';
 import 'edit_dates_screen.dart';
 import 'timezone_picker_screen.dart';
 import 'trip_list.dart';
@@ -287,6 +288,11 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                 key: const Key('tripChangeTimezone'),
                 value: () => _changeTripTimezone(summary),
                 child: Text(l10n.tripTimezoneOfTrip),
+              ),
+              PopupMenuItem(
+                key: const Key('tripRoutePreferences'),
+                value: () => showTripRoutePreferences(context, _tripId),
+                child: Text(l10n.routePreferences),
               ),
             ],
           ),

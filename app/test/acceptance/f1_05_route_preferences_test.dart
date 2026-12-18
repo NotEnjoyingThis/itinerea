@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Acceptance criteria of F1.5 (PRD 6), on a database in memory, with a
-// routing service that answers when the test says so.
+// Acceptance criteria of F1.5 (PRD 6), on a database in memory, without
+// the network.
 //
-// 1. Route preferences come with the second part of step 3 of M4 (3b).
+// 1. "Avoid motorways" goes to Valhalla, which avoids them if it can (they
+//    are preferences, not bans, PRD 16.3); a route that still uses one
+//    says so. The answers are made up, in the form of Valhalla 3.9.
 // 2. A route edited by hand is never replaced by itself: here it is
 //    prepared in the data, since editing comes with step 5 of M4.
+
+import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,11 +17,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/database_providers.dart';
 import 'package:itinerea/core/database/entity_store.dart';
+import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/route.dart';
 import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/core/net/throttle.dart';
 import 'package:itinerea/core/providers/service_providers.dart';
+import 'package:itinerea/core/providers/valhalla_routing.dart';
 import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/routes/day_routes.dart';
@@ -26,16 +33,111 @@ import 'package:itinerea/features/trips/trip_providers.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 
 import '../support/fake_routing.dart';
+import '../support/fake_transport.dart';
+import '../support/valhalla_samples.dart';
+
+const _florence = Coordinates(lat: 43.7696, lon: 11.2558);
+const _siena = Coordinates(lat: 43.3188, lon: 11.3308);
+const _pisa = Coordinates(lat: 43.7228, lon: 10.3966);
+
+/// A roadtrip of one day by motorbike, in [db], with a stop in each of
+/// [places].
+Future<({EntityId trip, EntityId day})> _motorbikeDay(
+  DataDatabase db,
+  List<(String, Coordinates)> places,
+) async {
+  final trips = TripRepository(await EntityStore.open(db));
+  final trip = await trips.createTrip(
+    const TripDraft(
+      type: SegmentType.roadtrip,
+      vehicleKind: VehicleKind.motorbike,
+      name: 'Toscana',
+      dayCount: 1,
+      timezone: 'Europe/Rome',
+      currency: 'EUR',
+    ),
+  );
+  final day = (await trips.days(trip)).first.id;
+  final stops = StopRepository(await EntityStore.open(db));
+  for (final (name, at) in places) {
+    await stops.addStop(
+      tripId: trip,
+      dayId: day,
+      name: name,
+      place: PlaceSnapshot(name: name, coordinates: at),
+    );
+  }
+  return (trip: trip, day: day);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('F1.5 Routes with preferences', () {
-    test(
-      'with "avoid motorways" on, the calculated route uses no motorway when an alternative exists',
-      () {},
-      skip: 'M4 – F1.5',
-    );
+    test('with "avoid motorways" on, the calculated route uses no motorway '
+        'when an alternative exists; when none does, the leg says '
+        'so', () async {
+      final db = DataDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      Map<String, Object?> asked(Uri uri) =>
+          jsonDecode(uri.queryParameters['json']!) as Map<String, Object?>;
+      // Valhalla: the fastest way to Siena and to Pisa is on the motorway;
+      // without it, Siena has another way, Pisa none.
+      final transport = FakeTransport((uri) {
+        final request = asked(uri);
+        final toPisa = jsonEncode(request['locations']).contains('10.3966');
+        final avoiding = request['costing_options'] != null;
+        return valhallaAnswer(
+          seconds: avoiding && !toPisa ? 5880 : 4245,
+          km: 80,
+          flagged: avoiding && !toPisa ? const {} : const {'highway': 12},
+        );
+      });
+      final container = ProviderContainer(
+        overrides: [
+          dataDatabaseProvider.overrideWith((ref) => db),
+          routingProvider.overrideWithValue(
+            ValhallaRouting(
+              transport: transport,
+              throttle: Throttle(Duration.zero, wait: (_) async {}),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final (:trip, :day) = await _motorbikeDay(db, [
+        ('Firenze', _florence),
+        ('Siena', _siena),
+        ('Pisa', _pisa),
+      ]);
+      // "Avoid motorways" in the route preferences of the trip.
+      final trips = TripRepository(await EntityStore.open(db));
+      await trips.setRouteProfile(
+        trip,
+        const RouteProfile(avoidHighways: true),
+      );
+
+      container.listen(
+        dayRoutesProvider((tripId: trip, dayId: day)),
+        (_, _) {},
+      );
+      await pumpEventQueue();
+
+      expect(transport.requests, hasLength(2));
+      for (final request in transport.requests) {
+        expect(asked(request)['costing_options'], {
+          'motorcycle': {'use_highways': 0},
+        });
+      }
+      final stops = StopRepository(await EntityStore.open(db));
+      final legs = await LegRepository(await EntityStore.open(db))
+          .legsOfDay(day, await stops.stopsOfDay(day));
+      final [toSiena, toPisa] = [for (final leg in legs) leg.route!];
+      expect(toSiena.highwayM, 0);
+      expect(toSiena.durationMin, 98);
+      expect(toSiena.avoidsNotKept, isEmpty);
+      expect(toPisa.avoidsNotKept, [(RouteAvoid.highways, 12000)]);
+    });
 
     test('a route edited by hand stays saved and is recalculated only when '
         'the user asks', () async {
@@ -49,30 +151,11 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      final trips = TripRepository(await EntityStore.open(db));
-      final trip = await trips.createTrip(
-        const TripDraft(
-          type: SegmentType.roadtrip,
-          vehicleKind: VehicleKind.motorbike,
-          name: 'Toscana',
-          dayCount: 1,
-          timezone: 'Europe/Rome',
-          currency: 'EUR',
-        ),
-      );
-      final day = (await trips.days(trip)).first.id;
+      final (:trip, :day) = await _motorbikeDay(db, [
+        ('Firenze', _florence),
+        ('Siena', _siena),
+      ]);
       final stops = StopRepository(await EntityStore.open(db));
-      for (final (name, at) in [
-        ('Firenze', const Coordinates(lat: 43.7696, lon: 11.2558)),
-        ('Siena', const Coordinates(lat: 43.3188, lon: 11.3308)),
-      ]) {
-        await stops.addStop(
-          tripId: trip,
-          dayId: day,
-          name: name,
-          place: PlaceSnapshot(name: name, coordinates: at),
-        );
-      }
       final legs = LegRepository(await EntityStore.open(db));
       Future<DayLeg> theLeg() async =>
           (await legs.legsOfDay(day, await stops.stopsOfDay(day))).single;

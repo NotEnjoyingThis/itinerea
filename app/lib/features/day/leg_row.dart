@@ -70,6 +70,25 @@ String? legRouteProblem(
   LegRouteStatus.failed => l10n.legRouteFailed,
 };
 
+/// The warnings of a calculated [route] (F1.5): unpaved roads, roads it
+/// uses though its preferences avoid them, a curvy route not found.
+List<String> routeWarnings(AppLocalizations l10n, Route route) => [
+  if (route.unpavedM > 0)
+    l10n.legRouteUnpaved(formatDistance(l10n, route.unpavedM)),
+  for (final (road, metres) in route.avoidsNotKept)
+    l10n.legRouteAvoidNotKept(road.name, formatDistance(l10n, metres)),
+  if (route.curvyMissing) l10n.legRouteCurvyMissing,
+];
+
+/// How much longer a curvy [route] takes than the fastest one, if it does.
+String? curvyExtraText(AppLocalizations l10n, Route route) =>
+    switch (route.curvyExtraMin) {
+      final int minutes => l10n.legRouteCurvyExtra(
+        formatDuration(l10n, minutes),
+      ),
+      null => null,
+    };
+
 /// The day [route] was calculated, as the app writes dates.
 String routeDate(BuildContext context, Route route) =>
     DateFormat.yMMMd(Localizations.localeOf(context).toString())
@@ -142,7 +161,7 @@ class LegRow extends StatelessWidget {
             context,
             (clock) => l10n.legDepartsAt(clock(scheduled.departure)),
           ),
-        if (calculated && minutes != null && route != null)
+        if (calculated && minutes != null && route != null) ...[
           Text(
             l10n.legRouteEstimate(
               formatDuration(l10n, minutes),
@@ -152,8 +171,10 @@ class LegRow extends StatelessWidget {
               formatDuration(l10n, minutes),
               formatDistance(l10n, route.distanceM),
             ),
-          )
-        else if (minutes != null)
+          ),
+          if (curvyExtraText(l10n, route) case final extra?)
+            Text(extra, style: quietText),
+        ] else if (minutes != null)
           Text(formatDuration(l10n, minutes))
         else if (status == LegRouteStatus.calculating)
           Text(l10n.legRouteCalculating, style: quietText)
@@ -177,7 +198,9 @@ class LegRow extends StatelessWidget {
           HonestyLabel(l10n.legRouteComputedOn(routeDate(context, route))),
       ],
     ];
-    final unpaved = calculated ? route?.unpavedM ?? 0 : 0;
+    final warnings = calculated && route != null
+        ? routeWarnings(l10n, route)
+        : const <String>[];
     return Material(
       color: selected
           ? theme.colorScheme.surfaceContainerHighest
@@ -233,12 +256,8 @@ class LegRow extends StatelessWidget {
                                       children: facts,
                                     ),
                                     if (problem != null) WarningLine(problem),
-                                    if (unpaved > 0)
-                                      WarningLine(
-                                        l10n.legRouteUnpaved(
-                                          formatDistance(l10n, unpaved),
-                                        ),
-                                      ),
+                                    for (final warning in warnings)
+                                      WarningLine(warning),
                                     for (final warning in scheduled.warnings)
                                       WarningLine.of(context, warning),
                                   ],
