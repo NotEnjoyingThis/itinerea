@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/database_providers.dart';
 import '../../core/models/ids.dart';
+import '../day/leg_repository.dart';
 import '../day/stop_repository.dart';
 import 'trip_list.dart';
 import 'trip_plan.dart';
@@ -37,6 +38,22 @@ final dayStopsProvider = FutureProvider.family<List<DayStop>, EntityId>(
   (ref, dayId) async =>
       (await ref.watch(stopRepositoryProvider.future)).stopsOfDay(dayId),
 );
+
+/// Reads and writes the legs between stops on the database of this device.
+final legRepositoryProvider = FutureProvider<LegRepository>(
+  (ref) async => LegRepository(await ref.watch(entityStoreProvider.future)),
+);
+
+/// The legs between the stops of a day, in order (F1.4). They follow the
+/// stops: read again whenever the stops of the day are.
+final dayLegsProvider = FutureProvider.family<List<DayLeg>, EntityId>((
+  ref,
+  dayId,
+) async {
+  final stops = await ref.watch(dayStopsProvider(dayId).future);
+  return (await ref.watch(legRepositoryProvider.future))
+      .legsOfDay(dayId, stops);
+});
 
 /// The plans (A to D) of a position of a day, by letter (F1.6).
 final stopPlansProvider = FutureProvider.family<List<DayStop>, EntityId>(

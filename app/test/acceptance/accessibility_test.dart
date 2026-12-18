@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Accessibility of the screens of M3 (PRD T7, S01-S04 and their sheets):
+// Accessibility of the screens of M3 and M4 (PRD T7, S01-S06 and their
+// sheets):
 // targets to touch, labels and contrast in both themes, and no overflow
 // with system text at 200%, on a small phone and on a desktop. The whole
 // app on a database in memory.
@@ -11,12 +12,18 @@ import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
+import 'package:itinerea/core/models/route.dart' hide Route;
+import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/features/day/add_stop_sheet.dart';
+import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/plans_sheet.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/map/trip_map.dart';
+import 'package:itinerea/features/routes/leg_panel.dart';
+import 'package:itinerea/features/routes/route_preferences.dart';
 import 'package:itinerea/features/settings/settings_screen.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
@@ -34,10 +41,17 @@ final LocalDate _today = LocalDate(2026, 3, 10);
 void main() {
   late DataDatabase database;
   late EntityId tripId;
+  late EntityId colazione;
   late EntityId uffizi;
+  late EntityId sanMarco;
+  late EntityId cena;
+  late EntityId duomo;
+  late EntityId michelangelo;
 
   /// A day with every kind of row: a fixed time, opening hours, a warning,
-  /// free time, and a stop with an alternative.
+  /// free time, a stop with an alternative, a leg by train, a calculated
+  /// route with its labels and warning, a route the busy service could not
+  /// calculate, and a leg by car with its own route preferences.
   Future<void> createTrip() async {
     final trips = TripRepository(await EntityStore.open(database));
     tripId = await trips.createTrip(
@@ -57,15 +71,16 @@ void main() {
       int minutes = 60,
       LocalTime? fixedAt,
       String? hours,
+      Coordinates? at,
     }) async {
       final slot = await stops.addStop(
         tripId: tripId,
         dayId: day,
         name: name,
         durationMin: minutes,
-        place: hours == null
+        place: hours == null && at == null
             ? null
-            : PlaceSnapshot(name: name, openingHours: hours),
+            : PlaceSnapshot(name: name, openingHours: hours, coordinates: at),
       );
       if (fixedAt != null) {
         final stop = (await stops.stopsOfDay(day))
@@ -75,16 +90,105 @@ void main() {
       return slot;
     }
 
-    await add('Colazione', minutes: 45, fixedAt: const LocalTime(8, 30));
+    colazione = await add(
+      'Colazione',
+      minutes: 45,
+      fixedAt: const LocalTime(8, 30),
+    );
     uffizi = await add(
       'Galleria degli Uffizi',
       minutes: 120,
       hours: 'Tu-Su 08:15-18:30; Mo off',
     );
     await stops.addPlan(tripId: tripId, slotId: uffizi, name: 'Bargello');
-    await add('Museo di San Marco', hours: 'Mo-Su 08:15-10:30');
-    await add('Cena da Mario', fixedAt: const LocalTime(11, 0));
-    await add('Duomo', fixedAt: const LocalTime(16, 0));
+    sanMarco = await add(
+      'Museo di San Marco',
+      hours: 'Mo-Su 08:15-10:30',
+      at: const Coordinates(lat: 43.77845, lon: 11.25880),
+    );
+    cena = await add(
+      'Cena da Mario',
+      fixedAt: const LocalTime(11, 0),
+      at: const Coordinates(lat: 43.77660, lon: 11.25310),
+    );
+    duomo = await add(
+      'Duomo',
+      fixedAt: const LocalTime(16, 0),
+      at: const Coordinates(lat: 43.77311, lon: 11.25598),
+    );
+    michelangelo = await add(
+      'Piazzale Michelangelo',
+      at: const Coordinates(lat: 43.76293, lon: 11.26502),
+    );
+    // A train with a duration and a departure entered by hand: a leg with
+    // every mark (F1.4).
+    final legs = LegRepository(await EntityStore.open(database));
+    Future<DayLeg> train() async =>
+        (await legs.legsOfDay(day, await stops.stopsOfDay(day))).first;
+    await legs.setDuration(
+      tripId: tripId,
+      dayId: day,
+      leg: await train(),
+      mode: LegMode.train,
+      minutes: 15,
+    );
+    await legs.setDepartureTime(await train(), const LocalTime(9, 20));
+    // A route calculated long ago, with unpaved roads (F1.5).
+    final walk = (await legs.legsOfDay(
+      day,
+      await stops.stopsOfDay(day),
+    )).firstWhere((leg) => leg.from.slotId == sanMarco);
+    await legs.saveRoute(
+      tripId: tripId,
+      dayId: day,
+      leg: walk,
+      route: walk.routeOf(
+        const RouteCalculation(
+          geometry: '',
+          durationMin: 12,
+          distanceM: 960,
+          unpavedM: 1240,
+        ),
+        mode: LegMode.walk,
+        provider: 'valhalla-fossgis',
+        now: DateTime.utc(2026, 1, 2),
+      ),
+    );
+    // By car, avoiding tolls for this leg only, on a route that still has
+    // some (F1.5).
+    Future<DayLeg> byCar() async => (await legs.legsOfDay(
+      day,
+      await stops.stopsOfDay(day),
+    )).firstWhere((leg) => leg.from.slotId == duomo);
+    await legs.setMode(
+      tripId: tripId,
+      dayId: day,
+      leg: await byCar(),
+      mode: LegMode.car,
+    );
+    await legs.setRouteProfile(
+      tripId: tripId,
+      dayId: day,
+      leg: await byCar(),
+      profile: const RouteProfile(avoidTolls: true),
+    );
+    final car = await byCar();
+    await legs.saveRoute(
+      tripId: tripId,
+      dayId: day,
+      leg: car,
+      route: car.routeOf(
+        const RouteCalculation(
+          geometry: '',
+          durationMin: 9,
+          distanceM: 3200,
+          tollM: 800,
+        ),
+        mode: LegMode.car,
+        provider: 'valhalla-fossgis',
+        now: DateTime.utc(2026, 3, 9),
+      ),
+    );
   }
 
   setUp(() async {
@@ -124,6 +228,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// The map of the trip: one tap away on a phone, beside the day on wider
+  /// screens.
+  Future<void> showMap(WidgetTester tester) async {
+    await openTrip(tester);
+    if (find.byKey(const Key('tripTabMap')).evaluate().isNotEmpty) {
+      await tapKey(tester, 'tripTabMap');
+    }
+    expect(find.byType(TripMap), findsOneWidget);
+  }
+
   Future<void> openDetails(WidgetTester tester) async {
     await openTrip(tester);
     await reach(tester, find.text('Galleria degli Uffizi'));
@@ -158,8 +272,54 @@ void main() {
       await tapKey(tester, 'newTripNext');
       expect(find.byKey(const Key('newTripCreate')), findsOneWidget);
     },
-    'day': openTrip,
+    'day': (tester) async {
+      await openTrip(tester);
+      expect(find.byKey(const Key('dayRoutesStopped')), findsOneWidget);
+    },
     'stop details': openDetails,
+    'map of the day': showMap,
+    'map of the trip': (tester) async {
+      await showMap(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('mapView')),
+          matching: find.text('Viaggio'),
+        ),
+      );
+      await tester.pumpAndSettle();
+    },
+    'leg details, calculated route': (tester) async {
+      await openTrip(tester);
+      final leg = find.byKey(Key('leg-${sanMarco.value}-${cena.value}'));
+      await reach(tester, leg);
+      await tester.tap(leg);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('legRouteRecalculate')), findsOneWidget);
+    },
+    'leg details by car, route preferences': (tester) async {
+      await openTrip(tester);
+      final leg = find.byKey(Key('leg-${duomo.value}-${michelangelo.value}'));
+      await reach(tester, leg);
+      await tester.tap(leg);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('legRoutePreferences')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('routePreferencesUseTrip')), findsOneWidget);
+    },
+    'route preferences of the trip': (tester) async {
+      await openTrip(tester);
+      await tapKey(tester, 'tripMenu');
+      await tapKey(tester, 'tripRoutePreferences');
+      expect(find.byType(TripRoutePreferences), findsOneWidget);
+    },
+    'leg details': (tester) async {
+      await openTrip(tester);
+      final leg = find.byKey(Key('leg-${colazione.value}-${uffizi.value}'));
+      await reach(tester, leg);
+      await tester.tap(leg);
+      await tester.pumpAndSettle();
+      expect(find.byType(LegPanel), findsOneWidget);
+    },
     'sheet to add a stop': (tester) async {
       await openTrip(tester);
       await tapKey(tester, 'addStop');
@@ -196,7 +356,12 @@ void main() {
     await pumpItinerea(
       tester,
       database: database,
-      transport: FakeTransport(osmServices()),
+      // The routing service is busy: the day says so, with "Retry".
+      transport: FakeTransport(
+        (uri) => uri.path.endsWith('/route')
+            ? jsonAnswer({'error': 'busy'}, status: 429)
+            : osmServices()(uri),
+      ),
       systemLocale: locale,
       systemBrightness: brightness,
       today: _today,

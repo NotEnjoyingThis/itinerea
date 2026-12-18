@@ -11,13 +11,11 @@ import '../bookings/ticket_screen.dart';
 import '../budget/budget_screen.dart';
 import '../budget/new_expense_screen.dart';
 import '../explore/explore_screen.dart';
-import '../map/map_screen.dart';
 import '../notifications/notifications_screen.dart';
 import '../offline/offline_maps_screen.dart';
 import '../participants/participants_screen.dart';
 import '../profile/profile_screen.dart';
 import '../routes/edit_route_screen.dart';
-import '../routes/leg_details_screen.dart';
 import '../settings/data_sources_screen.dart';
 import '../vehicle/vehicle_screen.dart';
 
@@ -47,20 +45,9 @@ class ScaffoldEntry {
 /// The screens of PRD 7.3 that are still placeholders, in order. A screen
 /// leaves this list when its real version exists. With milestone M3: S01
 /// (home), S02 (new trip), S03 (day), S04 (stop details) and S20 (settings,
-/// in a minimal form).
+/// in a minimal form); with M4: S05 (leg details) and S06 (the map, in the
+/// screen of the trip).
 final List<ScaffoldEntry> scaffoldEntries = [
-  ScaffoldEntry(
-    code: 'S05',
-    title: (l10n) => l10n.screenLegDetails,
-    target: const ScaffoldTarget.milestone('M4'),
-    builder: (_) => const LegDetailsScreen(),
-  ),
-  ScaffoldEntry(
-    code: 'S06',
-    title: (l10n) => l10n.screenMap,
-    target: const ScaffoldTarget.milestone('M4'),
-    builder: (_) => const MapScreen(),
-  ),
   ScaffoldEntry(
     code: 'S07',
     title: (l10n) => l10n.screenEditRoute,

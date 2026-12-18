@@ -2,6 +2,12 @@
 
 import 'dart:async';
 
+import 'package:flutter/gestures.dart'
+    show
+        GestureMultiDragStartCallback,
+        ImmediateMultiDragGestureRecognizer,
+        MultiDragGestureRecognizer,
+        PointerDeviceKind;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,9 +16,11 @@ import '../../core/models/ids.dart';
 import '../../core/models/stop.dart';
 import '../../core/models/time.dart';
 import '../../core/models/trip.dart';
+import '../../core/net/http_transport.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/time/timezones.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../routes/day_routes.dart';
 import '../trips/timezone_picker_screen.dart';
 import '../trips/trip_list.dart';
 import '../trips/trip_plan.dart';
@@ -20,6 +28,8 @@ import '../trips/trip_providers.dart';
 import '../trips/trip_repository.dart';
 import 'add_stop_sheet.dart';
 import 'day_schedule.dart';
+import 'leg_repository.dart';
+import 'leg_row.dart';
 import 'place_details_actions.dart';
 import 'plans_sheet.dart';
 import 'schedule_text.dart';
@@ -38,10 +48,9 @@ String dayTitle(BuildContext context, DaySummary day) {
   );
 }
 
-/// The day (S03): its heading and its stops in order, with their times and
-/// warnings (F1.3). Everything in a trip starts from here and comes back
-/// here (PRD 7.1).
-// TODO(M4 F1.4): legs between stops, counted in the times.
+/// The day (S03): its heading and its stops in order, with the legs between
+/// them, their times and warnings (F1.3, F1.4). Everything in a trip starts
+/// from here and comes back here (PRD 7.1).
 // TODO(M5 F1.11): weather in the heading.
 class DayView extends ConsumerStatefulWidget {
   /// Creates the view of [day].
@@ -51,7 +60,10 @@ class DayView extends ConsumerStatefulWidget {
     required this.days,
     required this.segments,
     required this.selectedSlot,
+    required this.selectedLeg,
     required this.onOpenStop,
+    required this.onOpenLeg,
+    required this.dragOntoDays,
     super.key,
   });
 
@@ -70,8 +82,19 @@ class DayView extends ConsumerStatefulWidget {
   /// Position whose details are open, highlighted in the list.
   final EntityId? selectedSlot;
 
+  /// Leg whose details are open, by its two positions, highlighted in the
+  /// list.
+  final (EntityId, EntityId)? selectedLeg;
+
   /// Called when a stop is tapped.
   final ValueChanged<DayStop> onOpenStop;
+
+  /// Called when a leg is tapped.
+  final ValueChanged<DayLeg> onOpenLeg;
+
+  /// True when the days are listed beside the day (desktop): a stop row is
+  /// dragged with the mouse onto one of them (flow FL9).
+  final bool dragOntoDays;
 
   @override
   ConsumerState<DayView> createState() => DayViewState();
@@ -160,8 +183,7 @@ class DayViewState extends ConsumerState<DayView> {
     if (mounted) setState(() => _reordered = null);
   }
 
-  /// Asks which day to move [stop] to, then moves it to the end of that day
-  /// (flow FL9).
+  /// Asks which day to move [stop] to, then moves it there (flow FL9).
   Future<void> moveToAnotherDay(DayStop stop) async {
     final target = await showModalBottomSheet<DaySummary>(
       context: context,
@@ -188,7 +210,14 @@ class DayViewState extends ConsumerState<DayView> {
         ),
       ),
     );
-    if (target == null) return;
+    if (target != null) await moveToDay(stop, target);
+  }
+
+  /// Moves [stop] to the end of [target] (flow FL9): chosen with "Move
+  /// to…", or dragged onto the day on a desktop.
+  Future<void> moveToDay(DayStop stop, DaySummary target) async {
+    final dayId = _dayId;
+    if (target.id == dayId) return;
     await _run(() async {
       // A position past the end means "at the end".
       await (await _stops).moveStop(
@@ -197,7 +226,7 @@ class DayViewState extends ConsumerState<DayView> {
         toIndex: 1 << 20,
       );
       ref
-        ..invalidate(dayStopsProvider(_dayId))
+        ..invalidate(dayStopsProvider(dayId))
         ..invalidate(dayStopsProvider(target.id));
     });
   }
@@ -359,10 +388,26 @@ class DayViewState extends ConsumerState<DayView> {
     final isRoadtrip = segment.type == SegmentType.roadtrip;
     final deviceTimezone = ref.watch(deviceTimezoneProvider).value;
     final shown = _reordered ?? stops.value ?? const <DayStop>[];
+    // Read after the stops. Until they are, the times would leave them out:
+    // the list waits for them. If they cannot be read, the times leave them
+    // out and the heading says so (T4); the stops show without them.
+    final legs = ref.watch(dayLegsProvider(_dayId));
+    final legsFailed = legs is AsyncError;
+    final legsRead = legs.hasValue && !legsFailed;
     final schedule = scheduleDay(
       stops: shown,
       date: widget.day.date,
       dayStart: widget.day.startTime,
+      legs: legsRead ? legs.requireValue : const [],
+      segment: segment,
+    );
+    final withoutDuration = legsRead ? legsWithoutDuration(schedule) : 0;
+    // Watched while the day is shown: its routes are calculated meanwhile.
+    final routesOf = dayRoutesProvider((tripId: widget.tripId, dayId: _dayId));
+    final routes = ref.watch(routesOf);
+    // The legend of "≈" goes with calculated durations only.
+    final calculated = schedule.any(
+      (stop) => stop.legBefore?.leg.countsRoute(stop.legBefore?.mode) ?? false,
     );
 
     // Heading of the day. The rows under the title hold what is known about
@@ -403,12 +448,18 @@ class DayViewState extends ConsumerState<DayView> {
                         ),
                       ),
                     ),
-                    // Until legs exist the times are only the stops (T4).
-                    if (shown.isNotEmpty)
+                    // Legs without a duration count 0 in the times (T4).
+                    if (withoutDuration > 0)
                       _Fact(
-                        key: const Key('dayTimesNote'),
+                        key: const Key('dayLegsWithoutDuration'),
                         icon: Icons.info_outline_rounded,
-                        text: l10n.dayTimesNote,
+                        text: l10n.dayLegsWithoutDuration(withoutDuration),
+                      ),
+                    if (legsFailed)
+                      _Fact(
+                        key: const Key('dayLegsUnread'),
+                        icon: Icons.info_outline_rounded,
+                        text: l10n.dayLegsUnread,
                       ),
                     if (isRoadtrip)
                       _Fact(
@@ -431,6 +482,24 @@ class DayViewState extends ConsumerState<DayView> {
                       ),
                   ],
                 ),
+                if (routes.stoppedBy case final reason?)
+                  Wrap(
+                    key: const Key('dayRoutesStopped'),
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _Fact(
+                        icon: Icons.cloud_off_rounded,
+                        text: reason == ServiceFailureKind.busy
+                            ? l10n.dayRoutesBusy
+                            : l10n.dayRoutesNoConnection,
+                      ),
+                      TextButton(
+                        key: const Key('dayRoutesRetry'),
+                        onPressed: ref.read(routesOf.notifier).retry,
+                        child: Text(l10n.retry),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -485,37 +554,77 @@ class DayViewState extends ConsumerState<DayView> {
             const Center(child: CircularProgressIndicator()),
           ),
           _ when shown.isEmpty => fill(_EmptyDay(onAdd: addStop)),
+          _ when !legsRead && !legsFailed => fill(
+            const Center(child: CircularProgressIndicator()),
+          ),
           _ => SliverPadding(
             // Room for the "+" button under the last stop.
             padding: const EdgeInsets.only(top: 4, bottom: 88),
-            sliver: SliverReorderableList(
-              itemCount: shown.length,
-              // The target index already takes the removed row into account.
-              onReorderItem: (from, to) => _reorder(shown, from, to),
-              proxyDecorator: _lifted,
-              itemBuilder: (context, index) {
-                final stop = shown[index];
-                return _StopRow(
-                  key: ValueKey(stop.slotId.value),
-                  scheduled: schedule[index],
-                  index: index,
-                  selected: stop.slotId == widget.selectedSlot,
-                  onTap: () => widget.onOpenStop(stop),
-                  onLongPress: () => _stopMenu(stop),
-                  onOpenPlans: () => showPlans(
-                    context,
-                    tripId: widget.tripId,
-                    dayId: _dayId,
-                    stop: stop,
-                  ),
-                );
-              },
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                SliverReorderableList(
+                  itemCount: shown.length,
+                  // The target index already takes the removed row into account.
+                  onReorderItem: (from, to) => _reorder(shown, from, to),
+                  proxyDecorator: _lifted,
+                  itemBuilder: (context, index) {
+                    final stop = shown[index];
+                    final leg = schedule[index].legBefore;
+                    final row = _StopRow(
+                      scheduled: schedule[index],
+                      index: index,
+                      selected: stop.slotId == widget.selectedSlot,
+                      onTap: () => widget.onOpenStop(stop),
+                      onLongPress: () => _stopMenu(stop),
+                      onOpenPlans: () => showPlans(
+                        context,
+                        tripId: widget.tripId,
+                        dayId: _dayId,
+                        stop: stop,
+                      ),
+                    );
+                    // The leg that leads to a stop goes with it: the list
+                    // moves stops, and the legs follow the new order.
+                    return Column(
+                      key: ValueKey(stop.slotId.value),
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (leg != null && legsRead)
+                          LegRow(
+                            scheduled: leg,
+                            routeStatus:
+                                routes.statuses[leg.leg.routeRequest(leg.mode)],
+                            selected:
+                                widget.selectedLeg ==
+                                (leg.leg.from.slotId, leg.leg.to.slotId),
+                            onTap: () => widget.onOpenLeg(leg.leg),
+                          ),
+                        if (widget.dragOntoDays) _draggable(stop, row) else row,
+                      ],
+                    );
+                  },
+                ),
+                if (calculated)
+                  const SliverToBoxAdapter(child: _RoutesLegend()),
+              ],
             ),
           ),
         },
       ],
     );
   }
+
+  /// A stop row that the mouse drags onto a day of the column beside the
+  /// list (flow FL9). The handle still reorders the day, and a finger still
+  /// scrolls the list: only a mouse starts this drag.
+  static Widget _draggable(DayStop stop, Widget row) => _MouseDraggable(
+    data: stop,
+    dragAnchorStrategy: pointerDragAnchorStrategy,
+    feedback: _DraggedStop(stop.name),
+    childWhenDragging: Opacity(opacity: 0.4, child: row),
+    child: row,
+  );
 
   /// A row being dragged floats above the others: the one place where a
   /// shadow is used in a list (docs/DESIGN.md, section 4).
@@ -547,6 +656,29 @@ class _Fact extends StatelessWidget {
         const SizedBox(width: 4),
         Flexible(child: Text(text, style: theme.textTheme.bodySmall)),
       ],
+    );
+  }
+}
+
+/// What "≈" means, under a day with calculated durations (T4).
+class _RoutesLegend extends StatelessWidget {
+  const _RoutesLegend();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final service = l10n.routingServiceName;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Text(
+        l10n.dayRoutesLegend(service),
+        key: const Key('dayRoutesLegend'),
+        semanticsLabel: l10n.dayRoutesLegendSpoken(service),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
     );
   }
 }
@@ -591,6 +723,64 @@ class _EmptyDay extends StatelessWidget {
   }
 }
 
+/// A [Draggable] that only a mouse starts.
+class _MouseDraggable extends Draggable<DayStop> {
+  const _MouseDraggable({
+    required super.data,
+    required super.dragAnchorStrategy,
+    required super.feedback,
+    required super.childWhenDragging,
+    required super.child,
+  });
+
+  @override
+  MultiDragGestureRecognizer createRecognizer(
+    GestureMultiDragStartCallback onStart,
+  ) => ImmediateMultiDragGestureRecognizer(
+    supportedDevices: const {PointerDeviceKind.mouse},
+  )..onStart = onStart;
+}
+
+/// What follows the mouse while a stop is dragged onto a day: its name on a
+/// lifted card, like a row being reordered.
+class _DraggedStop extends StatelessWidget {
+  const _DraggedStop(this.name);
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      key: const Key('draggedStop'),
+      elevation: 6,
+      color: theme.colorScheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 280),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.drag_indicator_rounded, size: 18),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A stop in the day: one row, not a card, that starts with its time; free
 /// time before it and its warnings go with it (docs/DESIGN.md, F1.3).
 class _StopRow extends StatelessWidget {
@@ -601,7 +791,6 @@ class _StopRow extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     required this.onOpenPlans,
-    super.key,
   });
 
   final ScheduledStop scheduled;
@@ -665,8 +854,9 @@ class _StopRow extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (start != null)
-          Text(
-            formatClock(context, start),
+          timesText(
+            context,
+            (clock) => clock(start),
             key: Key('stopStart-${stop.slotId.value}'),
             style: AppTheme.numbers(context)
                 .copyWith(color: done ? quiet : null),
@@ -693,29 +883,9 @@ class _StopRow extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (scheduled.freeBefore > 0)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.hourglass_empty_rounded,
-                        size: 16,
-                        color: quiet,
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          l10n.stopFreeTime(
-                            formatDuration(l10n, scheduled.freeBefore),
-                          ),
-                          key: Key('freeTime-${stop.slotId.value}'),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: quiet,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                FreeTimeLine(
+                  scheduled.freeBefore,
+                  key: Key('freeTime-${stop.slotId.value}'),
                 ),
               ListTile(
                 key: Key('stop-${stop.slotId.value}'),
@@ -749,7 +919,7 @@ class _StopRow extends StatelessWidget {
                     Text(formatDuration(l10n, stop.durationMin)),
                     if (narrow) ?plansChip,
                     for (final warning in scheduled.warnings)
-                      WarningLine(warningText(context, warning)),
+                      WarningLine.of(context, warning),
                   ],
                 ),
                 trailing: Row(

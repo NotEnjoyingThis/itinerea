@@ -4,20 +4,25 @@
 // whole app on a database in memory.
 
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
+import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_providers.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/features/trips/trip_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/failing_legs.dart';
 import '../../support/test_app.dart';
 
 /// A stop to create: a name, minutes, a fixed time and opening hours.
@@ -88,6 +93,7 @@ void main() {
     Locale locale = const Locale('en'),
     LocalDate? today,
     LocalTime now = const LocalTime(9, 30),
+    List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -98,6 +104,7 @@ void main() {
       systemLocale: locale,
       today: today,
       now: now,
+      overrides: overrides,
     );
   }
 
@@ -150,8 +157,11 @@ void main() {
       expect(startOf(tester, await stored(day, 'Uffizi')), '9:00 AM');
       expect(startOf(tester, await stored(day, 'Pranzo')), '10:00 AM');
       expect(startOf(tester, await stored(day, 'Duomo')), '11:30 AM');
-      // Honest about what the times count (T4).
-      expect(find.text('Times do not count travel'), findsOneWidget);
+      // Honest about what the times count (T4): the legs have no duration.
+      expect(
+        find.text('2 legs have no duration: the times leave them out'),
+        findsOneWidget,
+      );
       expect(find.text('Starts at 9:00 AM'), findsOneWidget);
     });
 
@@ -203,6 +213,26 @@ void main() {
       duomo = await stored(day, 'Duomo');
       expect(duomo.timeFixed, isFalse);
       expect(duomo.startTime, isNull);
+    });
+
+    testWidgets('the lock fixes a time after midnight too', (tester) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          [_stop('Uffizi'), _stop('Duomo')],
+        ],
+      );
+      final day = trip.days.first;
+      await (await trips()).setDayStart(day.id, const LocalTime(23, 30));
+      await openTrip(tester, trip.trip);
+
+      await openDetails(tester, 'Duomo');
+      await tapKey(tester, 'stopTimeLock');
+
+      final duomo = await stored(day, 'Duomo');
+      expect(duomo.timeFixed, isTrue);
+      expect(duomo.startTime, const LocalTime(0, 30));
+      // Still the night after the day start, not the start of the day.
+      expect(startOf(tester, duomo), '12:30 AM (+1)');
     });
 
     testWidgets('a time chosen by hand fixes the stop and leaves free time', (
@@ -393,6 +423,101 @@ void main() {
       expect(
         tester.widget<Text>(find.byKey(const Key('dayTitle'))).data,
         'Day 2 · Tue, Mar 10',
+      );
+    });
+
+    testWidgets('shows a departure that may be missed', (tester) async {
+      final (:trip, :days) = await createTrip(
+        start: LocalDate(2026, 3, 9),
+        days: 3,
+        stopsPerDay: [
+          [],
+          [_stop('Uffizi'), _stop('Pisa')],
+        ],
+      );
+      final store = await EntityStore.open(database);
+      final legs = LegRepository(store);
+      final today = days[1].id;
+      Future<DayLeg> leg() async => (await legs.legsOfDay(
+        today,
+        await StopRepository(store).stopsOfDay(today),
+      )).single;
+      await legs.setDuration(
+        tripId: trip,
+        dayId: today,
+        leg: await leg(),
+        mode: LegMode.train,
+        minutes: 60,
+      );
+      await legs.setDepartureTime(await leg(), const LocalTime(9, 30));
+      await openApp(
+        tester,
+        today: LocalDate(2026, 3, 10),
+        now: const LocalTime(8, 30),
+      );
+
+      expect(
+        find.text('Uffizi → Pisa: You may miss the 9:30 AM departure'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('leaves out the legs it cannot read, and says so', (
+      tester,
+    ) async {
+      await tripInProgress();
+      await openApp(
+        tester,
+        today: LocalDate(2026, 3, 10),
+        now: const LocalTime(8, 30),
+        overrides: [failingLegs(reads: true)],
+      );
+
+      expect(find.text('Uffizi at 9:00 AM, in 30 min'), findsOneWidget);
+      expect(
+        find.text('The legs cannot be read: the times leave them out'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('no duration'), findsNothing);
+    });
+
+    testWidgets('says the legs cannot be read also with no more stops', (
+      tester,
+    ) async {
+      await tripInProgress();
+      await openApp(
+        tester,
+        today: LocalDate(2026, 3, 10),
+        now: const LocalTime(12, 0),
+        overrides: [failingLegs(reads: true)],
+      );
+
+      // "No more stops" also comes from the times.
+      expect(find.text('No more stops today'), findsOneWidget);
+      expect(
+        find.text('The legs cannot be read: the times leave them out'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('says when the stops of today cannot be read', (tester) async {
+      await tripInProgress();
+      await openApp(
+        tester,
+        today: LocalDate(2026, 3, 10),
+        now: const LocalTime(8, 30),
+        overrides: [
+          // An error, not an exception: Riverpod does not try it again.
+          dayStopsProvider.overrideWith(
+            (ref, dayId) async => throw StateError('The stops cannot be read'),
+          ),
+        ],
+      );
+
+      expect(find.text('Today'), findsOneWidget);
+      expect(
+        find.text('The app could not open its data on this device.'),
+        findsOneWidget,
       );
     });
 

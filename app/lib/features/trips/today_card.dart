@@ -11,6 +11,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../day/day_schedule.dart';
 import '../day/schedule_text.dart';
 import '../day/stop_detail_panel.dart';
+import 'trip_plan.dart';
 import 'trip_providers.dart';
 import 'trip_repository.dart';
 
@@ -47,11 +48,32 @@ class TodayCard extends ConsumerWidget {
         ?.where((day) => day.date == today)
         .firstOrNull;
     if (day == null) return const SizedBox.shrink();
+    final stops = ref.watch(dayStopsProvider(day.id));
+    final legs = ref.watch(dayLegsProvider(day.id));
+    // The means of the legs depend on the segment of the day (F1.4).
+    final segments = ref.watch(tripSegmentsProvider(trip.id));
+    final stopsFailed = stops is AsyncError;
+    final legsFailed =
+        legs is AsyncError ||
+        segments is AsyncError ||
+        (segments.value?.isEmpty ?? false);
+    // Until the stops and their legs are read the times would be wrong.
+    // What cannot be read the card says, as the day does (T4).
+    if (!stopsFailed &&
+        (!stops.hasValue ||
+            (!legsFailed && (!legs.hasValue || !segments.hasValue)))) {
+      return const SizedBox.shrink();
+    }
     final schedule = scheduleDay(
-      stops: ref.watch(dayStopsProvider(day.id)).value ?? const [],
+      stops: stopsFailed ? const [] : stops.requireValue,
       date: day.date,
       dayStart: day.startTime,
+      legs: legsFailed ? const [] : legs.value ?? const [],
+      segment: legsFailed
+          ? null
+          : Segments.ofDay(segments.requireValue, day.index),
     );
+    final withoutDuration = legsFailed ? 0 : legsWithoutDuration(schedule);
     final now = ref.watch(timeNowProvider)(day.timezone).minuteOfDay;
     final next = schedule
         .where(
@@ -61,18 +83,19 @@ class TodayCard extends ConsumerWidget {
               stop.end! > now,
         )
         .firstOrNull;
-    final nextLine = switch (next) {
+    String nextLine(String Function(int minutes) clock) => switch (next) {
+      _ when stopsFailed => l10n.dataOpenError,
       null when schedule.isEmpty => l10n.todayNoStops,
       null => l10n.todayNoMore,
       ScheduledStop(:final stop, :final start?) when start > now =>
         l10n.todayNextAt(
           stop.name,
-          formatClock(context, start),
+          clock(start),
           formatDuration(l10n, start - now),
         ),
       ScheduledStop(:final stop, :final start) => l10n.todayNow(
         stop.name,
-        formatClock(context, start ?? now),
+        clock(start ?? now),
       ),
     };
     final quiet = theme.textTheme.bodySmall?.copyWith(
@@ -99,21 +122,41 @@ class TodayCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              Text(
+              timesText(
+                context,
                 nextLine,
                 key: const Key('todayNext'),
                 style: theme.textTheme.bodyLarge,
               ),
-              // Until legs exist the times are only the stops (T4).
-              if (next != null) Text(l10n.dayTimesNote, style: quiet),
-              for (final stop in schedule)
-                for (final warning in stop.warnings)
-                  WarningLine(
-                    l10n.todayWarning(
-                      stop.stop.name,
-                      warningText(context, warning),
+              // Legs without a duration, or that cannot be read, count 0 in
+              // the times (T4): also in "no more stops" and in the warnings.
+              if (withoutDuration > 0)
+                Text(
+                  l10n.dayLegsWithoutDuration(withoutDuration),
+                  style: quiet,
+                ),
+              if (legsFailed && schedule.isNotEmpty)
+                Text(l10n.dayLegsUnread, style: quiet),
+              for (final stop in schedule) ...[
+                // The leg to a stop comes before it, as in the day.
+                if (stop.legBefore case final leg?)
+                  for (final warning in leg.warnings)
+                    WarningLine.of(
+                      context,
+                      warning,
+                      sentence: (text) => l10n.todayLegWarning(
+                        leg.leg.from.name,
+                        leg.leg.to.name,
+                        text,
+                      ),
                     ),
+                for (final warning in stop.warnings)
+                  WarningLine.of(
+                    context,
+                    warning,
+                    sentence: (text) => l10n.todayWarning(stop.stop.name, text),
                   ),
+              ],
             ],
           ),
         ),

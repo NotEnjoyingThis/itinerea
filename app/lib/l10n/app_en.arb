@@ -120,11 +120,11 @@
   },
   "screenLegDetails": "Leg details",
   "@screenLegDetails": {
-    "description": "Name of screen S05: the panel with the means, route options and alternatives of a leg. Short, it is a title."
+    "description": "Name of screen S05: the panel with the means, route options and alternatives of a leg. Short, it is a title; screen readers also read it on the arrow that opens the panel."
   },
   "screenMap": "Map",
   "@screenMap": {
-    "description": "Name of screen S06: the map with stops, routes and layers. Short, it is a title."
+    "description": "Name of the map of a trip (screen S06), and of its tab at the bottom of the trip on phones. Short, it is a title."
   },
   "screenEditRoute": "Edit route",
   "@screenEditRoute": {
@@ -480,6 +480,54 @@
   "@tripTimezoneOfTrip": {
     "description": "Menu entry that changes the time zone of the whole trip."
   },
+  "routePreferences": "Route preferences",
+  "@routePreferences": {
+    "description": "Title of the preferences used to calculate routes by car and by motorbike: menu entry of the trip, its panel, and the section in the details of a leg."
+  },
+  "routeFastest": "Fastest",
+  "@routeFastest": {
+    "description": "Route preference: the fastest route."
+  },
+  "routeCurvy": "Curvy",
+  "@routeCurvy": {
+    "description": "Route preference by motorbike: a route with more bends, slower than the fastest."
+  },
+  "routeCurvyMotorbikeOnly": "Curvy: only by motorbike for now",
+  "@routeCurvyMotorbikeOnly": {
+    "description": "Note under the route preferences of a leg by car: curvy routes are not available by car yet."
+  },
+  "routeAvoidHighways": "Avoid motorways",
+  "@routeAvoidHighways": {
+    "description": "Route preference: avoid motorways if possible."
+  },
+  "routeAvoidTolls": "Avoid tolls",
+  "@routeAvoidTolls": {
+    "description": "Route preference: avoid toll roads if possible."
+  },
+  "routeAvoidFerries": "Avoid ferries",
+  "@routeAvoidFerries": {
+    "description": "Route preference: avoid ferries if possible."
+  },
+  "routePreferencesOfTrip": "Same as the trip",
+  "@routePreferencesOfTrip": {
+    "description": "In the details of a leg: its route preferences are those of the trip. Also the button that makes them so again."
+  },
+  "routePreferencesOwn": "Only for this leg",
+  "@routePreferencesOwn": {
+    "description": "In the details of a leg: its route preferences are its own, not those of the trip."
+  },
+  "tripRoutePreferencesHint": "For legs by car and by motorbike. Their routes are calculated again when you open their day.",
+  "@tripRoutePreferencesHint": {
+    "description": "Note in the route preferences of the trip: which legs they apply to, and when routes are calculated again."
+  },
+  "routeAvoidHint": "Preferences, not bans: when there is no other way, the leg says so.",
+  "@routeAvoidHint": {
+    "description": "Note under the \"avoid\" preferences: a route may still use such roads, and then its leg shows a warning."
+  },
+  "tripRoutePreferencesCurvy": "Curvy routes are chosen leg by leg, by motorbike.",
+  "@tripRoutePreferencesCurvy": {
+    "description": "Note in the route preferences of the trip: the curvy preference is set in the details of each leg by motorbike."
+  },
   "dayMenu": "Day options",
   "@dayMenu": {
     "description": "Tooltip of the menu of a day."
@@ -820,9 +868,195 @@
   "@dayStart": {
     "description": "Menu entry of a day and title of the time picker: when the first stop of the day starts."
   },
-  "dayTimesNote": "Times do not count travel",
-  "@dayTimesNote": {
-    "description": "Fact in the heading of a day: the times count only the length of the stops, not the time to go from one to the next (shown until legs exist)."
+  "dayLegsWithoutDuration": "{count, plural, =1{1 leg has no duration: the times leave it out} other{{count} legs have no duration: the times leave them out}}",
+  "@dayLegsWithoutDuration": {
+    "description": "Fact in the heading of a day and on the Today card: some legs between the stops have no duration yet, and the times of the day count them as 0 minutes.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "dayLegsUnread": "The legs cannot be read: the times leave them out",
+  "@dayLegsUnread": {
+    "description": "Fact in the heading of a day and on the Today card: the legs between the stops could not be read from this device, so the times of the day count them as 0 minutes."
+  },
+  "legModeWalk": "On foot",
+  "@legModeWalk": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeCar": "Car",
+  "@legModeCar": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeMotorbike": "Motorbike",
+  "@legModeMotorbike": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeBike": "Bike",
+  "@legModeBike": {
+    "description": "Means of transport of a leg: bicycle."
+  },
+  "legModeBus": "Bus",
+  "@legModeBus": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeTrain": "Train",
+  "@legModeTrain": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeMetro": "Metro",
+  "@legModeMetro": {
+    "description": "Means of transport of a leg: underground railway."
+  },
+  "legModeTram": "Tram",
+  "@legModeTram": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeFerry": "Ferry",
+  "@legModeFerry": {
+    "description": "Means of transport of a leg."
+  },
+  "legModePlane": "Plane",
+  "@legModePlane": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeTaxi": "Taxi",
+  "@legModeTaxi": {
+    "description": "Means of transport of a leg."
+  },
+  "legModeOther": "Other",
+  "@legModeOther": {
+    "description": "Means of transport of a leg: any other way."
+  },
+  "legChooseMode": "Choose how to get there",
+  "@legChooseMode": {
+    "description": "On the row of a leg whose means is still to be chosen: the stops are far apart and the day is not a roadtrip."
+  },
+  "legDurationMissing": "Duration to enter",
+  "@legDurationMissing": {
+    "description": "On the row of a leg: its duration is not known yet."
+  },
+  "legDepartsAt": "Leaves at {time}",
+  "@legDepartsAt": {
+    "description": "On the row of a leg by bus, train or another means: the departure time entered by hand.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "10:30 AM"
+      }
+    }
+  },
+  "legManualLabel": "Entered by hand",
+  "@legManualLabel": {
+    "description": "Honesty label next to the duration of a leg: the user entered it, nothing calculated it. In Italian it agrees with \"durata\" (feminine)."
+  },
+  "legToCheckLabel": "To check",
+  "@legToCheckLabel": {
+    "description": "Honesty label next to the duration of a leg: it was entered by hand for other stops or places, and still counts until the user checks it."
+  },
+  "legPanelTitle": "{from} → {to}",
+  "@legPanelTitle": {
+    "description": "Title of the details of a leg: the stop it starts from and the one it ends at.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Uffizi"
+      },
+      "to": {
+        "type": "String",
+        "example": "Duomo"
+      }
+    }
+  },
+  "legMode": "Means of transport",
+  "@legMode": {
+    "description": "Label above the means of transport a leg can have."
+  },
+  "legDefaultMode": "Default for this day: {mode}",
+  "@legDefaultMode": {
+    "description": "Under the means of transport of a leg: the one the leg has when the user does not choose one (on foot in an itinerary, the vehicle in a roadtrip).",
+    "placeholders": {
+      "mode": {
+        "type": "String",
+        "example": "On foot"
+      }
+    }
+  },
+  "legFarApart": "More than 3 km apart in a straight line: choose how to get there",
+  "@legFarApart": {
+    "description": "Under the means of transport of a leg in an itinerary: the stops are too far apart to assume a walk."
+  },
+  "legDuration": "Duration",
+  "@legDuration": {
+    "description": "Label above the duration of a leg."
+  },
+  "legHours": "Hours",
+  "@legHours": {
+    "description": "Field for the hours of the duration of a leg."
+  },
+  "legMinutes": "Minutes",
+  "@legMinutes": {
+    "description": "Field for the minutes of the duration of a leg."
+  },
+  "legDurationTooLong": "At most 24 hours",
+  "@legDurationTooLong": {
+    "description": "Error under the duration of a leg: it is longer than a day."
+  },
+  "legMinutesWrong": "From 0 to 59",
+  "@legMinutesWrong": {
+    "description": "Error under the minutes of the duration of a leg."
+  },
+  "legChooseModeFirst": "Choose the means of transport first",
+  "@legChooseModeFirst": {
+    "description": "In the details of a leg whose means is still to be chosen: the duration can be entered after that."
+  },
+  "legDurationToCheck": "This duration was entered for other stops or places: check it",
+  "@legDurationToCheck": {
+    "description": "In the details of a leg: a stop of the leg, or its place, changed after the duration was entered by hand. The duration still counts in the times."
+  },
+  "legDurationConfirm": "It is still right",
+  "@legDurationConfirm": {
+    "description": "Button next to a duration to check: the user confirms it for the stops of now."
+  },
+  "legDeparture": "Departure",
+  "@legDeparture": {
+    "description": "Label above the departure time of a leg by bus, train or another means."
+  },
+  "legNoDeparture": "Add the time",
+  "@legNoDeparture": {
+    "description": "Button in the details of a leg without a departure time: opens the time picker."
+  },
+  "legSetDeparture": "Choose the departure time",
+  "@legSetDeparture": {
+    "description": "Tooltip of the departure time of a leg, and title of the time picker."
+  },
+  "legClearDeparture": "Remove the departure time",
+  "@legClearDeparture": {
+    "description": "Tooltip of the button that removes the departure time of a leg."
+  },
+  "legTimes": "Leaves at {departure}, arrives at {arrival}",
+  "@legTimes": {
+    "description": "In the details of a leg: when it starts and ends, worked out from the stops before it.",
+    "placeholders": {
+      "departure": {
+        "type": "String",
+        "example": "10:30 AM"
+      },
+      "arrival": {
+        "type": "String",
+        "example": "11:15 AM"
+      }
+    }
+  },
+  "legDurationCleared": "Duration entered by hand removed",
+  "@legDurationCleared": {
+    "description": "Message after changing the means of a leg: the duration was for the old means. It has a Restore button."
+  },
+  "legDepartureCleared": "Departure time removed",
+  "@legDepartureCleared": {
+    "description": "Message after changing the means of a leg to one without a timetable. It has a Restore button."
   },
   "stopTimes": "{start}–{end}",
   "@stopTimes": {
@@ -838,9 +1072,19 @@
       }
     }
   },
-  "timeNextDay": "{time} +1",
+  "timeNextDay": "{time} (+1)",
   "@timeNextDay": {
     "description": "A time after midnight, on the next day.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "12:30 AM"
+      }
+    }
+  },
+  "timeNextDaySpoken": "{time}, the next day",
+  "@timeNextDaySpoken": {
+    "description": "A time after midnight as screen readers read it, instead of the short mark \"(+1)\" shown on screen.",
     "placeholders": {
       "time": {
         "type": "String",
@@ -889,6 +1133,16 @@
       "time": {
         "type": "String",
         "example": "3:00 PM"
+      }
+    }
+  },
+  "warningMissedDeparture": "You may miss the {time} departure",
+  "@warningMissedDeparture": {
+    "description": "Warning on a leg by bus, train or another means with a departure time entered by hand: the stops before it end later.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "10:30 AM"
       }
     }
   },
@@ -1004,6 +1258,24 @@
       }
     }
   },
+  "todayLegWarning": "{from} → {to}: {warning}",
+  "@todayLegWarning": {
+    "description": "A warning of today on the card of today about the leg between two stops: the two stops, in order, and the sentence of the warning.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Uffizi"
+      },
+      "to": {
+        "type": "String",
+        "example": "Torre di Pisa"
+      },
+      "warning": {
+        "type": "String",
+        "example": "You may miss the 10:30 AM departure"
+      }
+    }
+  },
   "plansTitle": "Plans for {stop}",
   "@plansTitle": {
     "description": "Title of the list of the plans (A to D) of a stop.",
@@ -1081,5 +1353,354 @@
   "stopDeleteAllPlans": "Delete stop (all plans)",
   "@stopDeleteAllPlans": {
     "description": "Button that deletes a stop with every one of its plans, shown when the stop has alternatives."
+  },
+  "distanceMetres": "{metres} m",
+  "@distanceMetres": {
+    "description": "A short distance, in metres.",
+    "placeholders": {
+      "metres": {
+        "type": "int",
+        "example": "350"
+      }
+    }
+  },
+  "distanceKilometres": "{km} km",
+  "@distanceKilometres": {
+    "description": "A distance in kilometres, with one decimal below 10 km.",
+    "placeholders": {
+      "km": {
+        "type": "num",
+        "format": "decimalPattern",
+        "example": "1.5"
+      }
+    }
+  },
+  "routingServiceName": "Valhalla (FOSSGIS)",
+  "@routingServiceName": {
+    "description": "Name of the service that calculates the routes: the Valhalla server of the FOSSGIS association. Keep it as it is."
+  },
+  "legRoute": "Route",
+  "@legRoute": {
+    "description": "Heading of the section of the details of a leg about its calculated route."
+  },
+  "legRouteCalculating": "Calculating the route…",
+  "@legRouteCalculating": {
+    "description": "The route of a leg is being calculated by the routing service."
+  },
+  "legRouteToCalculate": "To be calculated",
+  "@legRouteToCalculate": {
+    "description": "The route of a leg is not calculated yet, for example without a connection."
+  },
+  "legRouteToRecalculate": "To be calculated again",
+  "@legRouteToRecalculate": {
+    "description": "Honesty label: the saved route of a leg was calculated for another means, other places or other preferences."
+  },
+  "legRouteEstimate": "≈ {duration} · {distance}",
+  "@legRouteEstimate": {
+    "description": "Duration and distance of a leg calculated by the routing service; ≈ marks an estimate.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "1 h 11 min"
+      },
+      "distance": {
+        "type": "String",
+        "example": "80 km"
+      }
+    }
+  },
+  "legRouteEstimateSpoken": "about {duration}, {distance}",
+  "@legRouteEstimateSpoken": {
+    "description": "What screen readers say for a calculated duration and distance, in place of the ≈ sign.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "1 h 11 min"
+      },
+      "distance": {
+        "type": "String",
+        "example": "80 km"
+      }
+    }
+  },
+  "legRouteComputedOn": "Calculated on {date}",
+  "@legRouteComputedOn": {
+    "description": "Honesty label of a route calculated long ago (more than 180 days): roads may have changed.",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Mar 12, 2026"
+      }
+    }
+  },
+  "legRouteUnpaved": "{distance} unpaved",
+  "@legRouteUnpaved": {
+    "description": "Warning: how much of the route of a leg is on unpaved roads.",
+    "placeholders": {
+      "distance": {
+        "type": "String",
+        "example": "12 km"
+      }
+    }
+  },
+  "legRouteAvoidNotKept": "{road, select, highways{Uses a motorway anyway ({distance})} tolls{Uses toll roads anyway ({distance})} other{Uses a ferry anyway ({distance})}}",
+  "@legRouteAvoidNotKept": {
+    "description": "Warning: the route of a leg still uses a kind of road the user asked to avoid, because there was no other way the routing service liked. The road is highways, tolls or ferries; the distance is how much of the route is on it.",
+    "placeholders": {
+      "road": {
+        "type": "String",
+        "example": "highways"
+      },
+      "distance": {
+        "type": "String",
+        "example": "12 km"
+      }
+    }
+  },
+  "legRouteCurvyExtra": "+{duration} compared with the fastest",
+  "@legRouteCurvyExtra": {
+    "description": "How much longer a curvy route by motorbike takes than the fastest one.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "1 h 21"
+      }
+    }
+  },
+  "legRouteCurvyMissing": "No curvy route available: this is the fastest",
+  "@legRouteCurvyMissing": {
+    "description": "Warning: the user chose a curvy route by motorbike, but the routing service gave none; the route shown is the fastest one."
+  },
+  "legRouteCurvyRetry": "Try curvy again",
+  "@legRouteCurvyRetry": {
+    "description": "Button that asks the routing service again for a curvy route by motorbike."
+  },
+  "legRouteTooLong": "Too long for the service: add a stop in between",
+  "@legRouteTooLong": {
+    "description": "The routing service does not calculate routes this long for this means."
+  },
+  "legRouteUnconnected": "{mode, select, walk{No way on foot between these stops: they are in areas that are not connected} car{No way by car between these stops: they are in areas that are not connected} motorbike{No way by motorbike between these stops: they are in areas that are not connected} bike{No way by bicycle between these stops: they are in areas that are not connected} other{No way between these stops: they are in areas that are not connected}}",
+  "@legRouteUnconnected": {
+    "description": "The routing service found the two stops in areas with no link for the means of the leg, such as an island. The mode is the means: walk, car, motorbike or bike.",
+    "placeholders": {
+      "mode": {
+        "type": "String",
+        "example": "car"
+      }
+    }
+  },
+  "legRouteNoRoadNearby": "{mode, select, walk{No path on foot near one of the stops: check the place} car{No road for cars near one of the stops: check the place} motorbike{No road for motorbikes near one of the stops: check the place} bike{No road for bicycles near one of the stops: check the place} other{No road near one of the stops: check the place}}",
+  "@legRouteNoRoadNearby": {
+    "description": "The routing service found no road for the means near one of the two stops. The mode is the means: walk, car, motorbike or bike.",
+    "placeholders": {
+      "mode": {
+        "type": "String",
+        "example": "car"
+      }
+    }
+  },
+  "legRouteNoRoute": "{mode, select, walk{No route on foot between these stops} car{No route by car between these stops} motorbike{No route by motorbike between these stops} bike{No route by bicycle between these stops} other{No route between these stops}}",
+  "@legRouteNoRoute": {
+    "description": "The routing service found no route for the means between the two stops. The mode is the means: walk, car, motorbike or bike.",
+    "placeholders": {
+      "mode": {
+        "type": "String",
+        "example": "car"
+      }
+    }
+  },
+  "legRouteFailed": "The route cannot be calculated now. Enter the duration by hand or try again",
+  "@legRouteFailed": {
+    "description": "The routing service failed with another error."
+  },
+  "legRouteNoPlaces": "Without the place of both stops the route is not calculated: enter the duration by hand",
+  "@legRouteNoPlaces": {
+    "description": "In the details of a leg on foot, by car, motorbike or bicycle when a stop has no place with coordinates."
+  },
+  "legRouteDistance": "Distance: {distance}",
+  "@legRouteDistance": {
+    "description": "Length of the calculated route of a leg.",
+    "placeholders": {
+      "distance": {
+        "type": "String",
+        "example": "80 km"
+      }
+    }
+  },
+  "legRouteDuration": "Calculated duration: {duration}",
+  "@legRouteDuration": {
+    "description": "Duration of the calculated route of a leg, without traffic.",
+    "placeholders": {
+      "duration": {
+        "type": "String",
+        "example": "1 h 11 min"
+      }
+    }
+  },
+  "legRouteSource": "Estimate by {service}, calculated on {date}",
+  "@legRouteSource": {
+    "description": "Where the calculated route of a leg comes from, and when it was calculated.",
+    "placeholders": {
+      "service": {
+        "type": "String",
+        "example": "Valhalla (FOSSGIS)"
+      },
+      "date": {
+        "type": "String",
+        "example": "Dec 17, 2026"
+      }
+    }
+  },
+  "legRouteRecalculate": "Calculate again",
+  "@legRouteRecalculate": {
+    "description": "Button that calculates again a route calculated long ago or edited by hand."
+  },
+  "legRouteUseCalculated": "Use the calculated one",
+  "@legRouteUseCalculated": {
+    "description": "Button that removes the duration entered by hand of a leg, so that the calculated one counts."
+  },
+  "dayRoutesNoConnection": "Routes not calculated: no connection.",
+  "@dayRoutesNoConnection": {
+    "description": "Note of a day whose routes could not be calculated without a connection; a Retry button follows."
+  },
+  "dayRoutesBusy": "Routes not calculated: the service is busy. Try again shortly.",
+  "@dayRoutesBusy": {
+    "description": "Note of a day whose routes could not be calculated because the routing service asks to slow down; a Retry button follows."
+  },
+  "dayRoutesLegend": "≈ estimate by {service}, without traffic",
+  "@dayRoutesLegend": {
+    "description": "Legend at the end of a day with calculated durations: what the ≈ sign means.",
+    "placeholders": {
+      "service": {
+        "type": "String",
+        "example": "Valhalla (FOSSGIS)"
+      }
+    }
+  },
+  "dayRoutesLegendSpoken": "Durations marked \"about\" are estimates by {service}, without traffic",
+  "@dayRoutesLegendSpoken": {
+    "description": "What screen readers say for the legend of the ≈ sign.",
+    "placeholders": {
+      "service": {
+        "type": "String",
+        "example": "Valhalla (FOSSGIS)"
+      }
+    }
+  },
+  "mapViewDay": "Day",
+  "@mapViewDay": {
+    "description": "On the map, a two-way switch: show only the day open in the list. Short."
+  },
+  "mapViewTrip": "Trip",
+  "@mapViewTrip": {
+    "description": "On the map, a two-way switch: show every day of the trip, the open one highlighted. Short."
+  },
+  "mapZoomIn": "Zoom in",
+  "@mapZoomIn": {
+    "description": "Button of the map (tooltip and screen readers): zoom in."
+  },
+  "mapZoomOut": "Zoom out",
+  "@mapZoomOut": {
+    "description": "Button of the map (tooltip and screen readers): zoom out."
+  },
+  "mapFrameDay": "Fit the day",
+  "@mapFrameDay": {
+    "description": "Button of the map (tooltip and screen readers): move the map so that every stop of the day is in view."
+  },
+  "mapFrameTrip": "Fit the trip",
+  "@mapFrameTrip": {
+    "description": "Button of the map (tooltip and screen readers): move the map so that every stop of the trip is in view."
+  },
+  "mapOffline": "Offline: only the areas already seen are shown",
+  "@mapOffline": {
+    "description": "Label on the map when the device has no connection: the map shows only the areas seen before, kept on the device."
+  },
+  "mapUnavailableOffline": "Map not available offline: open it once with a connection",
+  "@mapUnavailableOffline": {
+    "description": "In place of the map, when it was never opened with a connection: nothing of it is on the device yet. The stops still show on a plain background."
+  },
+  "mapUnavailable": "Map not available: the service is not answering",
+  "@mapUnavailable": {
+    "description": "In place of the map, when the map service sent nothing usable. The stops still show on a plain background."
+  },
+  "mapUnplaced": "{count, plural, =1{1 stop without a position} other{{count} stops without a position}}",
+  "@mapUnplaced": {
+    "description": "On the map: how many stops of the day are not on it, because they have no position (no place chosen).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mapStraightLegend": "Dashed: as the crow flies, not the road",
+  "@mapStraightLegend": {
+    "description": "Small label on the map when it shows a dashed line: that leg has no route calculated, the line goes straight from stop to stop."
+  },
+  "mapStopLabel": "Stop {number}: {name}",
+  "@mapStopLabel": {
+    "description": "Screen readers, on a marker of the map: the stop number [number] of the open day, named [name].",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String",
+        "example": "Uffizi"
+      }
+    }
+  },
+  "mapOtherDayStopLabel": "Day {day}, stop {number}: {name}",
+  "@mapOtherDayStopLabel": {
+    "description": "Screen readers, on a marker of another day in the map of the trip: stop [number] of day [day], named [name]. Tapping it opens that day.",
+    "placeholders": {
+      "day": {
+        "type": "int"
+      },
+      "number": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String",
+        "example": "Uffizi"
+      }
+    }
+  },
+  "mapGroupLabel": "{count, plural, =1{1 stop here} other{{count} stops here}}: {names}",
+  "@mapGroupLabel": {
+    "description": "Screen readers, on a marker that stands for stops close to each other: how many, then their names separated by commas. Tapping it asks which one.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String",
+        "example": "Duomo, Uffizi"
+      }
+    }
+  },
+  "mapChooseStop": "Which stop?",
+  "@mapChooseStop": {
+    "description": "Title of the list shown after tapping a marker that stands for stops close to each other."
+  },
+  "mapDayLabel": "Map of day {day}, {count, plural, =0{no stops} =1{1 stop} other{{count} stops}}",
+  "@mapDayLabel": {
+    "description": "Screen readers: the map, showing day [day] and how many of its stops are on it.",
+    "placeholders": {
+      "day": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mapTripLabel": "Map of the trip, {count, plural, =0{no stops} =1{1 stop} other{{count} stops}}",
+  "@mapTripLabel": {
+    "description": "Screen readers: the map, showing every day of the trip and how many stops are on it.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

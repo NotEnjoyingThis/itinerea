@@ -1,10 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/web_address.dart';
 
 void main() {
+  group('Coordinates.distanceTo', () {
+    const duomo = Coordinates(lat: 43.77311, lon: 11.25598);
+    const uffizi = Coordinates(lat: 43.76783, lon: 11.25529);
+
+    test('is zero to the same point', () {
+      expect(duomo.distanceTo(duomo), 0);
+    });
+
+    test('is the same both ways', () {
+      expect(duomo.distanceTo(uffizi), uffizi.distanceTo(duomo));
+    });
+
+    test('a short walk in Florence', () {
+      // About 590 m, as measured on the map.
+      expect(duomo.distanceTo(uffizi), closeTo(590, 10));
+    });
+
+    test('Florence to Pisa', () {
+      const pisa = Coordinates(lat: 43.72284, lon: 10.39659);
+      // About 69 km in a straight line.
+      expect(duomo.distanceTo(pisa) / 1000, closeTo(69.2, 0.5));
+    });
+
+    test('a quarter of the Earth along the equator', () {
+      const a = Coordinates(lat: 0, lon: 0);
+      const b = Coordinates(lat: 0, lon: 90);
+      expect(a.distanceTo(b), closeTo(2 * pi * 6371008.8 / 4, 1));
+    });
+  });
+
   group('PlaceSnapshot', () {
     test('phone and website go through JSON with the unknown keys', () {
       final json = {

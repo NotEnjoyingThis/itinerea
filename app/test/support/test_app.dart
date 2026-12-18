@@ -2,6 +2,7 @@
 
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/app.dart';
 import 'package:itinerea/core/database/cache_database.dart';
@@ -11,6 +12,7 @@ import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/net/http_transport.dart';
 import 'package:itinerea/core/providers/service_providers.dart';
 import 'package:itinerea/core/time/timezones.dart';
+import 'package:itinerea/features/map/trip_map.dart';
 import 'package:itinerea/features/scaffold/scaffold_catalog_screen.dart';
 import 'package:itinerea/features/trips/trip_list.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,7 +27,8 @@ import 'fake_transport.dart';
 ///
 /// External services answer through [transport]; without it the app is
 /// offline. The cache is a database in memory: never the network, never
-/// the disk.
+/// the disk. The map of a trip draws on [baseMap], by default a plain
+/// background.
 Future<void> pumpItinerea(
   WidgetTester tester, {
   Locale systemLocale = const Locale('en'),
@@ -38,6 +41,8 @@ Future<void> pumpItinerea(
   LocalTime now = const LocalTime(9, 30),
   String deviceTimezone = 'Europe/Rome',
   bool scaffoldCatalog = false,
+  Future<BaseMap> Function(bool dark)? baseMap,
+  List<Override> overrides = const [],
 }) async {
   tester.platformDispatcher.localesTestValue = [systemLocale];
   tester.platformDispatcher.platformBrightnessTestValue = systemBrightness;
@@ -61,12 +66,23 @@ Future<void> pumpItinerea(
         todayProvider.overrideWithValue(() => today ?? LocalDate(2026, 3, 10)),
         timeNowProvider.overrideWithValue((_) => now),
         scaffoldCatalogEnabledProvider.overrideWithValue(scaffoldCatalog),
+        baseMapProvider.overrideWith(
+          (ref, dark) => baseMap?.call(dark) ?? Future.value(plainBaseMap()),
+        ),
+        ...overrides,
       ],
       child: const ItinereaApp(),
     ),
   );
   await tester.pumpAndSettle();
 }
+
+/// A base map for tests: a plain background, never the network.
+BaseMap plainBaseMap({bool offline = false}) => BaseMap(
+  layer: const SizedBox.shrink(),
+  offline: ValueNotifier(offline),
+  attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+);
 
 /// Opens the settings screen from the home screen.
 Future<void> openSettings(WidgetTester tester) async {

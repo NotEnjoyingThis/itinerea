@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:math';
+
 import 'json_object.dart';
 
 /// A WGS84 position in decimal degrees (PRD 8.1).
@@ -35,6 +37,20 @@ class Coordinates {
 
   /// The position as a JSON object, unknown keys included.
   Map<String, Object?> toJson() => {...unknown, _lat: lat, _lon: lon};
+
+  /// Distance in metres to [other] in a straight line (haversine formula,
+  /// on a sphere of the mean radius of the Earth). Good to a few metres in
+  /// a kilometre, enough to tell a walk from a ride (F1.4).
+  double distanceTo(Coordinates other) {
+    const earthRadiusM = 6371008.8;
+    double radians(double degrees) => degrees * pi / 180;
+    final dLat = radians(other.lat - lat);
+    final dLon = radians(other.lon - lon);
+    final h =
+        pow(sin(dLat / 2), 2) +
+        cos(radians(lat)) * cos(radians(other.lat)) * pow(sin(dLon / 2), 2);
+    return 2 * earthRadiusM * asin(min(1, sqrt(h)));
+  }
 }
 
 /// A copy of the essential data of a place, stored inside stops and bookings

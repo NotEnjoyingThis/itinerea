@@ -6,6 +6,7 @@ import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/entity_kinds.dart';
 import 'package:itinerea/core/models/ids.dart';
+import 'package:itinerea/core/models/route.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/sync/fractional_index.dart';
@@ -452,6 +453,26 @@ void main() {
       expect(added.timezone, 'Europe/Dublin');
       expect(added.timezoneSource, TimezoneSource.user);
     });
+  });
+
+  test('the route preferences of a trip are saved and read; without them, '
+      'or unreadable, the defaults (F1.5)', () async {
+    final id = await repository.createTrip(draft());
+    expect((await repository.trip(id))!.routeProfile, const RouteProfile());
+
+    await repository.setRouteProfile(
+      id,
+      const RouteProfile(avoidHighways: true, avoidFerries: true),
+    );
+    expect(
+      (await repository.trip(id))!.routeProfile,
+      const RouteProfile(avoidHighways: true, avoidFerries: true),
+    );
+
+    await store.set(id, {
+      'defaultRouteProfile': {'preference': 'boring'},
+    });
+    expect((await repository.trip(id))!.routeProfile, const RouteProfile());
   });
 
   group('where a trip stands today', () {

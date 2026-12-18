@@ -232,7 +232,7 @@ L'architettura è **interamente locale, senza server centrale** (decisione dell'
 | Gestione dello stato | Riverpod | Senza generatore di codice: provider scritti a mano (decisione M0) |
 | Database locale | SQLite tramite **drift** | Query tipizzate, migrazioni, funziona su tutte le piattaforme. Due database: dati e cache (8.2). Il codice generato non è versionato: lo crea `dart run tool/generate.dart` |
 | Fusi orari | **timezone** (elenco dei fusi IANA, incluso nell'app) e **flutter_timezone** (fuso del dispositivo) | Nessuna richiesta di rete. Il fuso si salva con la sua origine (8.3) |
-| Mappa | **flutter_map** + **vector_map_tiles** (BSD-3) | Tile vettoriali su Android, iOS, Linux, macOS e Windows, con stili in formato JSON (lo stile deve corrispondere allo schema delle tile, 4.6). **Esito M1 (13/11/2026): funziona con limiti** (R14). Versioni provate: `flutter_map` 8.3.2 e `vector_map_tiles` **9.0.0-beta.13** (la stabile 8.0.0 è di due anni fa e richiede `flutter_map` 7; la 10 beta richiede il canale *main* di Flutter ed è esclusa). Si usa **solo la modalità `raster`** del livello (tile vettoriali disegnate in immagini sul dispositivo): la modalità `vector` è troppo lenta. Ogni stile deve ricevere un identificativo proprio, perché gli stili OpenFreeMap non hanno il campo `id`. La versione va fissata esatta nel `pubspec`. Il pacchetto `maplibre` per Flutter resta il piano B (oggi elenca anche Windows e Linux, non provato). |
+| Mappa | **flutter_map** + **vector_map_tiles** (BSD-3) | Tile vettoriali su Android, iOS, Linux, macOS e Windows, con stili in formato JSON (lo stile deve corrispondere allo schema delle tile, 4.6). **Esito M1 (13/11/2026): funziona con limiti** (R14). Versioni provate: `flutter_map` 8.3.2 e `vector_map_tiles` **9.0.0-beta.13** (la stabile 8.0.0 è di due anni fa e richiede `flutter_map` 7; la 10 beta richiede il canale *main* di Flutter ed è esclusa). Si usa **solo la modalità `raster`** del livello (tile vettoriali disegnate in immagini sul dispositivo): la modalità `vector` è troppo lenta. Ogni stile deve ricevere un identificativo proprio, perché gli stili OpenFreeMap non hanno il campo `id`. La versione va fissata esatta nel `pubspec`. Il pacchetto `maplibre` per Flutter è stato valutato ed escluso il 06/12/2026 (R14). **In M4 (18/12/2026):** `flutter_map` 8.4.0, `vector_map_tiles` 9.0.0-beta.13 e `vector_tile_renderer` 6.1.0, versioni fissate. Su pub.dev i due pacchetti vettoriali risultano dismessi (*discontinued*): se un Flutter futuro li rompe, si copiano nel repository (BSD-3-Clause, R14). Li usano solo `core/providers/openfreemap_map.dart` e `features/map/trip_map.dart`. |
 | Mappe offline | **pmtiles** (BSD-2, lettura di archivi PMTiles locali o remoti) + **vector_map_tiles_pmtiles** (MIT) | Vedi 4.6 e sezione 9 |
 | Navigazione | Link diretti alle app esterne (Google Maps, Waze, Apple Maps, Sygic, OsmAnd, Organic Maps…) con le tappe intermedie | Il navigatore interno è un non-obiettivo (1.5) |
 | Lingue | Sistema di localizzazione ufficiale Flutter (file ARB) | Italiano e inglese al lancio |
@@ -314,13 +314,21 @@ Il backup serve a **non perdere i dati** e a spostarli tra dispositivi senza spa
 | **Mappa base online** | Servizio pubblico (OpenFreeMap) o server dell'utente | Tile vettoriali della mappa |
 | **Mappe offline** | **Sul dispositivo** | L'app scarica dall'archivio PMTiles pubblico di **OpenFreeMap** solo le tile della regione scelta (richieste parziali HTTP) e le salva in un archivio locale. Si usa OpenFreeMap anche offline perché ha **lo stesso schema delle tile** (OpenMapTiles) della mappa online, quindi lo stesso stile grafico. **Esito M1 (13/11/2026):** la mappa offline funziona, ma la strada descritta qui (richieste parziali sul planet PMTiles) non è quella prevista dalle condizioni d'uso di OpenFreeMap e il pacchetto per leggere PMTiles oggi non è compatibile con il resto dello stack. Tre strade provate e **decisione in sospeso**: vedi 16.3. |
 | **Luoghi offline** (bagni, distributori, colonnine, campeggi, attrazioni) | **Sul dispositivo** | Scaricati dalla Overpass API di OpenStreetMap per l'area del viaggio e salvati nel database locale |
-| **Calcolo percorsi** | Servizio pubblico (Valhalla di FOSSGIS) o server dell'utente | Percorsi auto, moto, bici e a piedi con preferenze. Curve e panoramicità si ottengono **valutando sul dispositivo** più percorsi alternativi (5.2). |
+| **Calcolo percorsi** | Servizio pubblico (Valhalla di FOSSGIS) o server dell'utente | Percorsi auto, moto, bici e a piedi con preferenze. "Con curve" in moto usa l'opzione `use_curvature` di Valhalla (F1.5, decisione del 17/12/2026); il panoramico, e le curve in auto (F3.4), si ottengono **valutando sul dispositivo** più percorsi alternativi (5.2). |
 | **Altitudine** | Servizio pubblico (5.2) o server dell'utente | Quote lungo i percorsi, per il panoramico "montagna" (F3.4) |
 | **Ricerca luoghi e indirizzi** | Servizio pubblico (Photon) o server dell'utente | |
 | **Mezzi pubblici** | Servizio pubblico (Transitous) o server MOTIS dell'utente | |
 | **Prezzi carburante** | Chiamate dirette dall'app alle fonti ufficiali | Nessun intermediario |
 | **Lettura prenotazioni** | **Sul dispositivo** | Dati strutturati delle email, codici a barre delle carte d'imbarco, testo dei PDF (F2.3) |
 | **Dati statici** (database veicoli, liste dei badge, tabelle pedaggi e vignette) | **File statici pubblicati su GitHub Releases** | Generati da script nel repository e scaricati dall'app. Non è un server: sono file scaricabili, gratuiti, aggiornati a ogni rilascio. |
+
+**Mappa base online in M4 (passo 4, 18/12/2026).** Lo stile (JSON), il suo TileJSON e gli sprite (solo la versione @2x) li legge l'app, con il suo trasporto: User-Agent, tempi e dimensioni massime come per gli altri servizi (5.4, 13). Si salvano nella cartella cache dell'app e si rileggono al più una volta al giorno, all'apertura della mappa; senza rete si usa la copia salvata. Anche le tile passano dal trasporto dell'app, tramite un `VectorTileProvider` scritto per Itinerea: implementa un'interfaccia di `vector_map_tiles` e va ricontrollato a ogni aggiornamento del pacchetto (R14). Regole della cache delle tile:
+- cartella cache dell'app (`map_tiles`), al massimo 100 MB, ogni tile vale 30 giorni. Si scaricano solo le tile dell'area guardata, mai in anticipo né in sottofondo (condizioni di OpenFreeMap, 5.6);
+- si salvano solo le risposte 200 (vuote o che sono davvero una tile vettoriale) e 404 (come tile vuota). Un 404 vale solo se l'indirizzo delle tile viene da un TileJSON letto da meno di un'ora; altrimenti si rilegge il TileJSON e si riprova una volta, perché la versione settimanale delle tile può essere sparita;
+- 429, errori 5xx, tempo scaduto, assenza di rete, risposte troppo grandi o rotte non si salvano mai: la tile si richiede quando torna in vista;
+- dopo un 429 o un 503 nessuna tile si chiede per 30 secondi: si usano solo quelle salvate.
+
+I nomi di vie e città si disegnano con i caratteri del dispositivo: il pacchetto non usa i *glyphs* dello stile. Offline quindi si vedono senza salvare altro (verificato con immagini disegnate senza rete). Lo stile riceve un identificativo per tema e una versione che segue il suo contenuto: quando cambia, le immagini delle tile si ridisegnano. Il rilievo (una sorgente raster che lo stile disegna sotto lo zoom 7) è tolto: il pacchetto terrebbe per tutta la sessione un'immagine non scaricata, lasciando la zona vuota, e le mappe offline (F2.8) non lo hanno. Così la mappa è uguale online e offline.
 
 ### 4.7 Itinerea Sync Server (facoltativo, self-hosted)
 
@@ -414,7 +422,7 @@ CLAUDE.md           regole per Claude Code
 | **Mappa base online** | OpenFreeMap (dati OpenStreetMap) | Gratis, nessuna chiave | Servizio a donazioni, senza garanzie, senza limiti dichiarati sul numero di richieste. Attribuzione obbligatoria, da mostrare sulla mappa (testo esatto in 5.6). | Server di tile dell'utente |
 | **Mappe offline** | Planet **PMTiles** settimanale di **OpenFreeMap** (schema OpenMapTiles, uguale alla mappa online) | ODbL (dati OSM) | Il formato PMTiles permette di leggere solo le parti necessarie di un archivio remoto; il pacchetto Dart `pmtiles` lo supporta in lettura. Salvare le tile scaricate in un archivio locale (PMTiles o MBTiles) va implementato. **Da prototipare** e da verificare con OpenFreeMap che lo scaricamento parziale del planet da parte di un'app sia gradito. **Non mischiare schemi:** le tile Protomaps hanno uno schema diverso e richiederebbero un altro stile. | Importare un file PMTiles/MBTiles preparato dall'utente; cache delle tile già viste. **Esito M1:** vedi 16.3 e le condizioni in 5.6 (download dal server delle tile ammesso entro 3.000 tile o 50 MB per download). |
 | **Percorsi** (auto, moto, bici, a piedi) | **Valhalla pubblico di FOSSGIS** (lo stesso usato da openstreetmap.org) | Gratis, fair use | Opzioni utili: evitare autostrade, pedaggi, traghetti, sterrato; profilo moto. Uso moderato, User-Agent identificativo. **Condizioni d'uso da rileggere prima del rilascio** (pagina FOSSGIS non accessibile durante la verifica). | OSRM pubblico di FOSSGIS (senza preferenze avanzate) oppure server GraphHopper/Valhalla dell'utente. **Esito M1 (13/11/2026): funziona con limiti** (16.3). Condizioni lette (5.6): al massimo **una richiesta al secondo**, User-Agent dell'app, intestazione `X-Client-Id`, avviso su GitHub Discussions per le app pubblicate, email di contatto pubblica. |
-| **Curve e panoramico** (mare, lago, montagna) | **Valutazione sul dispositivo**: l'app chiede a Valhalla più percorsi alternativi (parametro `alternates`, anche con punti di passaggio diversi) e li ordina per tortuosità (dalla geometria), vicinanza a coste o laghi (dati OSM via Overpass lungo il corridoio) e quota | — | **Risultato "il meglio possibile"**, non un giudizio umano sulla bellezza. **Attenzione (esito M1, 16.3):** `alternates` ha restituito alternative solo sulla tratta lunga (2 su 2 per Aosta–Bari) e nessuna su tratte da 80 e 200 km né con punti di passaggio. I percorsi candidati vanno quindi generati cambiando opzioni o punti di passaggio, una richiesta al secondo. | Profilo personalizzato su un GraphHopper dell'utente |
+| **Curve e panoramico** (mare, lago, montagna) | In moto, "Con curve" usa `use_curvature: 1` di Valhalla 3.9.2 (F1.5, decisione del 17/12/2026). Per il panoramico, e per le curve in auto (F3.4), **valutazione sul dispositivo**: l'app chiede a Valhalla più percorsi alternativi (parametro `alternates`, anche con punti di passaggio diversi) e li ordina per tortuosità (dalla geometria), vicinanza a coste o laghi (dati OSM via Overpass lungo il corridoio) e quota | — | **Risultato "il meglio possibile"**, non un giudizio umano sulla bellezza. **Attenzione (esito M1, 16.3):** `alternates` ha restituito alternative solo sulla tratta lunga (2 su 2 per Aosta–Bari) e nessuna su tratte da 80 e 200 km né con punti di passaggio. I percorsi candidati vanno quindi generati cambiando opzioni o punti di passaggio, una richiesta al secondo. | Profilo personalizzato su un GraphHopper dell'utente |
 | **Altitudine** | Endpoint `/height` di Valhalla, se attivo sull'istanza usata; altrimenti **Open-Meteo Elevation API** | Open-Meteo: gratis per uso non commerciale (Itinerea lo è) | Da verificare in M1 quale delle due è disponibile e con quali limiti. **Esito M1 (13/11/2026): `/height` è attivo sull'istanza FOSSGIS** (1.932 punti in 0,13 s) e diventa la fonte principale; Open-Meteo funziona (100 punti per richiesta, 0,25 s) e resta il piano B. | Open-Meteo Elevation; poi solo tag OSM (passi di montagna, vette vicine) |
 | **Ricerca luoghi e indirizzi** | **Photon pubblico di komoot** (dati OSM) per i suggerimenti mentre si scrive: da 3 lettere, 300 ms dopo l'ultimo tasto, una richiesta alla volta e almeno 0,4 s tra due, 6 risultati, gli ultimi 50 testi tenuti in memoria. **Mai Nominatim per i suggerimenti** (le sue regole lo vietano, 5.6). Orari e contatti con **una sola richiesta `lookup` a Nominatim** con `extratags` quando l'utente sceglie il luogo (condizioni lette il 16/11/2026, 5.6; in uso da M3) | Fair use | Photon: "please be fair", uso intensivo rallentato o bloccato, nessuna garanzia; l'istanza pubblica accetta solo `lang` = `de`, `en`, `fr` o i nomi locali (con `it` risponde errore 400: in italiano si chiedono i nomi locali). Nominatim: al massimo una richiesta al secondo **sommando tutti gli utenti dell'app**, risultati da tenere in cache, servizio da poter cambiare senza aggiornare l'app (R17) | Istanze Photon e Nominatim dell'utente (indirizzo configurabile, F1.15) |
 | **Dettagli dei luoghi** (orari, telefono, sito, descrizione, foto) | OpenStreetMap + Wikidata e Wikimedia Commons. **In M3:** orari, telefono, sito e ID Wikidata dai tag OSM (Nominatim `extratags`); descrizione e foto più avanti | OSM: ODbL. Wikidata: CC0 | **Meno completi di Google**, soprattutto orari. Nessuna recensione. | Valutazioni personali dell'utente (F4.4) |
@@ -522,6 +530,8 @@ Per ogni servizio: pagina, frase esatta (in lingua originale) e data in cui è s
 
 **Obblighi che ne derivano per Itinerea verso FOSSGIS/Valhalla:** al massimo una richiesta al secondo per dispositivo e una sola connessione; User-Agent `Itinerea/<versione> (+<url del repository>)` e intestazione `X-Client-Id`; attribuzione a OpenStreetMap con link a `https://www.openstreetmap.org/fixthemap` nella schermata "Fonti dei dati"; un'**email di contatto pubblica** nella pagina del progetto e nelle schede degli store; un **avviso su GitHub Discussions di Valhalla** prima della pubblicazione; indirizzo del servizio non fisso nel codice ma modificabile (il fornitore configurabile del PRD 4.6 lo soddisfa; l'indirizzo predefinito può stare in un pacchetto dati aggiornabile senza rilasciare l'app).
 
+**Come l'app li rispetta dal passo 3 di M4 (17/12/2026):** una richiesta alla volta, quindi una sola connessione, e almeno 1,1 s tra l'inizio di due; User-Agent dell'app e `X-Client-Id: github.com/NotEnjoyingThis/itinerea`, mai dati dell'utente; calcolo solo per le tratte del giorno aperto, nessun nuovo tentativo da solo per una richiesta non riuscita e nessuna richiesta nuova in sottofondo (F1.5); "© OpenStreetMap contributors" nel dettaglio della tratta. Restano da fare l'indirizzo modificabile e il link a `fixthemap` in "Fonti dei dati" (M6, F1.15), l'email di contatto e l'avviso su GitHub Discussions (prima della beta).
+
 Le condizioni di OpenFreeMap **non dicono nulla** sull'estrazione di regioni dal planet né sulla ridistribuzione di estratti: parlano solo del servizio delle tile. I dati sono OpenStreetMap (ODbL) nello schema OpenMapTiles, entrambi ridistribuibili con attribuzione.
 
 Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall'app sulla mappa e nella schermata "Fonti dei dati" (5.5).
@@ -585,6 +595,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - **Come funziona la ricerca (M3, 16/11/2026):** mentre si scrive compaiono fino a 6 luoghi (Photon, 5.2), preferendo quelli vicini all'ultima tappa del giorno; un tocco aggiunge il luogo con nome, indirizzo e coordinate. Subito dopo **una sola richiesta** scarica orari, telefono e sito (Nominatim, 5.6): arrivano un attimo dopo, e la tappa è completa anche senza. **"Aggiungi solo il nome"** crea una tappa libera, anche offline; il tasto della tastiera cerca e non aggiunge. Senza rete, con il servizio occupato o senza risultati il foglio lo dice con una frase e offre di aggiungere solo il nome. Orari, telefono e sito restano modificabili; **"Aggiorna da OpenStreetMap"** li riscarica (non due volte nello stesso giorno) e tiene quello che l'utente ha scritto. Gli orari si mostrano come testo, con la fonte e la data del download (T4); leggerli per gli avvisi di chiusura è F1.3. Se un servizio rifiuta o blocca, la tappa resta modificabile e senza errori: libera se manca la ricerca, con il suo luogo e i campi vuoti se mancano i dettagli. Toccare il luogo sulla mappa arriva con la mappa (M4). **"Cerca il luogo"** nel dettaglio di una tappa senza luogo la collega a un luogo con la stessa ricerca (approvato il 16/11/2026, fatto il 02/12/2026): il foglio si apre con il nome della tappa già cercato e offre solo luoghi; la tappa tiene il suo nome, riceve indirizzo e coordinate e poi orari e contatti con una sola richiesta, come quando si aggiunge un luogo.
 - Campi della tappa: orario di inizio, durata, note, costo stimato, link, allegati, stato (da visitare / visitata / saltata). Durata predefinita: 1 ora, sempre modificabile.
 - Le tappe si riordinano trascinandole e si spostano in un altro giorno.
+  - **Come funziona (M3, 16/11/2026; M4, 18/12/2026):** si riordina trascinando la maniglia a destra della riga. Per spostare una tappa in un altro giorno si tiene premuta la riga, oppure si apre il suo dettaglio, e si sceglie "Sposta a…" (FL9). **Sul desktop**, dove i giorni stanno nella colonna a sinistra, si può anche trascinare **con il mouse** la riga della tappa su un giorno della colonna, che si evidenzia sotto il puntatore. Al rilascio la tappa va **in fondo** a quel giorno, come con "Sposta a…"; se era aperto il suo dettaglio, o quello di una tratta che arriva o parte da lei, si chiude. In generale, su tablet e desktop il dettaglio di una tappa resta aperto finché la tappa è nel giorno, e quello di una tratta finché le sue due tappe sono vicine (18/12/2026). Il giorno aperto non accetta la tappa. Un dito o una penna scorrono l'elenco come prima: per loro resta "Sposta a…".
 - Ogni giorno può avere l'**alloggio della notte**: hotel, campeggio, area sosta o notte in auto (di solito l'ultimo giorno non ce l'ha). **Arriva con M5**, insieme alle prenotazioni, con queste regole (decise il 15/11/2026):
   - è **sempre facoltativo**: un giorno senza alloggio è normale e si mostra come "da decidere", **senza avvisi né blocchi**. Spesso si decide la sera stessa;
   - si aggiunge **a mano in pochi tocchi**, anche senza prenotazione, dal telefono e **offline**: basta un nome; indirizzo, prezzo e orari sono facoltativi;
@@ -599,7 +610,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 #### F1.3 Orari automatici e avvisi
 **Requisiti**
 - La prima tappa del giorno inizia all'**orario di inizio della giornata** (default 9:00, modificabile nelle impostazioni e per singolo giorno). **L'orario di inizio non dipende dall'alloggio:** se l'alloggio manca, il giorno parte comunque dall'orario predefinito, oppure dall'orario della prima tappa se è fissato.
-- Gli orari si calcolano a catena: inizio della tappa precedente + durata + tempo della tratta = inizio della tappa successiva. **In M3 le tratte non esistono ancora**: gli orari si calcolano con le sole durate delle tappe, e la schermata del Giorno lo dice chiaramente ("Gli orari non contano i tempi di spostamento", T4) finché M4 non aggiunge le tratte.
+- Gli orari si calcolano a catena: inizio della tappa precedente + durata + tempo della tratta = inizio della tappa successiva. Una tratta senza durata conta 0, e la schermata del Giorno dice quante sono ("2 tratte senza durata: gli orari non le contano", T4). In M3, prima delle tratte, gli orari contavano le sole durate delle tappe e il Giorno diceva "Gli orari non contano i tempi di spostamento".
 - Le tappe **con prenotazione** e quelle con l'orario **fissato a mano** (lucchetto) hanno un orario **fisso**: il ricalcolo non le sposta.
 - Se cambiano una durata, una tratta o l'ordine delle tappe, le tappe successive **senza orario fisso** si ricalcolano da sole.
 - Se si arriva **prima** di una tappa a orario fisso, il tempo che avanza si mostra come **"tempo libero"** (usato dall'assistente, F3.1).
@@ -613,10 +624,15 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - l'inizio della giornata si cambia dal menu "⋯" del giorno ("Inizio della giornata"); se la prima tappa ha l'orario fissato, il giorno parte da lì;
   - nel dettaglio della tappa si tocca l'orario per sceglierne uno (la tappa resta fissata lì), oppure il lucchetto per fissare l'orario calcolato o sbloccarlo. In M3 il lucchetto fa le veci della prenotazione, che arriva in M5;
   - una tappa **saltata** non occupa tempo e non dà avvisi;
-  - dopo mezzanotte gli orari proseguono con "+1"; un orario dopo mezzanotte non si può fissare;
+  - dopo mezzanotte gli orari proseguono con "(+1)"; per un orario fissato dopo mezzanotte, anche con il lucchetto, vale la regola delle 12 ore (M4, 17/12/2026);
   - avvisi: "Rischi di non arrivare in tempo per le 15:00" (tappa fissata), "Arrivi alle 12:45, ma il luogo chiude alle 12:30", "Arrivi alle 8:00, ma il luogo apre alle 8:15" (anche durante una pausa, con l'orario di riapertura), "Il luogo è chiuso in questo giorno". Si controlla solo l'ora di arrivo, non la fine della visita;
   - lettura degli orari di apertura: `24/7`; giorni della settimana, anche a intervalli e in elenco; mesi e date (`Apr-Oct`, `Dec 25`, `Dec 24-26`, `Dec 31-Jan 1`); una o più fasce, anche oltre mezzanotte; `off` e `closed`; regole separate da `;`, dove una regola successiva sostituisce le precedenti nei giorni che nomina. Le festività (`PH`, `SH`) sono ignorate e non danno mai avvisi. Tutto il resto è "non verificato";
   - in un viaggio senza date gli orari non si controllano: sotto gli orari compare "Imposta le date del viaggio per controllarli".
+- **Come funziona in M4, con le tratte (16/12/2026):**
+  - fine della tappa + durata della tratta = inizio della tappa successiva. Una tratta senza durata conta 0 e si conta nella nota del giorno e della card "Oggi", che sparisce quando tutte le tratte hanno una durata;
+  - una tratta con l'**orario di partenza** (mezzi con orario, F1.4) funziona come una tappa fissata: la partenza non si sposta. Se si arriva prima, il tempo che avanza è "tempo libero" sopra la tratta; se la tappa prima finisce dopo, avviso "Rischi di perdere la partenza delle 10:30";
+  - una tappa **saltata** non occupa tempo, ma le tratte ai suoi lati contano: di solito si passa di lì, e gli orari restano prudenti. Anche se è la prima, il giorno parte da lì: la tappa dopo non conta come prima, e se ha l'orario fissato può avere l'avviso di ritardo (17/12/2026);
+  - un orario fissato, di una tappa o di una partenza, **più di 12 ore prima** del momento in cui ci si arriva vale per **dopo mezzanotte**: una partenza alle 0:30 dopo una tappa che finisce alle 23:50 è la notte stessa, senza avviso; un treno alle 23:30 dopo la stessa tappa è perso, con l'avviso. Non vale per la prima tappa, da cui parte il giorno. Gli orari del giorno dopo si mostrano con "(+1)", e gli screen reader leggono "del giorno dopo" (17/12/2026).
 
 **CA**
 - Aumentando di 30 minuti la durata della tappa 2, le tappe 3 e 4 (non prenotate) slittano di 30 minuti, mentre la tappa 5 (prenotata alle 15:00) resta ferma e, se serve, compare l'avviso di ritardo.
@@ -629,12 +645,23 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - A piedi, in auto, in moto e in bici: durata e distanza calcolate (F1.5).
 - Mezzi pubblici in Fase 1: orario e durata **inseriti a mano**, con il biglietto allegato. Le soluzioni con orari automatici arrivano in F2.4.
 - Il mezzo predefinito dipende dal segmento: a piedi negli Itinerari; auto o moto nei Roadtrip, secondo il tipo di veicolo scelto per il segmento. In Fase 1 si sceglie solo il tipo (auto o moto); dalla Fase 2 il veicolo salvato con i suoi dati (F2.5).
-- **Quando si calcolano (deciso il 05/12/2026):**
-  - quando l'utente aggiunge, sposta o elimina una tappa, o cambia piano, si calcolano da sole solo le tratte nuove di quel giorno;
-  - una richiesta alla volta, al massimo una al secondo; mai cicli in sottofondo;
-  - offline la tratta resta "Da calcolare", con la durata scrivibile a mano;
-  - al ritorno online si calcola quando l'utente apre quel giorno, con al massimo un tentativo per tratta a ogni apertura;
-  - la mappa di tutto il viaggio non fa calcolare nessuna tratta.
+- **Come funziona in M4, passo 2 (16/12/2026):**
+  - tra due tappe vicine c'è sempre una tratta. Una tratta **si salva solo quando riceve un dato**: mezzo scelto, durata o orario inseriti a mano; dal passo 3 anche il percorso calcolato. Le altre si ricavano dall'ordine delle tappe;
+  - riordinando, le tratte salvate restano e si riusano se le stesse due tappe tornano vicine nello stesso giorno, anche dopo "Ripristina", ma **solo nella stessa direzione**: la tratta A→B non vale per B→A;
+  - il **mezzo predefinito** non si salva: auto o moto nei Roadtrip, secondo il segmento; a piedi negli Itinerari, ma **"da scegliere"** se entrambe le tappe hanno coordinate e distano più di 3 km in linea d'aria (la tratta resta senza durata, e dal passo 3 non si calcola). "Da qui: Roadtrip" (FL8) cambia da solo il mezzo delle tratte non scelte a mano;
+  - **durata inserita a mano**, da 0 a 24 ore in ore e minuti, con l'etichetta "Inserita a mano" (T4). Vale per il mezzo della tratta, che resta fissato;
+  - **cambiare mezzo cancella la durata a mano**, che valeva per il mezzo di prima, con "Ripristina" come per le tappe: tornano mezzo, durata e orario. L'orario di partenza resta se il nuovo mezzo ha un orario, altrimenti si cancella anche lui;
+  - se cambia una delle due tappe (cambio di piano, F1.6) o il suo luogo ("Cerca il luogo"), la durata a mano resta e conta negli orari, ma ha l'etichetta **"Da ricontrollare"**. Nel dettaglio "Va bene così" la conferma per le tappe di ora, oppure si scrive una durata nuova; tornando al piano di prima l'etichetta sparisce da sola;
+  - **orario di partenza** inserito a mano per bus, treno, metro, tram, traghetto, aereo e "Altro"; negli orari non si sposta (F1.3);
+  - **riga della tratta** tra due tappe: icona del mezzo, partenza, durata oppure "Durata da inserire", oppure "Scegli il mezzo". La freccia apre il dettaglio (S05): dal basso sul telefono, accanto al giorno su tablet e desktop. Cambiare mezzo = 2 tocchi (la riga, poi il mezzo). Trascinando una tappa, la tratta che porta a lei si sposta con lei; al rilascio le tratte seguono il nuovo ordine;
+  - la card **"Oggi"** mostra anche gli avvisi delle tratte, con le due tappe: "Uffizi → Pisa: Rischi di perdere la partenza delle 9:30". Il giorno e la card aspettano le tratte prima di mostrare gli orari. Se le tratte non si leggono, il giorno mostra le tappe senza le righe delle tratte e con la nota "Tratte non leggibili: gli orari non le contano", che compare anche nella card e sotto gli orari nel dettaglio della tappa; se non si leggono le tappe, la card dice che i dati non si aprono (17/12/2026);
+  - se due dispositivi creano offline la stessa tratta, vale quella creata per prima (da rivedere in M6 con la sincronizzazione, F1.13);
+  - distanza e percorso calcolato arrivano con F1.5 nel passo 3 di M4; il pulsante "Percorso" sulla riga arriva nel passo 5, insieme alla modifica del percorso (S07) e ai piani A–D delle tratte (decisione del 17/12/2026).
+- **Come funziona in M4, passo 3 (17/12/2026), con i percorsi calcolati (F1.5):**
+  - la durata che conta negli orari è quella inserita a mano, se c'è; altrimenti quella del percorso calcolato, se vale ancora. Giorno, dettaglio della tappa, card "Oggi" e dettaglio della tratta contano la stessa;
+  - **regola del ricalcolo:** se cambiano il mezzo o il luogo di una delle due tappe, la durata calcolata prima **non conta**: la riga dice "Da ricalcolare" e la tratta conta come senza durata. Se cambiano solo le preferenze di percorso (stesse tappe, stesso mezzo), la durata di prima **conta** negli orari, con l'etichetta "Da ricalcolare". Offline si può sempre scrivere una durata a mano;
+  - conta il luogo, non la tappa: un altro piano nello stesso posto (stesso identificativo OSM o stesse coordinate) usa lo stesso percorso, senza ricalcolo;
+  - il percorso salvato resta nella tratta finché non ne arriva uno nuovo, e offline conta come prima (CA 2). Se il calcolo per un mezzo nuovo non riesce, tornando al mezzo di prima la sua durata conta di nuovo, senza richieste.
 
 **CA**
 - Cambiando il mezzo, durata e orari del giorno si aggiornano.
@@ -642,13 +669,36 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 
 #### F1.5 Percorsi con preferenze
 **Requisiti**
-- **Profilo di percorso** a livello di viaggio, con possibilità di cambiarlo per singola tratta: più veloce / con curve; evita autostrade, pedaggi, traghetti. Le opzioni valgono per qualsiasi veicolo.
-- **Lo sterrato si segnala, non si evita (deciso il 05/12/2026):** il pannello della tratta dice quanti km di sterrato ci sono e la riga della tratta ha un avviso. In M1 l'opzione di Valhalla per evitarlo non ha avuto effetto in nessuna prova (16.3): offrirla sarebbe una promessa falsa. Il campo `avoidUnpaved` resta nel modello e torna nell'interfaccia solo se un giorno funziona.
-- **"Con curve" solo su richiesta (deciso il 05/12/2026):** le 3–4 richieste a Valhalla partono solo quando l'utente lo sceglie su quella tratta, mai in automatico; il risultato si salva nella tratta. La misura della tortuosità è definita nel codice, con test di unità.
+- **Profilo di percorso** a livello di viaggio, con possibilità di cambiarlo per singola tratta: più veloce / con curve; evita autostrade, pedaggi, traghetti. Le opzioni valgono per l'auto e la moto; "Con curve" per ora solo in moto (decisione del 17/12/2026).
+- **Lo sterrato si segnala, non si evita (deciso il 05/12/2026):** il pannello della tratta dice quanto sterrato c'è e la riga della tratta ha un avviso. In M1 l'opzione di Valhalla per evitarlo non ha avuto effetto in nessuna prova (16.3): offrirla sarebbe una promessa falsa. Il campo `avoidUnpaved` resta nel modello e torna nell'interfaccia solo se un giorno funziona.
 - Il percorso proposto si **modifica trascinandolo** sulla mappa: si aggiungono punti di passaggio e il percorso si ricalcola passando da lì.
 - Ogni tratta può avere più **percorsi alternativi salvati** (vedi F1.6).
-- "Con curve" si ottiene valutando sul dispositivo i percorsi alternativi per tortuosità (5.2).
+- "Con curve" in moto usa l'opzione `use_curvature` di Valhalla (3.9.2); in auto arriva con F3.4, valutando sul dispositivo i percorsi alternativi per tortuosità (5.2). Decisione del 17/12/2026.
 - Il percorso panoramico (mare, lago, montagna) arriva in F3.4.
+- **Come funziona in M4, passo 3, prima parte (17/12/2026):**
+  - si calcolano da sole solo le tratte **del giorno aperto** a piedi, in auto, in moto e in bici, con il luogo di entrambe le tappe e un mezzo scelto o predefinito (non "da scegliere"). La card "Oggi" e gli altri giorni non calcolano nulla: usano i percorsi già salvati (decisione del 05/12/2026);
+  - servizio: Valhalla di FOSSGIS (`https://valhalla1.openstreetmap.de/`), una richiesta alla volta e almeno 1,1 s tra l'inizio di due, con User-Agent e `X-Client-Id` (5.6). Le ultime 20 risposte restano in memoria finché l'app è aperta. L'indirizzo diventa modificabile in M6 (F1.15);
+  - una richiesta che non riesce non si riprova da sola finché il giorno resta aperto; una riuscita non conta come tentativo, così una tratta riportata a un mezzo o a preferenze già calcolati si ricalcola (18/12/2026). Senza connessione, o con il servizio occupato (HTTP 429 o 503), il calcolo si ferma alla prima richiesta e l'intestazione del giorno lo dice ("Percorsi non calcolati: nessuna connessione.", "Percorsi non calcolati: il servizio è occupato. Riprova tra poco."), con "Riprova". Chiudendo il giorno il calcolo si ferma e la risposta in arrivo si scarta;
+  - **in sottofondo** (app nascosta o ridotta a icona; su desktop non basta perdere il fuoco) non parte nessuna richiesta nuova: quella già partita finisce e si salva. **Tornando in primo piano** il calcolo riparte, e le tratte fermate da connessione o servizio occupato si riprovano una volta; quelle con un errore di Valhalla no;
+  - errori di Valhalla, verificati nel sorgente della versione 3.9.3 (`src/exceptions.cc`): arrivano con HTTP 400 e un JSON con `error_code`. Ogni codice gestito ha il suo messaggio, con il **mezzo vero della tratta** (a piedi, in auto, in moto, in bici; qui gli esempi in auto), e non si riprova da solo ("Riprova" nel dettaglio):
+    - **154**, la distanza supera il limite del server per quel mezzo ("Path distance exceeds the max distance limit"): "Tratta troppo lunga per il servizio: aggiungi una tappa intermedia";
+    - **170**, tappe in zone senza collegamento, per esempio su un'isola ("Locations are in unconnected regions"): "Nessun collegamento in auto tra queste tappe: sono in zone non collegate";
+    - **171**, nessuna strada adatta al mezzo vicino a una delle tappe ("No suitable edges near location"): "Nessuna strada per l'auto vicino a una delle tappe: controlla il luogo";
+    - **442**, nessun percorso con quel mezzo ("No path could be found for input"): "Nessun percorso in auto tra queste tappe";
+  - 441 ("Location is unreachable") riguarda i calcoli a matrice e non si gestisce. Ogni altro errore (richiesta rifiutata, errore del server, risposta illeggibile) dà "Percorso non calcolabile ora. Inserisci la durata a mano o riprova" (7.7), e il calcolo passa alla tratta dopo;
+  - **riga della tratta (T4):** "≈ 6 min · 450 m", che gli screen reader leggono "circa 6 min, 450 m"; durante il calcolo "Calcolo del percorso…"; senza un percorso che vale "Da calcolare" o "Da ricalcolare". Lo sterrato è un avviso ("300 m di sterrato", decisione del 05/12/2026); gli errori sono avvisi solo se la tratta non ha una durata che conta. In fondo al giorno, solo se ci sono durate calcolate, la legenda "≈ stima di Valhalla (FOSSGIS), senza traffico";
+  - **calcolo vecchio:** oltre 180 giorni la riga ha l'etichetta "Calcolato il 2 gen 2026" e il dettaglio offre "Ricalcola". La durata conta comunque e non si ricalcola da sola;
+  - **dettaglio della tratta (S05):** per a piedi, auto, moto e bici una sezione "Percorso" con distanza, durata calcolata, sterrato, "Stima di Valhalla (FOSSGIS), calcolata il …" e "© OpenStreetMap contributors". Gli errori hanno "Riprova"; "Ricalcola" c'è per un percorso vecchio o modificato a mano; con una durata a mano, "Usa quella calcolata" la toglie. Senza il luogo di entrambe le tappe: "Senza il luogo di entrambe le tappe il percorso non si calcola: inserisci la durata a mano";
+  - la durata a mano vince sempre; il percorso si calcola lo stesso, per la distanza e, dal passo 4, per la mappa;
+  - **percorso modificato a mano** (`editedByUser`; la modifica arriva nel passo 5): non si ricalcola da solo, nemmeno se cambiano mezzo o tappe; lo sostituisce solo "Ricalcola" (CA 2);
+  - il salvataggio non scrive su una tratta cambiata nel frattempo (mezzo, luoghi, tappe non più vicine): la tratta si ricalcola con i dati nuovi;
+  - il link a `fixthemap` in "Fonti dei dati" arriva in M6 (F1.15).
+- **Come funziona in M4, passo 3, seconda parte (18/12/2026), preferenze e "Con curve":**
+  - **preferenze di una tratta:** le sue, se ne ha, altrimenti quelle del viaggio. Quelle del segmento restano nel modello ma non si usano finché non hanno un'interfaccia: nessuna impostazione invisibile deve cambiare i percorsi (decisione del 17/12/2026). Un viaggio che non ne ha usa le predefinite: più veloce, nessun "evita";
+  - valgono per l'auto e la moto; a piedi e in bici si calcola con le impostazioni di Valhalla. Gli "evita" diventano `use_highways`, `use_tolls` e `use_ferry` a 0. Sono preferenze, non divieti (16.3): se il percorso usa comunque quelle strade, la riga e il dettaglio lo dicono, con i metri sommati dalle manovre ("Usa comunque l'autostrada (12 km)", "Usa comunque strade a pedaggio (…)", "Usa comunque un traghetto (…)");
+  - **dove si scelgono:** "Preferenze di percorso" nel menu del viaggio (evita autostrade, pedaggi, traghetti), e la sezione "Preferenze di percorso" nel dettaglio di una tratta in auto o in moto ("Più veloce" o "Con curve", e gli stessi "evita"). Ogni scelta si salva subito. Cambiando una preferenza nel dettaglio, la tratta ha le sue ("Solo per questa tratta") finché non si tocca "Come il viaggio";
+  - **"Con curve"** si sceglie solo sulla tratta, in moto (decisione del 05/12/2026). L'app chiede prima il più veloce e poi quello con `use_curvature: 1`; la memoria delle risposte evita di ripetere la prima. La riga e il dettaglio dicono quanto costa: "+1 h 21 min rispetto al più veloce". Se la richiesta con curve fallisce, o dà lo stesso percorso del più veloce (un'istanza senza `use_curvature` la ignora), si salva il più veloce con l'avviso "Percorso con curve non disponibile: questo è il più veloce", senza errori; "Riprova con curve" nel dettaglio la ripete, da sola non si ripete. In auto non si può scegliere: "Con curve: per ora solo in moto" (F3.4), e il profilo della moto non si usa mai per un percorso in auto;
+  - **cambiando le preferenze**, del viaggio o della tratta, i percorsi calcolati con altre contano negli orari con "Da ricalcolare" (regola del 17/12/2026, F1.4) e online si ricalcolano appena il loro giorno è aperto. Tornando a preferenze, o a un mezzo, già calcolati mentre il giorno è aperto, il percorso si ricalcola di nuovo: la risposta di solito è già in memoria.
 
 **CA**
 - Con "evita autostrade" attivo, il percorso calcolato non usa autostrade, se esiste un'alternativa.
@@ -685,8 +735,17 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - **Regole decise il 05/12/2026:**
   - i livelli sono spenti di default;
   - le richieste per i livelli partono solo da zoom 13 in su ed entro un'area massima; prima di usare Overpass se ne leggono e citano le condizioni d'uso (5.6);
-  - le tile si tengono nella cartella cache dell'app, con un limite di dimensione e nei limiti delle condizioni di OpenFreeMap;
-  - aprire la mappa di tutto il viaggio non fa calcolare le tratte (F1.4).
+  - le tile si tengono nella cartella cache dell'app, con un limite di dimensione e nei limiti delle condizioni di OpenFreeMap.
+- **Come funziona in M4, passo 4 (18/12/2026):**
+  - **dove sta:** sul desktop e sul tablet accanto al giorno; sul telefono nella scheda **Mappa** della barra in basso (Giorni | Mappa), con i giorni in alto. Nessun pulsante mappa dentro il giorno (decisione dell'utente). Il dettaglio di una tappa o di una tratta si apre sopra la mappa, a sinistra, e l'inquadratura si sposta perché le tappe non restino coperte. Cambiando layout la mappa resta la stessa; sul telefono nasce alla prima apertura della scheda e poi resta viva. La lista compare per prima, la mappa dal fotogramma dopo (T2);
+  - **il giorno:** tappe numerate nell'ordine della lista. Una tappa senza posizione lascia libero il suo numero e la mappa lo scrive ("1 tappa senza posizione"). I percorsi salvati sono color lampone, anche quelli "Da ricalcolare" per le sole preferenze. Una tratta senza un percorso da disegnare (mezzi pubblici, percorso da calcolare, percorso di altri luoghi o di un altro mezzo) è una linea grigia tratteggiata in linea d'aria, con la legenda "Tratteggio: in linea d'aria, non la strada" (T4);
+  - **il viaggio:** il pulsante "Giorno | Viaggio" mostra tutti i giorni. Il giorno aperto resta numerato e color lampone, gli altri sono grigi, con segnaposti piccoli; toccando una tappa di un altro giorno si apre quel giorno. La mappa del viaggio non calcola nulla (decisione del 05/12/2026) e si inquadra quando tutti i giorni sono letti;
+  - **segnaposti:** area toccabile di almeno 48 dp, anche nella vista del viaggio. Se due aree si sovrappongono allo zoom attuale, i segnaposti si uniscono ("1, 2"; oltre tre "1, 2, 3 +2"; per gli altri giorni il numero di tappe) e al tocco si sceglie la tappa ("Quale tappa?": foglio dal basso sul telefono, menu sul desktop). Avvicinandosi si separano; le tappe nello stesso punto restano sempre unite;
+  - **la mappa segue la lista:** aprendo una tappa o una tratta la mappa la inquadra e la evidenzia; un segnaposto apre la sua tappa, come la riga. Cambiando giorno o vista si inquadra tutto quello che si vede. L'inquadratura tiene i segnaposti lontani dai comandi, misurati sullo schermo, anche con il testo ingrandito;
+  - **comandi:** "Ingrandisci", "Riduci" e "Inquadra il giorno" (o "Inquadra il viaggio"), per chi non trascina e non pizzica (WCAG 2.2, criterio 2.5.7); sul desktop anche le frecce e i tasti +/−. La mappa non ruota. Con "riduci animazioni" gli spostamenti sono immediati;
+  - **offline ed errori:** "Offline: si vedono solo le zone già viste". Se lo stile non è mai stato scaricato, "Mappa non disponibile offline: aprila una volta con la connessione"; se il servizio non risponde, "Mappa non disponibile: il servizio non risponde". In entrambi i casi c'è "Riprova" e nessun nuovo tentativo parte da solo (5.4). Attribuzione "OpenFreeMap © OpenMapTiles Data from OpenStreetMap" sempre visibile (5.6). Come la mappa usa OpenFreeMap: 4.6;
+  - **screen reader:** "Mappa del giorno 3, 5 tappe", "Tappa 2: Duomo", "2 tappe qui: …";
+  - **più avanti:** i livelli e "Aggiungi al giorno…" arrivano nel passo 6; fino ad allora il secondo CA è un test saltato.
 
 **CA**
 - Su desktop la mappa è affiancata alla lista del giorno; su telefono si passa da una all'altra con un tocco.
@@ -931,7 +990,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 #### F3.4 Percorso panoramico
 **Requisiti**
 - Profilo "Panoramico" con preferenza **mare / lago / montagna / indifferente**. Il percorso privilegia strade vicine a coste o laghi, o in quota, se esistono nella zona.
-- Il calcolo avviene **sul dispositivo** (5.2): l'app richiede più percorsi alternativi e li ordina per vicinanza a coste o laghi, quota e tortuosità. Lo stesso metodo vale per la preferenza "con curve" (F1.5).
+- Il calcolo avviene **sul dispositivo** (5.2): l'app richiede più percorsi alternativi e li ordina per vicinanza a coste o laghi, quota e tortuosità. Con lo stesso metodo arriva "Con curve" in auto: in moto c'è da M4 con l'opzione `use_curvature` di Valhalla (F1.5, decisione del 17/12/2026), e fino ad allora il dettaglio di una tratta in auto dice "Con curve: per ora solo in moto".
 - Etichetta: "Percorso panoramico calcolato automaticamente".
 
 **CA**
@@ -1018,6 +1077,8 @@ Su mobile è una barra in basso. Finché le sezioni Esplora e Profilo non esisto
 | **Prenotazioni** | Tutte le prenotazioni e i biglietti, in ordine di data |
 | **Altro** | Partecipanti (F2), veicolo (F2), pacchetti offline (F2), esporta PDF, impostazioni del viaggio |
 
+In M4 la barra del telefono ha solo **Giorni** e **Mappa**; Budget e Prenotazioni arrivano in M5. Sul desktop e sul tablet la mappa sta accanto al giorno e non ha una scheda (F1.7, 18/12/2026).
+
 **Layout per schermo:**
 
 ```
@@ -1091,8 +1152,8 @@ Il conteggio parte dalla schermata del Giorno (S03), salvo dove indicato. La dig
 | FL6 | **Importare una prenotazione** (F2) | Dall'email: "Condividi" → Itinerea → "Conferma" | 3 |
 | FL7 | **Cambiare percorso a una tratta** | Tocco la tratta → "Modifica percorso" → trascino → "Salva" | 3 + trascinamento |
 | FL8 | **Da un giorno in poi: Roadtrip** | Menu del giorno "⋯" → "Da qui: Roadtrip" → scelgo auto o moto (dalla Fase 2: il veicolo salvato, F2.5) | 3 |
-| FL9 | **Spostare una tappa in un altro giorno** | Tengo premuto sulla tappa → "Sposta a…" → scelgo il giorno (su desktop: trascino sul giorno nella colonna a sinistra) | 2–3 |
-**Verificati con test automatici (M3, 16/11/2026):** FL8 in 3 tocchi e FL9 in 3 tocchi su telefono. **FL2** in 2 tocchi (05/12/2026). **FL1 in M3** è "+" → scrivo il nome → tocco il luogo trovato (2 tocchi più la digitazione; una tappa libera: "+" → nome → "Aggiungi solo il nome", sempre 2). Manca il menu a tre scelte del "+", che arriva con spese e prenotazioni (M5); a quel punto FL1 torna ai 3 tocchi previsti. **Chiusura di M3 (05/12/2026):** i conteggi di FL1, FL2, FL8 e FL9 sono verificati insieme da `app/test/acceptance/flows_test.dart`, che segna anche i flussi delle milestone successive. **FL9 su desktop** (trascinare la tappa sul giorno nella colonna a sinistra) arriva con M4 (deciso il 05/12/2026); fino ad allora anche su desktop si usa "Sposta a…", in 3 tocchi.
+| FL9 | **Spostare una tappa in un altro giorno** | Tengo premuto sulla tappa → "Sposta a…" → scelgo il giorno (su desktop: trascino con il mouse la riga sul giorno nella colonna a sinistra, nessun tocco) | 2–3 |
+**Verificati con test automatici (M3, 16/11/2026):** FL8 in 3 tocchi e FL9 in 3 tocchi su telefono. **FL2** in 2 tocchi (05/12/2026). **FL1 in M3** è "+" → scrivo il nome → tocco il luogo trovato (2 tocchi più la digitazione; una tappa libera: "+" → nome → "Aggiungi solo il nome", sempre 2). Manca il menu a tre scelte del "+", che arriva con spese e prenotazioni (M5); a quel punto FL1 torna ai 3 tocchi previsti. **Chiusura di M3 (05/12/2026):** i conteggi di FL1, FL2, FL8 e FL9 sono verificati insieme da `app/test/acceptance/flows_test.dart`, che segna anche i flussi delle milestone successive. **FL9 su desktop (M4, 18/12/2026):** un trascinamento con il mouse della riga sul giorno nella colonna a sinistra, nessun tocco, verificato da `flows_test.dart`. "Sposta a…" resta anche su desktop, in 3 tocchi.
 
 ### 7.6 Prima apertura
 
@@ -1131,7 +1192,7 @@ Il conteggio parte dalla schermata del Giorno (S03), salvo dove indicato. La dig
 | **Formato dell'ID** | UUID v7 secondo RFC 9562: 48 bit di tempo in millisecondi, versione e variante, e il resto **casuale da un generatore sicuro** (`Random.secure()`), mai dal generatore ordinario |
 | **Formato dell'HLC** | Stringa `<tempo in ms, 12 cifre esadecimali>:<contatore, 4 cifre esadecimali>:<ID del dispositivo>`. L'ordine alfabetico delle stringhe coincide con l'ordine degli HLC: prima il tempo, poi il contatore, poi il dispositivo. Due HLC non sono mai uguali |
 | **Ordine delle liste** | Indice frazionario (`orderKey`): una stringa tra quella dell'elemento precedente e quella del successivo. Due dispositivi offline che inseriscono nello stesso punto ottengono **lo stesso indice**: per questo l'ordine è sempre dato dalla coppia (indice, ID), e a parità di indice decide l'ID. Tutti i dispositivi vedono così lo stesso ordine |
-| **Oggetti incorporati** | Un oggetto incorporato in un'entità (`PlaceSnapshot`, `RouteProfile`, `Route`, `Split`, `VehicleSnapshot`, `TransitSolution`, `details` di una prenotazione) conta come **un solo campo**: se due persone ne cambiano parti diverse, vince l'ultima modifica sull'oggetto intero. Chi riscrive un oggetto **conserva i campi che non conosce**, così un'app più vecchia non cancella i dati scritti da una più nuova |
+| **Oggetti incorporati** | Un oggetto incorporato in un'entità (`PlaceSnapshot`, `RouteProfile`, `Route`, `Split`, `VehicleSnapshot`, `TransitSolution`, `details` di una prenotazione) conta come **un solo campo**: se due persone ne cambiano parti diverse, vince l'ultima modifica sull'oggetto intero. Chi riscrive un oggetto **conserva i campi che non conosce**, così un'app più vecchia non cancella i dati scritti da una più nuova. Eccezione (17/12/2026): un `Route` ricalcolato sostituisce il vecchio per intero, campi sconosciuti compresi, perché descrivevano un altro percorso |
 
 ### 8.2 I tre contenitori di dati
 
@@ -1175,7 +1236,7 @@ Una modifica locale scrive entità, HLC dei campi e operazione **in un'unica tra
 | `currency` | ISO 4217 | Valuta principale |
 | `budgetMode` | `total` \| `perDay` \| `none` | |
 | `budgetTotal` | `Money?` | Se `budgetMode = total` |
-| `defaultRouteProfile` | `RouteProfile` | |
+| `defaultRouteProfile` | `RouteProfile` | Preferenze delle tratte in auto e in moto, salvo quelle che hanno le proprie (F1.5). Se manca, le predefinite: più veloce, nessun "evita" |
 | `syncSpace` | riferimento | Tipo di spazio e percorso; `null` se solo locale |
 | `encrypted` | booleano | Cifratura end-to-end (4.3) |
 | `ownerParticipantId` | ID | |
@@ -1198,7 +1259,7 @@ Una modifica locale scrive entità, HLC dei campi e operazione **in un'unica tra
 | `startDayIndex` | intero | Primo giorno del segmento; il segmento vale fino all'inizio del successivo |
 | `vehicleKind` | `car` \| `motorbike`? | Tipo di veicolo, solo per i Roadtrip (Fase 1) |
 | `vehicleSnapshot` | `VehicleSnapshot?` | Fase 2: copia dei dati del veicolo usato (i veicoli sono dati personali, 8.4) |
-| `routeProfile` | `RouteProfile?` | Sostituisce quello del viaggio, se presente |
+| `routeProfile` | `RouteProfile?` | Non si usa finché non ha un'interfaccia: nessuna impostazione invisibile cambia i percorsi (decisione del 17/12/2026) |
 | `stopPlanning` | `auto` \| `manual` | Pianificazione delle soste carburante o ricarica |
 
 **Day** (Giorno)
@@ -1241,32 +1302,39 @@ Una posizione senza alternative ha una sola tappa con `plan = A`.
 **LegSlot e Leg** (Tratta)
 
 Stesso principio: `LegSlot` (`dayId`, `fromSlotId`, `toSlotId`, `activePlan`) e `Leg` (`legSlotId`, `plan`).
-I `LegSlot` seguono le coppie di posizioni vicine: quando le tappe si riordinano, si crea un `LegSlot` per ogni nuova coppia e quelli non più usati si eliminano (tombstone). Se una coppia torna vicina, si riusa il `LegSlot` esistente con i suoi percorsi salvati.
+Un `LegSlot` si crea solo quando la sua tratta riceve un dato (mezzo scelto, durata o orario inseriti a mano, percorso calcolato); le altre tratte si ricavano dalle coppie di posizioni vicine. Quando le tappe si riordinano i `LegSlot` **restano**: se la stessa coppia torna vicina nello stesso giorno, nella stessa direzione, si riusa il `LegSlot` esistente con i suoi dati. Se due dispositivi creano offline il `LegSlot` della stessa coppia, vale il primo creato (da rivedere in M6, F1.13). Decisione del 16/12/2026: prima i `LegSlot` non più usati si eliminavano.
 
 | Campo di `Leg` | Tipo | Note |
 |---|---|---|
-| `mode` | `walk` \| `car` \| `motorbike` \| `bike` \| `bus` \| `train` \| `metro` \| `tram` \| `ferry` \| `plane` \| `taxi` \| `other` | |
-| `routeProfile` | `RouteProfile?` | Sostituisce quello del segmento |
-| `route` | `Route?` | Solo per mezzi su strada o a piedi |
+| `mode` | `walk` \| `car` \| `motorbike` \| `bike` \| `bus` \| `train` \| `metro` \| `tram` \| `ferry` \| `plane` \| `taxi` \| `other`, facoltativo | Vuoto: il mezzo predefinito del segmento, che non si salva (F1.4). Una durata inserita a mano lo fissa |
+| `routeProfile` | `RouteProfile?` | Preferenze di questa tratta, al posto di quelle del viaggio; vuoto: quelle del viaggio ("Come il viaggio", F1.5) |
+| `route` | `Route?` | Solo a piedi, in auto, in moto e in bici (F1.5). Conta negli orari solo se vale per il mezzo e per i luoghi delle due tappe (F1.4) |
 | `transitSolution` | `TransitSolution?` | Soluzione dei mezzi salvata, con `savedAt` |
-| `durationMin`, `distanceM` | interi | Calcolati o inseriti a mano |
+| `durationMin`, `distanceM` | interi | `durationMin` è la durata inserita a mano: quella calcolata sta in `route`. `distanceM` per ora non si usa (17/12/2026) |
 | `manual` | booleano | Durata inserita a mano |
+| `manualFor` | oggetto? | Per quali tappe è stata inserita la durata a mano: `fromStopId`, `toStopId` e i loro luoghi (identificativo OSM, altrimenti coordinate). Se non corrispondono più alle tappe attive, la durata è "da ricontrollare" (F1.4) |
+| `departureTime` | ora locale? | Partenza inserita a mano, nel fuso del giorno; solo per bus, treno, metro, tram, traghetto, aereo e altro. Negli orari non si sposta (F1.3) |
 | `fuelCostEstimate`, `tollEstimate` | `Money?` | |
 | `bookingId` | ID? | Es. biglietto del treno |
 
 **Route** (Percorso, oggetto incorporato in `Leg`)
 | Campo | Tipo | Note |
 |---|---|---|
-| `fromStopId`, `toStopId` | ID | Le tappe per cui è stato calcolato. Se nel frattempo cambiano le tappe attive, il percorso si segna "da ricalcolare". |
-| `geometry` | polilinea codificata | |
+| `fromStopId`, `toStopId` | ID | Le tappe per cui è stato calcolato |
+| `fromPlace`, `toPlace` | testo? | I loro luoghi (identificativo OSM, altrimenti coordinate), come in `manualFor`. Conta il luogo, non la tappa: se cambia il luogo di una delle due, o il mezzo, il percorso è "da ricalcolare" e non conta (F1.4, 17/12/2026) |
+| `mode` | come `Leg.mode` | Il mezzo per cui è calcolato |
+| `geometry` | polilinea codificata | Quella di Valhalla, con precisione 6 |
+| `durationMin`, `distanceM` | interi | Durata e distanza calcolate |
+| `highwayM`, `tollM`, `ferryM`, `unpavedM` | interi | Metri in autostrada, a pedaggio, in traghetto e su sterrato, sommati dalle manovre di Valhalla (per eccesso) |
 | `waypoints` | lista di coordinate | Punti di passaggio aggiunti trascinando |
 | `provider` | testo | Es. `valhalla-fossgis` |
-| `profileUsed` | `RouteProfile` | |
-| `computedAt` | istante | |
+| `profileUsed` | `RouteProfile` | Le opzioni applicate a quel mezzo: gli "evita" in auto e in moto, "Con curve" solo in moto, nessuna a piedi e in bici (F1.5). Se sono diverse da quelle della tratta, il percorso conta con "Da ricalcolare" |
+| `fastestMin` | intero? | Per un percorso con curve trovato, la durata del più veloce ("+1 h 21 min rispetto al più veloce"). Manca se il percorso non è con curve, o se un percorso con curve non è stato trovato: allora è il più veloce, con l'avviso (F1.5) |
+| `computedAt` | istante | Oltre 180 giorni il calcolo è vecchio: etichetta e "Ricalcola" (F1.5) |
 | `editedByUser` | booleano | Se `true` non si ricalcola da solo (F1.5) |
 
 **RouteProfile** (Profilo di percorso, oggetto incorporato)
-`preference` (`fastest` \| `curvy` \| `scenic`), `scenicType` (`sea` \| `lake` \| `mountain` \| `any`), `avoidHighways`, `avoidTolls`, `avoidUnpaved`, `avoidFerries` (booleani).
+`preference` (`fastest` \| `curvy` \| `scenic`), `scenicType` (`sea` \| `lake` \| `mountain` \| `any`), `avoidHighways`, `avoidTolls`, `avoidUnpaved`, `avoidFerries` (booleani). In M4 si applicano `preference` (`fastest`, o `curvy` in moto), `avoidHighways`, `avoidTolls` e `avoidFerries`; `scenic` arriva con F3.4, `avoidUnpaved` non si applica perché lo sterrato si segnala (decisione del 05/12/2026). Chi riscrive un profilo conserva i campi che non conosce (8.1).
 
 **VehicleSnapshot** (oggetto incorporato in `Segment`, Fase 2): copia dei campi di `Vehicle` (8.4) al momento della scelta, così il viaggio resta corretto anche se l'utente modifica o cancella il veicolo.
 
@@ -1392,7 +1460,7 @@ Tipi di operazione: `create` (tutti i campi), `set` (campi modificati), `restore
 | Orari automatici e avvisi | ✅ | Con i dati salvati |
 | Biglietti e allegati | ✅ | Sempre salvati sul dispositivo |
 | Spese, divisioni, saldo | ✅ | Cambio provvisorio, corretto al ritorno online |
-| Mappa | ✅ con pacchetto scaricato | Senza pacchetto: solo le zone già viste (cache) |
+| Mappa | ✅ con pacchetto scaricato | Senza pacchetto: solo le zone già viste (cache), con l'etichetta "Offline: si vedono solo le zone già viste". Se lo stile non è mai stato scaricato: "Mappa non disponibile offline: aprila una volta con la connessione" (M4, F1.7) |
 | Livelli (bagni, distributori, campeggi…) | ✅ con pacchetto luoghi | |
 | Ricerca luoghi | ⚠️ Parziale | Solo tra i luoghi dei pacchetti scaricati |
 | Percorsi già calcolati | ✅ | |
@@ -1749,7 +1817,7 @@ Le milestone delle Fasi 2–4 si definiscono alla fine della Fase 1, con lo stes
 | R11 | Progetto molto grande per una persona sola | Alto | Ordine rigoroso delle fasi, MVP piccolo, CLAUDE.md che vieta di anticipare le fasi |
 | R12 | Google Play: trovare 12 tester per 14 giorni | Basso | Cercarli durante la beta (M6) |
 | R13 | Nome "Itinerea" troppo simile a marchi esistenti, in particolare "Itinera" (app di viaggio, marchio registrato negli USA per servizi di viaggio) | Medio | Controllo su TMview (UE e Italia) prima della 1.0; l'app è distribuita in Europa e non negli store Apple |
-| R14 | `vector_map_tiles`: ultima versione stabile dell'agosto 2024, sviluppo attuale solo in beta | Medio (mappa) | **Provato in M1: funziona con limiti** (16.3). Si usa la 9.0.0-beta.13 in modalità `raster`, con versione fissata. Resta il rischio di dipendere da una beta mantenuta da una sola persona; piano B: tile raster per la mappa online. **`maplibre` 0.4.1 valutato ed escluso il 06/12/2026** (16.3): si riconsidera all'inizio di F2.8 con tre condizioni (User-Agent impostabile, riserva per i PC senza Vulkan, compilazione dal sorgente provata) |
+| R14 | `vector_map_tiles`: ultima versione stabile dell'agosto 2024, sviluppo attuale solo in beta | Medio (mappa) | **Provato in M1: funziona con limiti** (16.3). Si usa la 9.0.0-beta.13 in modalità `raster`, con versione fissata. Resta il rischio di dipendere da una beta mantenuta da una sola persona; piano B: tile raster per la mappa online. **`maplibre` 0.4.1 valutato ed escluso il 06/12/2026** (16.3): si riconsidera all'inizio di F2.8 con tre condizioni (User-Agent impostabile, riserva per i PC senza Vulkan, compilazione dal sorgente provata). **18/12/2026:** su pub.dev `vector_map_tiles` e `vector_tile_renderer` risultano dismessi (*discontinued*). Si resta su 9.0.0-beta.13 e 6.1.0, fissati; se un Flutter futuro li rompe, si copiano nel repository (BSD-3-Clause). Solo `openfreemap_map.dart` e `trip_map.dart` usano i pacchetti della mappa: cambiare libreria tocca solo quei file. Il `VectorTileProvider` scritto per Itinerea (in `openfreemap_map.dart`) implementa un'interfaccia del pacchetto e va ricontrollato a ogni aggiornamento di `vector_map_tiles`. **Mapigrade** (MapLibre come sfondo di `flutter_map`): `flutter_mapigrade` e `mapigrade` 1.0.5 (17/12/2026) dichiarano su pub.dev solo Android, iOS, macOS e web, e il README dice "No map on Linux or Windows": oggi non coprono Windows e Linux. Si ricontrolla all'inizio di F2.8; diventa candidato solo se supporta anche Windows e Linux e rispetta le tre condizioni del 06/12/2026. **`flutter_map_vector_tiles`** (BSD-3-Clause, puro Dart), valutato sulla documentazione il 18/12/2026, non provato: dichiara Android, iOS, Linux, macOS, Windows e web; lascia impostare client HTTP, intestazioni (User-Agent) e un fornitore di tile proprio; ha la cache di tile e stile, i glyph dalla 2.11.0 e un fornitore PMTiles. È giovane (prima versione il 07/08/2026, 28 versioni fino al 19/11/2026) e ha un solo manutentore. Si prova all'inizio di F2.8 come la Prova 1: telefono, immagini con gli stili OpenFreeMap online e offline, e cosa mostra offline un intervallo di glyph mai scaricato (decisione del 18/12/2026) |
 | R15 | Schemi di tile diversi tra mappa online e offline | Medio | Usare OpenFreeMap sia online sia offline (stesso schema OpenMapTiles e stesso stile). **Verificato in M1** (16.3): con le tile di OpenFreeMap salvate in locale e lo stile `liberty` salvato in locale la mappa offline è identica a quella online. Offline manca solo il rilievo ombreggiato (livello raster visibile sotto lo zoom 7) |
 | R16 | Identificativo dell'app Android (`applicationId`) non modificabile dopo la pubblicazione su Google Play e F-Droid | Medio | Deciso: `io.github.notenjoyingthis.itinerea` (12/11/2026). Non va più cambiato. |
 | R17 | Nominatim pubblico: il limite di una richiesta al secondo vale per la **somma di tutti gli utenti** dell'app, e il servizio deve potersi cambiare **senza aggiornare l'app** (5.6) | Medio (orari e contatti) | Da M3: una sola richiesta per luogo scelto, cache di 30 giorni, nessuna richiesta automatica. Prima della beta (M6), **senza server centrale e senza identificativi dell'utente** (vincolo dell'utente, 16/11/2026): un modo per cambiare o spegnere il servizio, per esempio un file di configurazione statico nel repository letto al massimo una volta al giorno; la soluzione si propone all'utente quando ci si arriva. Indirizzo configurabile dall'utente (F1.15). Con molti utenti: istanza dell'utente, oppure tag dei luoghi da un'altra fonte (Overpass, pacchetti dati). Senza Nominatim la ricerca funziona lo stesso: mancano solo orari e contatti, che restano scrivibili a mano |
@@ -1909,6 +1977,17 @@ Proposta:
 - Altitudine da `/height` di Valhalla, con Open-Meteo come piano B.
 - Per "con curve" e "panoramico" non si può contare su `alternates`: i candidati si ottengono con richieste diverse (opzioni o punti di passaggio), in sequenza.
 - Prima del rilascio: avviso su GitHub Discussions di Valhalla ed email di contatto pubblica (5.6).
+
+**Verifica del 17/12/2026** (passo 3 di M4, 5 richieste a mano con User-Agent e `X-Client-Id`): l'istanza ha Valhalla **3.9.3**; la richiesta funziona anche in GET (`/route?json=…`), l'unico metodo del trasporto dell'app; con `directions_type: maneuvers` le manovre portano ancora `toll`, `highway`, `ferry` e `rough`, presenti solo quando valgono `true`; il profilo `motorcycle` ha la nuova opzione `use_curvature` (Valhalla 3.9.2, 12/11/2026). Le due risposte in moto sono salvate per i test in `app/test/fixtures/valhalla/`.
+
+| Firenze → Siena | km | Durata | Curve (gradi per km) |
+|---|---|---|---|
+| Moto, più veloce | 79,8 | 1 h 11 | 74 |
+| Moto, `use_curvature: 1` | 90,9 | 2 h 32 | 380 |
+| Auto, senza autostrade | 73,0 | 1 h 58 | 276 |
+| Auto, più breve | 66,8 | 1 h 39 | 233 |
+
+Uso nell'app (passo 3 di M4, seconda parte): gli "evita" come `use_highways`, `use_tolls` e `use_ferry` a 0, solo in auto e in moto; "Con curve" in moto con `use_curvature: 1`, dopo la richiesta del più veloce, per dire quanto costa (F1.5).
 
 **Prova 4 — Sincronizzazione su Google Drive tra due account (R1, R10) — 14/11/2026 — funziona solo con limiti pesanti (desktop); non praticabile su Android**
 

@@ -5,15 +5,17 @@
 // one; typing is not counted. T1: the frequent actions take at most 3.
 //
 // FL1 is 2 taps in M3: the "+" menu with three choices comes with expenses
-// and bookings (M5), and then FL1 is 3 taps as planned. FL9 on a desktop,
-// dragging the stop onto a day, comes with M4 (decided on 05/12/2026).
+// and bookings (M5), and then FL1 is 3 taps as planned. FL9 on a desktop is
+// one drag of the stop onto a day, and no tap (M4).
 
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/features/day/leg_row.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
@@ -30,6 +32,9 @@ class _Taps {
   final WidgetTester _tester;
   int count = 0;
 
+  /// Drags with the mouse, which are not taps.
+  int drags = 0;
+
   Future<void> key(String key) async {
     count++;
     await tapKey(_tester, key);
@@ -38,6 +43,23 @@ class _Taps {
   Future<void> longPress(String text) async {
     count++;
     await _tester.longPress(find.text(text));
+    await _tester.pumpAndSettle();
+  }
+
+  /// Drags [text] with the mouse onto the widget with [key].
+  Future<void> dragOnto(String text, String key) async {
+    drags++;
+    final from = _tester.getCenter(find.text(text));
+    final to = _tester.getCenter(find.byKey(Key(key)));
+    final gesture = await _tester.startGesture(
+      from,
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var step = 1; step <= 10; step++) {
+      await gesture.moveTo(Offset.lerp(from, to, step / 10)!);
+      await _tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
     await _tester.pumpAndSettle();
   }
 
@@ -86,9 +108,13 @@ void main() {
       stop.name,
   ];
 
-  /// Opens the day screen on a phone and returns a fresh tap counter.
-  Future<_Taps> openDay(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(390, 844);
+  /// Opens the day screen on a phone, or on a window of [size], and returns
+  /// a fresh tap counter.
+  Future<_Taps> openDay(
+    WidgetTester tester, {
+    Size size = const Size(390, 844),
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await pumpItinerea(
@@ -145,6 +171,14 @@ void main() {
           .segments(tripId);
       expect(segments.single.type, SegmentType.roadtrip);
       expect(segments.single.vehicleKind, VehicleKind.motorbike);
+      // A leg whose means nobody chose follows the day (F1.4).
+      expect(
+        find.descendant(
+          of: find.byType(LegRow),
+          matching: find.byIcon(Icons.two_wheeler_rounded),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('FL9: move a stop to another day, 3 taps', (tester) async {
@@ -160,6 +194,20 @@ void main() {
     });
   });
 
+  group('flows of M4 (PRD 7.5, T1)', () {
+    testWidgets('FL9 on a desktop: drag a stop onto a day, no tap', (
+      tester,
+    ) async {
+      final taps = await openDay(tester, size: const Size(1440, 900));
+
+      await taps.dragOnto('Pranzo', 'day-2');
+
+      expect((taps.count, taps.drags), (0, 1));
+      expect(await namesOf(days.last), ['Pranzo']);
+      expect(await namesOf(days.first), isNot(contains('Pranzo')));
+    });
+  });
+
   group('flows of later milestones', () {
     for (final (flow, milestone) in [
       ('FL3: record an expense, 3 taps', 'M5 – F1.10'),
@@ -167,7 +215,6 @@ void main() {
       ('FL5: navigate to the next stop, 1 tap', 'M4 – F1.12'),
       ('FL6: import a booking, 3 taps', 'Fase 2 – F2.3'),
       ('FL7: change the route of a leg, 3 taps and a drag', 'M4 – F1.5'),
-      ('FL9 on a desktop: drag a stop onto a day', 'M4 – F1.2'),
     ]) {
       test(flow, () {}, skip: milestone);
     }

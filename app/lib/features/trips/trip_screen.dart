@@ -9,21 +9,29 @@ import '../../core/models/ids.dart';
 import '../../core/theme/window_size.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../day/day_view.dart';
+import '../day/leg_repository.dart';
 import '../day/stop_detail_panel.dart';
 import '../day/stop_repository.dart';
+import '../map/trip_map.dart';
+import '../routes/leg_panel.dart';
+import '../routes/route_preferences.dart';
 import 'edit_dates_screen.dart';
 import 'timezone_picker_screen.dart';
 import 'trip_list.dart';
+import 'trip_plan.dart';
 import 'trip_providers.dart';
 import 'trip_repository.dart';
 
-/// A trip: its days and, for the day selected, its stops (PRD 7.2).
+/// A trip: its days and, for the day selected, its stops and its map (PRD
+/// 7.2, F1.7).
 ///
-/// On a phone: the days as a row of chips above the day. On wider screens:
-/// the days in a column on the left, the day beside it and, when a stop is
-/// open, its details on the right (docs/DESIGN.md, section 7).
-// TODO(M4 F1.7): the map beside the day, and the tabs of the trip (map,
-// budget, bookings) as they come to exist.
+/// On a phone: the days as a row of chips above the day or above the map,
+/// chosen at the bottom. On wider screens: the days in a column on the left
+/// (desktops), the day beside them and the map beside the day; when a stop
+/// or a leg is open, its details cover the left of the map (docs/DESIGN.md,
+/// section 7).
+// TODO(M5 F1.9 F1.10): the tabs of the bookings and of the budget, at the
+// bottom on phones.
 class TripScreen extends ConsumerStatefulWidget {
   /// Creates the screen of the trip [tripId], open on day [initialDayIndex].
   const TripScreen({required this.tripId, this.initialDayIndex = 1, super.key});
@@ -45,50 +53,113 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   /// Width of the column of the day, on tablets and desktops.
   static const double _dayColumnWidth = 400;
 
+  /// Width of the details of a stop or a leg, over the map on wide screens.
+  static const double _detailsWidth = 440;
+
   final _dayView = GlobalKey<DayViewState>();
+  // One map for every layout: it is not created again when the window
+  // changes size.
+  final _map = GlobalKey<State<TripMap>>();
   late int _dayIndex = widget.initialDayIndex;
-  // Stop whose details are open beside the day, on wide screens.
+  // On phones: the map shown in place of the day. It exists from the first
+  // time it is shown, then it stays (T2).
+  bool _mapShown = false;
+  bool _mapBuilt = false;
+  // Stop, or leg by its two positions, whose details are open beside the
+  // day, on wide screens. At most one of the two, on the day [_openDay].
   EntityId? _openSlot;
+  (EntityId, EntityId)? _openLeg;
+  EntityId? _openDay;
 
   EntityId get _tripId => widget.tripId;
 
   void _selectDay(int index) => setState(() {
     _dayIndex = index;
     _openSlot = null;
+    _openLeg = null;
   });
+
+  /// A stop dragged onto a day of the column (flow FL9 on a desktop): it
+  /// goes to the end of that day, as with "Move to…". Once it has left,
+  /// its details close, and so do those of a leg to or from it.
+  void _dropStop(DayStop stop, DaySummary day) =>
+      unawaited(_dayView.currentState?.moveToDay(stop, day));
+
+  /// Shows a panel from the bottom, on phones, above the keyboard.
+  Future<void> _showSheet(Widget Function(BuildContext sheetContext) panel) =>
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (sheetContext) => Padding(
+          // Stay above the keyboard.
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
+            ),
+            child: panel(sheetContext),
+          ),
+        ),
+      );
 
   Future<void> _openStop(DayStop stop, DaySummary day, String currency) async {
     if (WindowSize.of(context) != WindowSize.compact) {
-      return setState(() => _openSlot = stop.slotId);
+      return setState(() {
+        _openLeg = null;
+        _openSlot = stop.slotId;
+        _openDay = day.id;
+      });
     }
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheetContext) => Padding(
-        // Stay above the keyboard.
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
-          ),
-          child: StopDetailPanel(
+    await _showSheet(
+      (sheetContext) => StopDetailPanel(
+        tripId: _tripId,
+        dayId: day.id,
+        slotId: stop.slotId,
+        currency: currency,
+        onClose: () => Navigator.of(sheetContext).pop(),
+        onMove: (stop) {
+          Navigator.of(sheetContext).pop();
+          unawaited(_dayView.currentState?.moveToAnotherDay(stop));
+        },
+        onDelete: (stop) {
+          Navigator.of(sheetContext).pop();
+          unawaited(_dayView.currentState?.deleteStop(stop));
+        },
+      ),
+    );
+  }
+
+  Future<void> _openLegDetails(
+    DayLeg leg,
+    DaySummary day,
+    SegmentInfo segment,
+  ) async {
+    final (from, to) = (leg.from.slotId, leg.to.slotId);
+    if (WindowSize.of(context) != WindowSize.compact) {
+      return setState(() {
+        _openSlot = null;
+        _openLeg = (from, to);
+        _openDay = day.id;
+      });
+    }
+    await _showSheet(
+      // A messenger of its own: "Restore" after a change of means shows in
+      // the sheet, not behind it.
+      (sheetContext) => ScaffoldMessenger(
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          resizeToAvoidBottomInset: false,
+          body: LegPanel(
             tripId: _tripId,
             dayId: day.id,
-            slotId: stop.slotId,
-            currency: currency,
+            fromSlotId: from,
+            toSlotId: to,
+            segment: segment,
             onClose: () => Navigator.of(sheetContext).pop(),
-            onMove: (stop) {
-              Navigator.of(sheetContext).pop();
-              unawaited(_dayView.currentState?.moveToAnotherDay(stop));
-            },
-            onDelete: (stop) {
-              Navigator.of(sheetContext).pop();
-              unawaited(_dayView.currentState?.deleteStop(stop));
-            },
           ),
         ),
       ),
@@ -145,7 +216,28 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     }
     // The selected day may be gone after the trip got shorter.
     final day = days[(_dayIndex.clamp(1, days.length)) - 1];
+    // Details show while what they are about is still there. They close
+    // with a day that is gone, with a stop that left the day (moved or
+    // deleted, in any way) and with a leg whose two stops are no longer
+    // neighbours; otherwise they would stay open, and empty.
+    final stopsOfDay = ref.watch(dayStopsProvider(day.id)).value;
+    final (openSlot, openLeg) = _openDay != day.id
+        ? (null, null)
+        : (
+            switch (_openSlot) {
+              final slot? when stopsOfDay?.hasStop(slot) ?? true => slot,
+              _ => null,
+            },
+            switch (_openLeg) {
+              (final from, final to)
+                  when stopsOfDay?.hasLeg(from, to) ?? true =>
+                (from, to),
+              _ => null,
+            },
+          );
     final currency = summary.currency;
+    final segment = Segments.ofDay(segments, day.index);
+    final wide = size != WindowSize.compact;
 
     final dayView = DayView(
       key: _dayView,
@@ -153,44 +245,73 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       day: day,
       days: days,
       segments: segments,
-      selectedSlot: size == WindowSize.compact ? null : _openSlot,
+      selectedSlot: wide ? openSlot : null,
+      selectedLeg: wide ? openLeg : null,
       onOpenStop: (stop) => _openStop(stop, day, currency),
+      onOpenLeg: (leg) => _openLegDetails(leg, day, segment),
+      dragOntoDays: size == WindowSize.expanded,
     );
     final daySelector = _DayChips(
       days: days,
       selected: day.index,
       onSelected: _selectDay,
     );
-    // Details of a stop beside the day, on wide screens. They take the
-    // whole height, where the map will be from M4 (docs/DESIGN.md, 6).
-    final details = _openSlot == null
+    // Details of a stop or of a leg over the left of the map, on wide
+    // screens, the whole height (DESIGN, 6).
+    final panel = switch ((openSlot, openLeg)) {
+      (final slotId?, _) => StopDetailPanel(
+        tripId: _tripId,
+        dayId: day.id,
+        slotId: slotId,
+        currency: currency,
+        onClose: () => setState(() => _openSlot = null),
+        // The details close once the stop has left the day, as above: they
+        // stay if "Move to…" is cancelled, and come back with "Restore".
+        onMove: (stop) =>
+            unawaited(_dayView.currentState?.moveToAnotherDay(stop)),
+        onDelete: (stop) => unawaited(_dayView.currentState?.deleteStop(stop)),
+      ),
+      (_, (final from, final to)?) => LegPanel(
+        tripId: _tripId,
+        dayId: day.id,
+        fromSlotId: from,
+        toSlotId: to,
+        segment: segment,
+        onClose: () => setState(() => _openLeg = null),
+      ),
+      _ => null,
+    };
+    final details = panel == null
         ? const SizedBox.shrink()
         : Align(
             alignment: Alignment.centerLeft,
             child: SizedBox(
-              width: 440,
+              width: _detailsWidth,
               height: double.infinity,
               child: Material(
                 color: theme.colorScheme.surface,
                 shape: Border(
                   right: BorderSide(color: theme.colorScheme.outlineVariant),
                 ),
-                child: StopDetailPanel(
-                  tripId: _tripId,
-                  dayId: day.id,
-                  slotId: _openSlot!,
-                  currency: currency,
-                  onClose: () => setState(() => _openSlot = null),
-                  onMove: (stop) =>
-                      _dayView.currentState?.moveToAnotherDay(stop),
-                  onDelete: (stop) {
-                    setState(() => _openSlot = null);
-                    unawaited(_dayView.currentState?.deleteStop(stop));
-                  },
-                ),
+                child: panel,
               ),
             ),
           );
+    // On wide screens the map is always there; on phones from the first
+    // time it is shown. Kept once built, also when the window narrows.
+    _mapBuilt = _mapBuilt || wide;
+    final map = TripMap(
+      key: _map,
+      days: days,
+      segments: segments,
+      day: day,
+      selectedSlot: wide ? openSlot : null,
+      selectedLeg: wide ? openLeg : null,
+      coveredLeft: wide && panel != null ? _detailsWidth : 0,
+      onOpenStop: (stop) => _openStop(stop, day, currency),
+      onOpenDay: _selectDay,
+    );
+    final mapAndDetails = Stack(fit: StackFit.expand, children: [map, details]);
 
     return Scaffold(
       appBar: AppBar(
@@ -215,6 +336,11 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                 value: () => _changeTripTimezone(summary),
                 child: Text(l10n.tripTimezoneOfTrip),
               ),
+              PopupMenuItem(
+                key: const Key('tripRoutePreferences'),
+                value: () => showTripRoutePreferences(context, _tripId),
+                child: Text(l10n.routePreferences),
+              ),
             ],
           ),
           SizedBox(width: size.margin - 8),
@@ -222,17 +348,23 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       ),
       body: SafeArea(
         child: switch (size) {
-          // Phone: the days as chips above the day.
+          // Phone: the days as chips above the day, or above the map.
           WindowSize.compact => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               daySelector,
               const Divider(),
-              Expanded(child: dayView),
+              Expanded(
+                child: IndexedStack(
+                  index: _mapShown ? 1 : 0,
+                  sizing: StackFit.expand,
+                  children: [dayView, if (_mapBuilt) map],
+                ),
+              ),
             ],
           ),
           // Tablet or narrow window: the day with its chips, and beside it
-          // the details of a stop (docs/DESIGN.md, section 7).
+          // the map (docs/DESIGN.md, section 7).
           WindowSize.medium => Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -248,10 +380,10 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                 ),
               ),
               const VerticalDivider(width: 1),
-              Expanded(child: details),
+              Expanded(child: mapAndDetails),
             ],
           ),
-          // Desktop: days, day and details side by side.
+          // Desktop: days, day and map side by side.
           WindowSize.expanded => Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -261,22 +393,49 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                   days: days,
                   selected: day.index,
                   onSelected: _selectDay,
+                  onDropStop: _dropStop,
                 ),
               ),
               const VerticalDivider(width: 1),
               SizedBox(width: _dayColumnWidth, child: dayView),
               const VerticalDivider(width: 1),
-              Expanded(child: details),
+              Expanded(child: mapAndDetails),
             ],
           ),
         },
       ),
-      floatingActionButton: FloatingActionButton(
-        key: const Key('addStop'),
-        tooltip: l10n.stopAdd,
-        onPressed: () => _dayView.currentState?.addStop(),
-        child: const Icon(Icons.add_rounded),
-      ),
+      bottomNavigationBar: wide
+          ? null
+          : NavigationBar(
+              selectedIndex: _mapShown ? 1 : 0,
+              onDestinationSelected: (index) => setState(() {
+                _mapShown = index == 1;
+                _mapBuilt = _mapBuilt || _mapShown;
+              }),
+              destinations: [
+                NavigationDestination(
+                  key: const Key('tripTabDays'),
+                  icon: const Icon(Icons.view_agenda_outlined),
+                  selectedIcon: const Icon(Icons.view_agenda_rounded),
+                  label: l10n.tripDays,
+                ),
+                NavigationDestination(
+                  key: const Key('tripTabMap'),
+                  icon: const Icon(Icons.map_outlined),
+                  selectedIcon: const Icon(Icons.map_rounded),
+                  label: l10n.screenMap,
+                ),
+              ],
+            ),
+      // On phones the "+" belongs to the days, not to the map.
+      floatingActionButton: !wide && _mapShown
+          ? null
+          : FloatingActionButton(
+              key: const Key('addStop'),
+              tooltip: l10n.stopAdd,
+              onPressed: () => _dayView.currentState?.addStop(),
+              child: const Icon(Icons.add_rounded),
+            ),
       floatingActionButtonLocation: switch (size) {
         WindowSize.compact => FloatingActionButtonLocation.endFloat,
         // At the bottom of the day column, not at the far right.
@@ -357,11 +516,15 @@ class _DayRail extends StatelessWidget {
     required this.days,
     required this.selected,
     required this.onSelected,
+    required this.onDropStop,
   });
 
   final List<DaySummary> days;
   final int selected;
   final ValueChanged<int> onSelected;
+
+  /// Called when a stop of the day shown is dropped onto another day.
+  final void Function(DayStop stop, DaySummary day) onDropStop;
 
   @override
   Widget build(BuildContext context) {
@@ -377,14 +540,27 @@ class _DayRail extends StatelessWidget {
             child: Text(l10n.tripDays, style: theme.textTheme.labelSmall),
           ),
           for (final day in days)
-            ListTile(
-              key: Key('day-${day.index}'),
-              dense: true,
-              selected: day.index == selected,
-              selectedTileColor: theme.colorScheme.primaryContainer,
-              selectedColor: theme.colorScheme.onPrimaryContainer,
-              title: Text(dayTitle(context, day)),
-              onTap: () => onSelected(day.index),
+            // A stop dragged over another day lights it up (flow FL9).
+            DragTarget<DayStop>(
+              onWillAcceptWithDetails: (_) => day.index != selected,
+              onAcceptWithDetails: (dragged) => onDropStop(dragged.data, day),
+              builder: (context, over, _) => ListTile(
+                key: Key('day-${day.index}'),
+                dense: true,
+                selected: day.index == selected,
+                selectedTileColor: theme.colorScheme.primaryContainer,
+                selectedColor: theme.colorScheme.onPrimaryContainer,
+                // Not the accent of the day shown: the outline marks
+                // where the stop goes, without looking selected.
+                tileColor: over.isEmpty
+                    ? null
+                    : theme.colorScheme.surfaceContainerHighest,
+                shape: over.isEmpty
+                    ? null
+                    : Border.all(color: theme.colorScheme.primary, width: 2),
+                title: Text(dayTitle(context, day)),
+                onTap: () => onSelected(day.index),
+              ),
             ),
         ],
       ),

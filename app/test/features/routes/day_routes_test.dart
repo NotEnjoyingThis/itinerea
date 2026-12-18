@@ -1,0 +1,467 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// The routes of the open day (F1.5): which legs are calculated, one request
+// at a time, one try each, and when the calculation stops and starts again.
+// The routing service is a fake that answers when the test says so.
+
+import 'package:drift/native.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:itinerea/core/database/data_database.dart';
+import 'package:itinerea/core/database/database_providers.dart';
+import 'package:itinerea/core/database/entity_store.dart';
+import 'package:itinerea/core/models/ids.dart';
+import 'package:itinerea/core/models/place.dart';
+import 'package:itinerea/core/models/route.dart';
+import 'package:itinerea/core/models/stop.dart';
+import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/core/net/http_transport.dart';
+import 'package:itinerea/core/providers/providers.dart';
+import 'package:itinerea/core/providers/service_providers.dart';
+import 'package:itinerea/features/day/leg_repository.dart';
+import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/routes/day_routes.dart';
+import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_providers.dart';
+import 'package:itinerea/features/trips/trip_repository.dart';
+
+import '../../support/fake_routing.dart';
+
+const _uffizi = Coordinates(lat: 43.76783, lon: 11.25529);
+const _duomo = Coordinates(lat: 43.77311, lon: 11.25598);
+const _pitti = Coordinates(lat: 43.76510, lon: 11.25000);
+const _bargello = Coordinates(lat: 43.77042, lon: 11.25794);
+const _pisa = Coordinates(lat: 43.72284, lon: 10.39659);
+
+void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  late DataDatabase database;
+  late FakeRouting routing;
+  late ProviderContainer container;
+  late EntityId trip;
+  late EntityId day;
+
+  setUp(() {
+    database = DataDatabase(NativeDatabase.memory());
+    routing = FakeRouting();
+    container = ProviderContainer(
+      overrides: [
+        dataDatabaseProvider.overrideWith((ref) => database),
+        routingProvider.overrideWithValue(routing),
+      ],
+    );
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  });
+
+  tearDown(() async {
+    container.dispose();
+    await database.close();
+  });
+
+  Future<StopRepository> stops() async =>
+      StopRepository(await EntityStore.open(database));
+
+  Future<LegRepository> legs() async =>
+      LegRepository(await EntityStore.open(database));
+
+  /// An itinerary of one day with a stop in each place of [places]; null
+  /// for a stop without a place.
+  Future<void> createDay(List<Coordinates?> places) async {
+    final trips = TripRepository(await EntityStore.open(database));
+    trip = await trips.createTrip(
+      const TripDraft(
+        type: SegmentType.itinerary,
+        name: 'Firenze',
+        dayCount: 1,
+        timezone: 'Europe/Rome',
+        currency: 'EUR',
+      ),
+    );
+    day = (await trips.days(trip)).first.id;
+    final repository = await stops();
+    for (final (index, place) in places.indexed) {
+      await repository.addStop(
+        tripId: trip,
+        dayId: day,
+        name: 'Stop $index',
+        place: place == null
+            ? null
+            : PlaceSnapshot(name: 'Stop $index', coordinates: place),
+      );
+    }
+  }
+
+  Future<List<DayLeg>> storedLegs() async =>
+      (await legs()).legsOfDay(day, await (await stops()).stopsOfDay(day));
+
+  /// Opens the day, as the day screen does, and lets it start.
+  Future<ProviderSubscription<DayRoutesState>> open() async {
+    final subscription = container.listen(
+      dayRoutesProvider((tripId: trip, dayId: day)),
+      (_, _) {},
+    );
+    await pumpEventQueue();
+    return subscription;
+  }
+
+  DayRoutes routes() =>
+      container.read(dayRoutesProvider((tripId: trip, dayId: day)).notifier);
+
+  DayRoutesState state() =>
+      container.read(dayRoutesProvider((tripId: trip, dayId: day)));
+
+  /// The status of the leg at [index], travelled on foot.
+  Future<LegRouteStatus?> statusOf(int index) async =>
+      state().statuses[(await storedLegs())[index].routeRequest(LegMode.walk)];
+
+  /// What changed in the day reaches the calculation, as on screen.
+  Future<void> reread() async {
+    container.invalidate(dayLegsProvider(day));
+    await pumpEventQueue();
+  }
+
+  Future<void> goToBackground() async {
+    binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await pumpEventQueue();
+  }
+
+  Future<void> comeBack() async {
+    binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await pumpEventQueue();
+  }
+
+  test('calculates the legs one at a time, and saves their routes', () async {
+    await createDay([_uffizi, _duomo, _pitti]);
+    await open();
+
+    expect(routing.calls, hasLength(1));
+    expect(routing.calls.single.from.lat, _uffizi.lat);
+    expect(routing.calls.single.mode, LegMode.walk);
+    expect(await statusOf(0), LegRouteStatus.calculating);
+    expect(await statusOf(1), LegRouteStatus.calculating, reason: 'next');
+
+    routing.answer(12);
+    await pumpEventQueue();
+    expect(routing.calls, hasLength(2));
+    expect(routing.calls.last.from.lat, _duomo.lat);
+    expect((await storedLegs()).first.route?.durationMin, 12);
+    expect((await storedLegs()).first.route?.provider, 'valhalla-fossgis');
+
+    routing.answer(15);
+    await pumpEventQueue();
+    expect((await storedLegs()).last.countedMinutes(LegMode.walk), 15);
+    expect(state().statuses, isEmpty);
+    expect(routing.calls, hasLength(2));
+  });
+
+  test('asks only for the legs with a route to calculate', () async {
+    await createDay([
+      _uffizi, _duomo, // a route that fits
+      null, // a stop without a place
+      _pitti, _pisa, // too far apart to be a walk: to be chosen
+      _bargello, _uffizi, // by train
+      _pitti, // a route edited by hand, for another means
+      _duomo, // a route for another means: to calculate again
+    ]);
+    final repository = await legs();
+    var all = await storedLegs();
+    await repository.saveRoute(
+      tripId: trip,
+      dayId: day,
+      leg: all[0],
+      route: all[0].routeOf(
+        const RouteCalculation(geometry: '', durationMin: 9, distanceM: 700),
+        mode: LegMode.walk,
+        provider: 'valhalla-fossgis',
+        now: DateTime.utc(2026, 12, 17),
+      ),
+    );
+    await repository.setMode(
+      tripId: trip,
+      dayId: day,
+      leg: all[5],
+      mode: LegMode.train,
+    );
+    for (final (index, edited) in [(6, true), (7, false)]) {
+      final car = all[index].routeOf(
+        const RouteCalculation(geometry: '', durationMin: 4, distanceM: 900),
+        mode: LegMode.car,
+        provider: 'valhalla-fossgis',
+        now: DateTime.utc(2026, 12, 17),
+      );
+      await repository.saveRoute(
+        tripId: trip,
+        dayId: day,
+        leg: all[index],
+        route: Route.fromJson({...car.toJson(), 'editedByUser': edited}),
+      );
+    }
+    all = await storedLegs();
+
+    await open();
+
+    expect(routing.calls, hasLength(1));
+    expect(routing.calls.single.from.lat, _pitti.lat);
+    expect(routing.calls.single.mode, LegMode.walk);
+    expect(state().statuses.keys, [all[7].routeRequest(LegMode.walk)]);
+  });
+
+  test('a means changed while the day is open is calculated for it', () async {
+    await createDay([_uffizi, _duomo]);
+    await open();
+    routing.answer(12);
+    await pumpEventQueue();
+
+    await (await legs()).setMode(
+      tripId: trip,
+      dayId: day,
+      leg: (await storedLegs()).single,
+      mode: LegMode.bike,
+    );
+    await reread();
+
+    expect(routing.calls, hasLength(2));
+    expect(routing.calls.last.mode, LegMode.bike);
+    routing.answer(5);
+    await pumpEventQueue();
+    expect((await storedLegs()).single.countedMinutes(LegMode.bike), 5);
+  });
+
+  // A bug: the route on foot had been calculated once, so it was not
+  // calculated again when the leg went back on foot.
+  test('a means changed and changed back is calculated again', () async {
+    await createDay([_uffizi, _duomo]);
+    await open();
+    routing.answer(12);
+    await pumpEventQueue();
+
+    Future<void> travel(LegMode mode) async {
+      await (await legs()).setMode(
+        tripId: trip,
+        dayId: day,
+        leg: (await storedLegs()).single,
+        mode: mode,
+      );
+      await reread();
+    }
+
+    await travel(LegMode.bike);
+    routing.answer(5);
+    await pumpEventQueue();
+    await travel(LegMode.walk);
+
+    expect(routing.calls.map((call) => call.mode), [
+      LegMode.walk,
+      LegMode.bike,
+      LegMode.walk,
+    ]);
+    routing.answer(12);
+    await pumpEventQueue();
+    expect((await storedLegs()).single.countedMinutes(LegMode.walk), 12);
+  });
+
+  test('new preferences are calculated at once, and so are the old ones '
+      'again', () async {
+    await createDay([_uffizi, _duomo]);
+    final repository = await legs();
+    await repository.setMode(
+      tripId: trip,
+      dayId: day,
+      leg: (await storedLegs()).single,
+      mode: LegMode.car,
+    );
+    await open();
+    routing.answer(6);
+    await pumpEventQueue();
+
+    Future<void> prefer(RouteProfile? profile) async {
+      await repository.setRouteProfile(
+        tripId: trip,
+        dayId: day,
+        leg: (await storedLegs()).single,
+        profile: profile,
+      );
+      await reread();
+    }
+
+    await prefer(const RouteProfile(avoidHighways: true));
+    expect(routing.calls.last.profile.avoidHighways, isTrue);
+    // Until the new route comes, the old one counts, to recalculate.
+    final leg = (await storedLegs()).single;
+    expect(leg.routeFit(LegMode.car), RouteFit.otherPreferences);
+    expect(leg.countedMinutes(LegMode.car), 6);
+    routing.answer(9);
+    await pumpEventQueue();
+    expect((await storedLegs()).single.countedMinutes(LegMode.car), 9);
+
+    await prefer(null);
+    expect(routing.calls, hasLength(3));
+    expect(routing.calls.last.profile, const RouteProfile());
+    routing.answer(6);
+    await pumpEventQueue();
+    final back = (await storedLegs()).single;
+    expect(back.routeFit(LegMode.car), RouteFit.fits);
+    expect(back.countedMinutes(LegMode.car), 6);
+  });
+
+  group('without a route found', () {
+    for (final (kind, status) in [
+      (RouteFailureKind.tooLong, LegRouteStatus.tooLong),
+      (RouteFailureKind.unconnected, LegRouteStatus.unconnected),
+      (RouteFailureKind.noRoadNearby, LegRouteStatus.noRoadNearby),
+      (RouteFailureKind.noRoute, LegRouteStatus.noRoute),
+    ]) {
+      test('(${kind.name}) says why, and goes on with the next leg', () async {
+        await createDay([_uffizi, _duomo, _pitti]);
+        await open();
+
+        routing.fail(RouteFailure(kind));
+        await pumpEventQueue();
+
+        expect(await statusOf(0), status);
+        expect(routing.calls, hasLength(2));
+      });
+    }
+
+    test('an error of the service leaves the duration by hand, and goes on '
+        'with the next leg', () async {
+      await createDay([_uffizi, _duomo, _pitti]);
+      await open();
+
+      routing.fail(const ServiceFailure(ServiceFailureKind.badResponse));
+      await pumpEventQueue();
+
+      expect(await statusOf(0), LegRouteStatus.failed);
+      expect(state().stoppedBy, isNull);
+      expect(routing.calls, hasLength(2));
+    });
+
+    test('the leg is tried once while the day is open; "Retry" tries it '
+        'again at once', () async {
+      await createDay([_uffizi, _duomo, _pitti]);
+      await open();
+      routing.fail(const RouteFailure(RouteFailureKind.noRoute));
+      await pumpEventQueue();
+      routing.answer(15);
+      await pumpEventQueue();
+
+      await reread();
+      expect(routing.calls, hasLength(2));
+
+      routes().recalculate((await storedLegs()).first, LegMode.walk);
+      await pumpEventQueue();
+      expect(routing.calls, hasLength(3));
+      expect(routing.calls.last.from.lat, _uffizi.lat);
+      expect(await statusOf(0), LegRouteStatus.calculating);
+    });
+  });
+
+  for (final kind in [
+    ServiceFailureKind.noConnection,
+    ServiceFailureKind.busy,
+  ]) {
+    test('${kind.name} stops the calculation at the first request, until '
+        '"Retry"', () async {
+      await createDay([_uffizi, _duomo, _pitti]);
+      await open();
+
+      routing.fail(ServiceFailure(kind));
+      await pumpEventQueue();
+      expect(state().stoppedBy, kind);
+      expect(state().statuses, isEmpty, reason: 'both wait for "Retry"');
+      await reread();
+      expect(routing.calls, hasLength(1));
+
+      routes().retry();
+      await pumpEventQueue();
+      expect(state().stoppedBy, isNull);
+      expect(routing.calls, hasLength(2));
+      expect(routing.calls.last.from.lat, _uffizi.lat);
+    });
+  }
+
+  test('a route edited by hand is replaced only when the user asks', () async {
+    await createDay([_uffizi, _duomo]);
+    final leg = (await storedLegs()).single;
+    final edited = leg.routeOf(
+      const RouteCalculation(geometry: '', durationMin: 40, distanceM: 900),
+      mode: LegMode.walk,
+      provider: 'valhalla-fossgis',
+      now: DateTime.utc(2026, 1, 2),
+    );
+    await (await legs()).saveRoute(
+      tripId: trip,
+      dayId: day,
+      leg: leg,
+      route: Route.fromJson({...edited.toJson(), 'editedByUser': true}),
+    );
+    await open();
+    expect(routing.calls, isEmpty);
+
+    routes().recalculate((await storedLegs()).single, LegMode.walk);
+    await pumpEventQueue();
+    routing.answer(11);
+    await pumpEventQueue();
+
+    final route = (await storedLegs()).single.route;
+    expect(route?.durationMin, 11);
+    expect(route?.editedByUser, isFalse);
+  });
+
+  test('closing the day stops the calculation: the answer under way is not '
+      'saved', () async {
+    await createDay([_uffizi, _duomo, _pitti]);
+    final day = await open();
+
+    day.close();
+    await pumpEventQueue();
+    routing.answer(12);
+    await pumpEventQueue();
+
+    expect(routing.calls, hasLength(1));
+    expect((await storedLegs()).first.route, isNull);
+  });
+
+  group('in the background', () {
+    test('no request starts; the one under way ends and is saved; back in '
+        'the foreground the calculation goes on', () async {
+      await createDay([_uffizi, _duomo, _pitti]);
+      await open();
+
+      await goToBackground();
+      routing.answer(12);
+      await pumpEventQueue();
+      expect((await storedLegs()).first.route?.durationMin, 12);
+      await reread();
+      expect(routing.calls, hasLength(1));
+      expect(await statusOf(1), isNull, reason: 'it waits');
+
+      await comeBack();
+      expect(routing.calls, hasLength(2));
+      expect(routing.calls.last.from.lat, _duomo.lat);
+    });
+
+    test('back in the foreground, the legs stopped by the connection are '
+        'tried again, those without a route are not', () async {
+      await createDay([_uffizi, _duomo, _pitti]);
+      await open();
+      routing.fail(const RouteFailure(RouteFailureKind.unconnected));
+      await pumpEventQueue();
+      routing.fail(const ServiceFailure(ServiceFailureKind.noConnection));
+      await pumpEventQueue();
+
+      await goToBackground();
+      await comeBack();
+
+      expect(routing.calls, hasLength(3));
+      expect(routing.calls.last.from.lat, _duomo.lat);
+      expect(await statusOf(0), LegRouteStatus.unconnected);
+      expect(state().stoppedBy, isNull);
+    });
+  });
+}
