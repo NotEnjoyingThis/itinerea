@@ -237,6 +237,10 @@ class DayViewState extends ConsumerState<DayView> {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final dayId = _dayId;
+    // What is being written in its details is saved first: a deleted stop
+    // takes no changes, and "Restore" brings the text back too.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await WidgetsBinding.instance.endOfFrame;
     await _run(() async {
       await (await _stops).deleteStop(stop.slotId);
       ref.invalidate(dayStopsProvider(dayId));
