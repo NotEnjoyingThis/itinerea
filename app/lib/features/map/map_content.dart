@@ -4,7 +4,6 @@ import 'dart:ui' show Offset;
 
 import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
-import '../../core/models/route.dart';
 import '../day/leg_repository.dart';
 import '../day/stop_repository.dart';
 import '../trips/trip_plan.dart';
@@ -102,8 +101,7 @@ class DayOnMap {
       final mode = leg.modeIn(segment);
       final route = leg.route;
       final points = switch (leg.routeFit(mode)) {
-        RouteFit.fits ||
-        RouteFit.otherPreferences => decodePolyline6(route!.geometry),
+        RouteFit.fits || RouteFit.otherPreferences => route!.points,
         RouteFit.none || RouteFit.stale => const <Coordinates>[],
       };
       final a = leg.from.place?.coordinates;

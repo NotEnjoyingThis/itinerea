@@ -77,12 +77,12 @@ class RouteFailure implements Exception {
 
 /// Route calculation (default: Valhalla run by FOSSGIS, see
 /// valhalla_routing.dart).
-// TODO(M4 F1.5): waypoints (step 5).
 abstract interface class RoutingProvider implements ServiceProvider {
   /// Calculates the route from [from] to [to] for [mode]: on foot, by car,
-  /// by motorbike or by bicycle, with the options of [profile] that apply
-  /// to [mode] ([RouteProfile.appliedTo]). A curvy route that cannot be
-  /// found gives the fastest one, without [RouteCalculation.fastestMin].
+  /// by motorbike or by bicycle, through [waypoints] in their order (F1.5),
+  /// with the options of [profile] that apply to [mode]
+  /// ([RouteProfile.appliedTo]). A curvy route that cannot be found gives
+  /// the fastest one, without [RouteCalculation.fastestMin].
   ///
   /// Throws a [RouteFailure] when the service finds no route, a
   /// ServiceFailure when it cannot answer, an [ArgumentError] for another
@@ -92,6 +92,7 @@ abstract interface class RoutingProvider implements ServiceProvider {
     required Coordinates to,
     required LegMode mode,
     RouteProfile profile = const RouteProfile(),
+    List<Coordinates> waypoints = const [],
   });
 }
 

@@ -530,7 +530,7 @@ Per ogni servizio: pagina, frase esatta (in lingua originale) e data in cui è s
 
 **Obblighi che ne derivano per Itinerea verso FOSSGIS/Valhalla:** al massimo una richiesta al secondo per dispositivo e una sola connessione; User-Agent `Itinerea/<versione> (+<url del repository>)` e intestazione `X-Client-Id`; attribuzione a OpenStreetMap con link a `https://www.openstreetmap.org/fixthemap` nella schermata "Fonti dei dati"; un'**email di contatto pubblica** nella pagina del progetto e nelle schede degli store; un **avviso su GitHub Discussions di Valhalla** prima della pubblicazione; indirizzo del servizio non fisso nel codice ma modificabile (il fornitore configurabile del PRD 4.6 lo soddisfa; l'indirizzo predefinito può stare in un pacchetto dati aggiornabile senza rilasciare l'app).
 
-**Come l'app li rispetta dal passo 3 di M4 (17/12/2026):** una richiesta alla volta, quindi una sola connessione, e almeno 1,1 s tra l'inizio di due; User-Agent dell'app e `X-Client-Id: github.com/NotEnjoyingThis/itinerea`, mai dati dell'utente; calcolo solo per le tratte del giorno aperto, nessun nuovo tentativo da solo per una richiesta non riuscita e nessuna richiesta nuova in sottofondo (F1.5); "© OpenStreetMap contributors" nel dettaglio della tratta. Restano da fare l'indirizzo modificabile e il link a `fixthemap` in "Fonti dei dati" (M6, F1.15), l'email di contatto e l'avviso su GitHub Discussions (prima della beta).
+**Come l'app li rispetta dal passo 3 di M4 (17/12/2026):** una richiesta alla volta, quindi una sola connessione, e almeno 1,1 s tra l'inizio di due; User-Agent dell'app e `X-Client-Id: github.com/NotEnjoyingThis/itinerea`, mai dati dell'utente; calcolo solo per le tratte del giorno aperto, nessun nuovo tentativo da solo per una richiesta non riuscita e nessuna richiesta nuova in sottofondo (F1.5); modificando un percorso (S07, dal 22/12/2026) si calcola solo al rilascio, con una richiesta in corso e al massimo l'ultima modifica in attesa; "© OpenStreetMap contributors" nel dettaglio della tratta e in S07. Restano da fare l'indirizzo modificabile e il link a `fixthemap` in "Fonti dei dati" (M6, F1.15), l'email di contatto e l'avviso su GitHub Discussions (prima della beta).
 
 Le condizioni di OpenFreeMap **non dicono nulla** sull'estrazione di regioni dal planet né sulla ridistribuzione di estratti: parlano solo del servizio delle tile. I dati sono OpenStreetMap (ODbL) nello schema OpenMapTiles, entrambi ridistribuibili con attribuzione.
 
@@ -656,7 +656,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - **riga della tratta** tra due tappe: icona del mezzo, partenza, durata oppure "Durata da inserire", oppure "Scegli il mezzo". La freccia apre il dettaglio (S05): dal basso sul telefono, accanto al giorno su tablet e desktop. Cambiare mezzo = 2 tocchi (la riga, poi il mezzo). Trascinando una tappa, la tratta che porta a lei si sposta con lei; al rilascio le tratte seguono il nuovo ordine;
   - la card **"Oggi"** mostra anche gli avvisi delle tratte, con le due tappe: "Uffizi → Pisa: Rischi di perdere la partenza delle 9:30". Il giorno e la card aspettano le tratte prima di mostrare gli orari. Se le tratte non si leggono, il giorno mostra le tappe senza le righe delle tratte e con la nota "Tratte non leggibili: gli orari non le contano", che compare anche nella card e sotto gli orari nel dettaglio della tappa; se non si leggono le tappe, la card dice che i dati non si aprono (17/12/2026);
   - se due dispositivi creano offline la stessa tratta, vale quella creata per prima (da rivedere in M6 con la sincronizzazione, F1.13);
-  - distanza e percorso calcolato arrivano con F1.5 nel passo 3 di M4; il pulsante "Percorso" sulla riga arriva nel passo 5, insieme alla modifica del percorso (S07) e ai piani A–D delle tratte (decisione del 17/12/2026).
+  - distanza e percorso calcolato sono arrivati con F1.5 nel passo 3 di M4; il pulsante "Percorso" sulla riga e la modifica del percorso (S07) nella prima parte del passo 5 (22/12/2026, F1.5); i piani A–D delle tratte arrivano nella seconda parte.
 - **Come funziona in M4, passo 3 (17/12/2026), con i percorsi calcolati (F1.5):**
   - la durata che conta negli orari è quella inserita a mano, se c'è; altrimenti quella del percorso calcolato, se vale ancora. Giorno, dettaglio della tappa, card "Oggi" e dettaglio della tratta contano la stessa;
   - **regola del ricalcolo:** se cambiano il mezzo o il luogo di una delle due tappe, la durata calcolata prima **non conta**: la riga dice "Da ricalcolare" e la tratta conta come senza durata. Se cambiano solo le preferenze di percorso (stesse tappe, stesso mezzo), la durata di prima **conta** negli orari, con l'etichetta "Da ricalcolare". Offline si può sempre scrivere una durata a mano;
@@ -690,7 +690,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - **calcolo vecchio:** oltre 180 giorni la riga ha l'etichetta "Calcolato il 2 gen 2026" e il dettaglio offre "Ricalcola". La durata conta comunque e non si ricalcola da sola;
   - **dettaglio della tratta (S05):** per a piedi, auto, moto e bici una sezione "Percorso" con distanza, durata calcolata, sterrato, "Stima di Valhalla (FOSSGIS), calcolata il …" e "© OpenStreetMap contributors". Gli errori hanno "Riprova"; "Ricalcola" c'è per un percorso vecchio o modificato a mano; con una durata a mano, "Usa quella calcolata" la toglie. Senza il luogo di entrambe le tappe: "Senza il luogo di entrambe le tappe il percorso non si calcola: inserisci la durata a mano";
   - la durata a mano vince sempre; il percorso si calcola lo stesso, per la distanza e, dal passo 4, per la mappa;
-  - **percorso modificato a mano** (`editedByUser`; la modifica arriva nel passo 5): non si ricalcola da solo, nemmeno se cambiano mezzo o tappe; lo sostituisce solo "Ricalcola" (CA 2);
+  - **percorso modificato a mano** (`editedByUser`; si modifica dal passo 5): non si ricalcola da solo, nemmeno se cambiano mezzo o tappe; lo sostituisce solo "Ricalcola" (CA 2);
   - il salvataggio non scrive su una tratta cambiata nel frattempo (mezzo, luoghi, tappe non più vicine): la tratta si ricalcola con i dati nuovi;
   - il link a `fixthemap` in "Fonti dei dati" arriva in M6 (F1.15).
 - **Come funziona in M4, passo 3, seconda parte (18/12/2026), preferenze e "Con curve":**
@@ -699,6 +699,18 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - **dove si scelgono:** "Preferenze di percorso" nel menu del viaggio (evita autostrade, pedaggi, traghetti), e la sezione "Preferenze di percorso" nel dettaglio di una tratta in auto o in moto ("Più veloce" o "Con curve", e gli stessi "evita"). Ogni scelta si salva subito. Cambiando una preferenza nel dettaglio, la tratta ha le sue ("Solo per questa tratta") finché non si tocca "Come il viaggio";
   - **"Con curve"** si sceglie solo sulla tratta, in moto (decisione del 05/12/2026). L'app chiede prima il più veloce e poi quello con `use_curvature: 1`; la memoria delle risposte evita di ripetere la prima. La riga e il dettaglio dicono quanto costa: "+1 h 21 min rispetto al più veloce". Se la richiesta con curve fallisce, o dà lo stesso percorso del più veloce (un'istanza senza `use_curvature` la ignora), si salva il più veloce con l'avviso "Percorso con curve non disponibile: questo è il più veloce", senza errori; "Riprova con curve" nel dettaglio la ripete, da sola non si ripete. In auto non si può scegliere: "Con curve: per ora solo in moto" (F3.4), e il profilo della moto non si usa mai per un percorso in auto;
   - **cambiando le preferenze**, del viaggio o della tratta, i percorsi calcolati con altre contano negli orari con "Da ricalcolare" (regola del 17/12/2026, F1.4) e online si ricalcolano appena il loro giorno è aperto. Tornando a preferenze, o a un mezzo, già calcolati mentre il giorno è aperto, il percorso si ricalcola di nuovo: la risposta di solito è già in memoria.
+- **Come funziona in M4, passo 5, prima parte (22/12/2026), la modifica del percorso (S07):**
+  - **da dove si apre:** "Percorso" sulla riga delle tratte in auto, in moto e in bici, oppure "Modifica percorso" nel dettaglio della tratta, che c'è anche a piedi. Serve il luogo di entrambe le tappe. Si apre con il percorso salvato, senza richieste; se manca, o non vale più, lo chiede;
+  - **trascinare:** a metà di ogni tratto tra tappe e punti c'è una maniglia; trascinandola il percorso passa da dove la si lascia. Un punto di passaggio si sposta allo stesso modo. Un punto nuovo entra nell'ordine in cui il percorso lo incontra;
+  - **senza trascinare (WCAG 2.5.7):** toccando la mappa compare **"Passa da qui"**, e il punto si aggiunge solo toccando quel pulsante; un altro tocco lo sposta, la × o Esc lo chiudono. In più, al centro della mappa c'è un mirino, con il pulsante **"Aggiungi punto qui"**. Da tastiera: le frecce spostano la mappa, "+" e "−" la ingrandiscono e la riducono, Tab arriva al pulsante e Invio aggiunge il punto;
+  - **togliere un punto:** il tocco sul punto apre il menu "Rimuovi il punto di passaggio"; non lo toglie subito;
+  - **al massimo 10 punti** per tratta, poi l'app dice "Massimo 10 punti di passaggio" (limiti di Valhalla in 16.3);
+  - **richieste (5.4):** nessuna durante il trascinamento, una al rilascio. Mentre una è in corso aspetta solo l'ultima modifica: quelle intermedie non partono. Vale la memoria delle ultime 20 risposte;
+  - **"Annulla ultima modifica"** torna indietro un passo alla volta, fino a com'era all'apertura. Ogni passo tiene i suoi punti, le sue preferenze e il suo percorso: tornando a un passo già calcolato non parte nessuna richiesta, e solo un passo rimasto senza percorso (saltato o non riuscito) lo chiede. È diverso da **"Ripristina il percorso proposto"**, che toglie tutti i punti e si può annullare come ogni altra modifica;
+  - **preferenze di percorso** (auto e moto): gli stessi controlli del dettaglio, ma in S07 restano una bozza fino a "Salva"; salvate, valgono "Solo per questa tratta";
+  - **"Salva"** è attivo quando c'è qualcosa da salvare e i punti di adesso hanno un percorso calcolato. Con almeno un punto il percorso è "Modificato a mano" (`editedByUser`) e non si ricalcola da solo; senza punti è quello proposto dal servizio, e si ricalcola come gli altri. Se nel frattempo la tratta è cambiata non si salva niente, e la schermata lo dice. Uscendo con modifiche non salvate l'app chiede "Uscire senza salvare?";
+  - **offline o con un errore** le modifiche restano sullo schermo, i punti si uniscono in linea d'aria con una linea tratteggiata (T4), il pannello dice perché il percorso non si calcola e offre "Riprova". I messaggi di Valhalla nominano anche i punti ("Nessuna strada per l'auto vicino a una tappa o a un punto di passaggio: spostalo");
+  - **un percorso modificato che non vale più** (altro mezzo, o una tappa in un altro luogo) resta salvato: la riga dice "Da ricalcolare" e il dettaglio "Percorso modificato a mano per altre tappe o un altro mezzo: non si ricalcola da solo". Due scelte: **"Ricalcola"**, che dà il percorso proposto e perde i punti, e **"Modifica percorso"**, che tiene i punti e riparte dalle tappe e dal mezzo di adesso.
 
 **CA**
 - Con "evita autostrade" attivo, il percorso calcolato non usa autostrade, se esiste un'alternativa.
@@ -720,6 +732,11 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - con alternative, il dettaglio dice quale piano mostra ("Piano B") e "Elimina" diventa **"Elimina tappa (tutti i piani)"**;
   - il chip ha un'etichetta per gli screen reader ("2 alternative, cambia piano") e un'area da toccare di 48 dp; in una riga stretta per il testo grande va sotto la durata.
   - Piani delle tratte: M4. Regola dei costi sul budget: M5, con le spese.
+- **Cambio di piano accanto a un percorso modificato a mano (M4, passo 5, 22/12/2026):** se il nuovo piano è in un altro luogo e una delle due tratte vicine ha un percorso modificato a mano che adesso vale, l'app chiede prima, una volta sola anche quando le tratte sono due:
+  - **"Annulla":** il piano non cambia;
+  - **"Tieni il percorso":** il piano cambia e la tratta dice "Da ricalcolare"; tornando al piano di prima il percorso vale di nuovo;
+  - **"Ricalcola":** il piano cambia, il percorso modificato si cancella e il giorno calcola quello proposto, anche più tardi se manca la connessione.
+  - Un piano nello stesso luogo non chiede nulla, perché il percorso vale ancora. Un percorso proposto dal servizio si ricalcola da solo, senza domande.
 
 **CA**
 - Passando dal piano A al piano B su una tappa, gli orari successivi si ricalcolano e il budget cambia solo se il piano B ha una prenotazione o una spesa registrata.
@@ -1110,7 +1127,7 @@ TELEFONO (una colonna)          DESKTOP / TABLET (affiancati)
 | S04 | **Dettaglio tappa** (pannello) | Info del luogo (orari, contatti, sito), orario e durata, costo, note, allegati, piani A–D, "Segna come visitata", "Naviga fin qui" | 1 |
 | S05 | **Dettaglio tratta** (pannello) | Mezzo, durata, distanza, profilo di percorso, percorsi alternativi, "Modifica percorso", "Apri nel navigatore"; costi carburante e pedaggi (F2/F3); soluzioni dei mezzi pubblici (F2) | 1 |
 | S06 | **Mappa** | Tappe e percorsi; selettore giorno; livelli (bagni, distributori, colonnine, campeggi, hotel, attrazioni); tocco su un luogo → "Aggiungi al giorno…" | 1 |
-| S07 | **Modifica percorso** | Percorso sulla mappa con punti trascinabili, preferenze di percorso, "Salva come alternativa" | 1 |
+| S07 | **Modifica percorso** | Percorso sulla mappa con punti di passaggio e maniglie da trascinare, "Passa da qui" e mirino per chi non trascina, preferenze di percorso, "Annulla ultima modifica", "Ripristina il percorso proposto", "Salva"; "Salva come alternativa" con i piani delle tratte (F1.6) | 1 |
 | S08 | **Budget** | Speso / previsto / rimanente, per categoria e per giorno; elenco spese; in F2 il saldo "chi deve a chi" | 1 |
 | S09 | **Nuova spesa** (pannello) | Importo con tastierino grande, valuta, categoria, giorno; in F2: chi ha pagato e divisione; foto scontrino | 1 |
 | S10 | **Prenotazioni** | Elenco per data; filtro per tipo; prenotazioni "Da verificare" in evidenza (F2) | 1 |
@@ -1150,10 +1167,10 @@ Il conteggio parte dalla schermata del Giorno (S03), salvo dove indicato. La dig
 | FL4 | **Aprire il biglietto in viaggio** | Da Home: tocco il biglietto nella card "Oggi" | 1 |
 | FL5 | **Navigare verso la prossima tappa** | Da Home: "Naviga" nella card "Oggi" → app di navigazione scelta dall'utente (la prima volta la sceglie, F1.12) | 1 |
 | FL6 | **Importare una prenotazione** (F2) | Dall'email: "Condividi" → Itinerea → "Conferma" | 3 |
-| FL7 | **Cambiare percorso a una tratta** | Tocco la tratta → "Modifica percorso" → trascino → "Salva" | 3 + trascinamento |
+| FL7 | **Cambiare percorso a una tratta** | Tocco la tratta → "Modifica percorso" → trascino → "Salva". In auto, in moto e in bici anche: "Percorso" sulla riga → trascino → "Salva" | 3 + trascinamento (2 con "Percorso") |
 | FL8 | **Da un giorno in poi: Roadtrip** | Menu del giorno "⋯" → "Da qui: Roadtrip" → scelgo auto o moto (dalla Fase 2: il veicolo salvato, F2.5) | 3 |
 | FL9 | **Spostare una tappa in un altro giorno** | Tengo premuto sulla tappa → "Sposta a…" → scelgo il giorno (su desktop: trascino con il mouse la riga sul giorno nella colonna a sinistra, nessun tocco) | 2–3 |
-**Verificati con test automatici (M3, 16/11/2026):** FL8 in 3 tocchi e FL9 in 3 tocchi su telefono. **FL2** in 2 tocchi (05/12/2026). **FL1 in M3** è "+" → scrivo il nome → tocco il luogo trovato (2 tocchi più la digitazione; una tappa libera: "+" → nome → "Aggiungi solo il nome", sempre 2). Manca il menu a tre scelte del "+", che arriva con spese e prenotazioni (M5); a quel punto FL1 torna ai 3 tocchi previsti. **Chiusura di M3 (05/12/2026):** i conteggi di FL1, FL2, FL8 e FL9 sono verificati insieme da `app/test/acceptance/flows_test.dart`, che segna anche i flussi delle milestone successive. **FL9 su desktop (M4, 18/12/2026):** un trascinamento con il mouse della riga sul giorno nella colonna a sinistra, nessun tocco, verificato da `flows_test.dart`. "Sposta a…" resta anche su desktop, in 3 tocchi.
+**Verificati con test automatici (M3, 16/11/2026):** FL8 in 3 tocchi e FL9 in 3 tocchi su telefono. **FL2** in 2 tocchi (05/12/2026). **FL1 in M3** è "+" → scrivo il nome → tocco il luogo trovato (2 tocchi più la digitazione; una tappa libera: "+" → nome → "Aggiungi solo il nome", sempre 2). Manca il menu a tre scelte del "+", che arriva con spese e prenotazioni (M5); a quel punto FL1 torna ai 3 tocchi previsti. **Chiusura di M3 (05/12/2026):** i conteggi di FL1, FL2, FL8 e FL9 sono verificati insieme da `app/test/acceptance/flows_test.dart`, che segna anche i flussi delle milestone successive. **FL9 su desktop (M4, 18/12/2026):** un trascinamento con il mouse della riga sul giorno nella colonna a sinistra, nessun tocco, verificato da `flows_test.dart`. "Sposta a…" resta anche su desktop, in 3 tocchi. **FL7 (M4, 22/12/2026):** 3 tocchi e un trascinamento dal dettaglio della tratta, 2 tocchi e un trascinamento con "Percorso" sulla riga, verificati da `flows_test.dart`.
 
 ### 7.6 Prima apertura
 
@@ -1326,12 +1343,12 @@ Un `LegSlot` si crea solo quando la sua tratta riceve un dato (mezzo scelto, dur
 | `geometry` | polilinea codificata | Quella di Valhalla, con precisione 6 |
 | `durationMin`, `distanceM` | interi | Durata e distanza calcolate |
 | `highwayM`, `tollM`, `ferryM`, `unpavedM` | interi | Metri in autostrada, a pedaggio, in traghetto e su sterrato, sommati dalle manovre di Valhalla (per eccesso) |
-| `waypoints` | lista di coordinate | Punti di passaggio aggiunti trascinando |
+| `waypoints` | lista di coordinate | Punti di passaggio messi dall'utente in S07, nell'ordine del percorso; al massimo 10 (F1.5) |
 | `provider` | testo | Es. `valhalla-fossgis` |
 | `profileUsed` | `RouteProfile` | Le opzioni applicate a quel mezzo: gli "evita" in auto e in moto, "Con curve" solo in moto, nessuna a piedi e in bici (F1.5). Se sono diverse da quelle della tratta, il percorso conta con "Da ricalcolare" |
 | `fastestMin` | intero? | Per un percorso con curve trovato, la durata del più veloce ("+1 h 21 min rispetto al più veloce"). Manca se il percorso non è con curve, o se un percorso con curve non è stato trovato: allora è il più veloce, con l'avviso (F1.5) |
 | `computedAt` | istante | Oltre 180 giorni il calcolo è vecchio: etichetta e "Ricalcola" (F1.5) |
-| `editedByUser` | booleano | Se `true` non si ricalcola da solo (F1.5) |
+| `editedByUser` | booleano | Se `true` non si ricalcola da solo (F1.5). È `true` solo con almeno un punto di passaggio (22/12/2026) |
 
 **RouteProfile** (Profilo di percorso, oggetto incorporato)
 `preference` (`fastest` \| `curvy` \| `scenic`), `scenicType` (`sea` \| `lake` \| `mountain` \| `any`), `avoidHighways`, `avoidTolls`, `avoidUnpaved`, `avoidFerries` (booleani). In M4 si applicano `preference` (`fastest`, o `curvy` in moto), `avoidHighways`, `avoidTolls` e `avoidFerries`; `scenic` arriva con F3.4, `avoidUnpaved` non si applica perché lo sterrato si segnala (decisione del 05/12/2026). Chi riscrive un profilo conserva i campi che non conosce (8.1).
@@ -1997,6 +2014,8 @@ Proposta:
 | Auto, più breve | 66,8 | 1 h 39 | 233 |
 
 Uso nell'app (passo 3 di M4, seconda parte): gli "evita" come `use_highways`, `use_tolls` e `use_ferry` a 0, solo in auto e in moto; "Con curve" in moto con `use_curvature: 1`, dopo la richiesta del più veloce, per dire quanto costa (F1.5).
+
+Uso nell'app (passo 5 di M4, 22/12/2026): i punti di passaggio vanno tra le due tappe come località `via`, nell'ordine del percorso e arrotondate a 5 decimali come le tappe. La risposta resta di una sola tratta, come senza punti. Non si usa `through`, che vieta di tornare indietro sul punto: un punto in una strada senza uscita, o agganciato alla carreggiata opposta, darebbe "nessun percorso". Il limite predefinito di Valhalla in auto è di 20 località per richiesta e FOSSGIS non ne pubblica uno suo: l'app si ferma a 10 punti, 12 località con le tappe.
 
 **Prova 4 — Sincronizzazione su Google Drive tra due account (R1, R10) — 14/11/2026 — funziona solo con limiti pesanti (desktop); non praticabile su Android**
 

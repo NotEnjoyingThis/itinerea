@@ -43,8 +43,14 @@ void main() {
     ValhallaRouting routing, {
     LegMode mode = LegMode.motorbike,
     RouteProfile profile = const RouteProfile(),
-  }) =>
-      routing.route(from: _florence, to: _siena, mode: mode, profile: profile);
+    List<Coordinates> waypoints = const [],
+  }) => routing.route(
+    from: _florence,
+    to: _siena,
+    mode: mode,
+    profile: profile,
+    waypoints: waypoints,
+  );
 
   Map<String, Object?> request(Uri uri) =>
       jsonDecode(uri.queryParameters['json']!) as Map<String, Object?>;
@@ -108,6 +114,57 @@ void main() {
     });
   });
 
+  group('waypoints (F1.5)', () {
+    const greve = Coordinates(lat: 43.58391234, lon: 11.31761234);
+    const radda = Coordinates(lat: 43.4867, lon: 11.3745);
+
+    test('go between the stops in their order, passed through without a stop, '
+        'to about a metre', () async {
+      await florenceSiena(valhalla(), waypoints: const [greve, radda]);
+
+      expect(request(transport.requests.single)['locations'], [
+        {'lat': 43.7696, 'lon': 11.2558, 'type': 'break'},
+        {'lat': 43.58391, 'lon': 11.31761, 'type': 'via'},
+        {'lat': 43.4867, 'lon': 11.3745, 'type': 'via'},
+        {'lat': 43.3188, 'lon': 11.3308, 'type': 'break'},
+      ]);
+    });
+
+    test('a leg through other points is asked, through the same ones it is '
+        'not', () async {
+      final routing = valhalla();
+
+      await florenceSiena(routing);
+      await florenceSiena(routing, waypoints: const [greve]);
+      await florenceSiena(routing, waypoints: const [greve, radda]);
+      await florenceSiena(routing, waypoints: const [radda, greve]);
+      expect(transport.requests, hasLength(4));
+
+      // As when the user undoes: every answer is still in memory.
+      await florenceSiena(routing, waypoints: const [greve]);
+      await florenceSiena(routing);
+      expect(transport.requests, hasLength(4));
+    });
+
+    test('a curvy route passes through them in both requests', () async {
+      await florenceSiena(
+        valhalla(),
+        profile: const RouteProfile(preference: RoutePreference.curvy),
+        waypoints: const [greve],
+      );
+
+      expect(transport.requests, hasLength(2));
+      for (final uri in transport.requests) {
+        expect(
+          (request(uri)['locations']! as List<Object?>)
+              .cast<Map<String, Object?>>()
+              .map((location) => location['type']),
+          ['break', 'via', 'break'],
+        );
+      }
+    });
+  });
+
   test(
     'reads the recorded route from Florence to Siena by motorbike',
     () async {
@@ -133,6 +190,32 @@ void main() {
     await florenceSiena(routing, mode: LegMode.car);
 
     expect(transport.requests, hasLength(2));
+  });
+
+  test('the same leg asked again before the answer is not a second request; '
+      'a failure reaches both', () async {
+    // As the open day and the screen that edits the route.
+    final routing = valhalla();
+
+    final both = [florenceSiena(routing), florenceSiena(routing)];
+    for (final route in await Future.wait(both)) {
+      expect(route.durationMin, 71);
+    }
+    expect(transport.requests, hasLength(1));
+
+    transport.goOffline();
+    await Future.wait([
+      for (var i = 0; i < 2; i++)
+        expectLater(
+          florenceSiena(routing, mode: LegMode.bike),
+          _failure(ServiceFailureKind.noConnection),
+        ),
+    ]);
+    expect(transport.requests, hasLength(2));
+
+    transport.handler = (uri) => valhallaAnswer();
+    await florenceSiena(routing, mode: LegMode.bike);
+    expect(transport.requests, hasLength(3));
   });
 
   test('a failure is not kept: the same leg is asked again', () async {

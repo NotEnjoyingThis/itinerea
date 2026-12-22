@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Accessibility of the screens of M3 and M4 (PRD T7, S01-S06 and their
+// Accessibility of the screens of M3 and M4 (PRD T7, S01-S07 and their
 // sheets):
 // targets to touch, labels and contrast in both themes, and no overflow
 // with system text at 200%, on a small phone and on a desktop. The whole
@@ -22,6 +22,7 @@ import 'package:itinerea/features/day/plans_sheet.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/map/trip_map.dart';
+import 'package:itinerea/features/routes/edit_route_screen.dart';
 import 'package:itinerea/features/routes/leg_panel.dart';
 import 'package:itinerea/features/routes/route_preferences.dart';
 import 'package:itinerea/features/settings/settings_screen.dart';
@@ -154,8 +155,8 @@ void main() {
         now: DateTime.utc(2026, 1, 2),
       ),
     );
-    // By car, avoiding tolls for this leg only, on a route that still has
-    // some (F1.5).
+    // By car, avoiding tolls for this leg only, on a route edited by hand
+    // that still has some (F1.5).
     Future<DayLeg> byCar() async => (await legs.legsOfDay(
       day,
       await stops.stopsOfDay(day),
@@ -179,7 +180,7 @@ void main() {
       leg: car,
       route: car.routeOf(
         const RouteCalculation(
-          geometry: '',
+          geometry: 'kjunrAwi_nTz_GgtNjzJw~@',
           durationMin: 9,
           distanceM: 3200,
           tollM: 800,
@@ -187,6 +188,7 @@ void main() {
         mode: LegMode.car,
         provider: 'valhalla-fossgis',
         now: DateTime.utc(2026, 3, 9),
+        waypoints: const [Coordinates(lat: 43.76900, lon: 11.26400)],
       ),
     );
   }
@@ -305,6 +307,19 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('legRoutePreferences')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('routePreferencesUseTrip')), findsOneWidget);
+    },
+    'editing a route': (tester) async {
+      await openTrip(tester);
+      final key = 'legEditRoute-${duomo.value}-${michelangelo.value}';
+      await reach(tester, find.byKey(Key(key)));
+      await tapKey(tester, key);
+      expect(find.byType(EditRouteScreen), findsOneWidget);
+      expect(find.byKey(const Key('editRouteWaypoint-0')), findsOneWidget);
+      // With "Go through here" open too.
+      final map = tester.getRect(find.byType(EditRouteMap));
+      await tester.tapAt(map.topLeft + const Offset(60, 200));
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('editRoutePassHere')), findsOneWidget);
     },
     'route preferences of the trip': (tester) async {
       await openTrip(tester);

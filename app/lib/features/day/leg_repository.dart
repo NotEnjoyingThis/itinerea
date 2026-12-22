@@ -226,15 +226,33 @@ class DayLeg {
     );
   }
 
+  /// True if [plan], another plan of one of the two stops, would leave
+  /// without its places a route edited by hand that fits now: the app asks
+  /// before changing plan (F1.6).
+  bool losesEditedRoute(DayStop plan) {
+    final route = this.route;
+    if (route == null || !route.editedByUser) return false;
+    final changed = DayLeg(
+      from: plan.slotId == from.slotId ? plan : from,
+      to: plan.slotId == to.slotId ? plan : to,
+      route: route,
+    );
+    return routeFit(route.mode) != RouteFit.stale &&
+        changed.routeFit(route.mode) == RouteFit.stale;
+  }
+
   /// [calculation] as the route of the leg travelled by [mode], for its
   /// stops and places of now, calculated by the service [provider] at [now]
   /// with [profile]: by default, the preferences of the leg for [mode].
+  /// Through [waypoints] it is a route edited by hand; without any it is the
+  /// one the service proposes.
   Route routeOf(
     RouteCalculation calculation, {
     required LegMode mode,
     required String provider,
     required DateTime now,
     RouteProfile? profile,
+    List<Coordinates> waypoints = const [],
   }) {
     final at = _endpointsNow;
     return Route(
@@ -254,6 +272,8 @@ class DayLeg {
       provider: provider,
       profileUsed: profile ?? this.profile.appliedTo(mode),
       computedAt: now.toUtc(),
+      waypoints: waypoints,
+      editedByUser: waypoints.isNotEmpty,
     );
   }
 
@@ -477,6 +497,43 @@ class LegRepository {
     await _store.set(id, {'route': route.toJson()});
     return true;
   });
+
+  /// Saves [route], edited by the user for [leg] as it was read (S07), in
+  /// place of any route saved before, with [profile], the preferences of
+  /// the leg only (null: those of the trip). Both or neither: nothing is
+  /// saved if the leg changed meanwhile, as with [saveRoute]. Returns true if
+  /// they were saved.
+  Future<bool> saveEditedRoute({
+    required EntityId tripId,
+    required EntityId dayId,
+    required DayLeg leg,
+    required Route route,
+    required RouteProfile? profile,
+  }) => _store.atomically(() async {
+    final saved = await saveRoute(
+      tripId: tripId,
+      dayId: dayId,
+      leg: leg,
+      route: route,
+      replaceEdited: true,
+    );
+    if (saved) {
+      await setRouteProfile(
+        tripId: tripId,
+        dayId: dayId,
+        leg: leg,
+        profile: profile,
+      );
+    }
+    return saved;
+  });
+
+  /// Forgets the route saved for [leg], also one edited by hand: the day
+  /// calculates the proposed one again.
+  Future<void> clearRoute(DayLeg leg) async {
+    final id = leg.legId;
+    if (id != null) await _store.set(id, {'route': null});
+  }
 
   /// Sets the departure of [leg] by hand, or removes it with null.
   ///

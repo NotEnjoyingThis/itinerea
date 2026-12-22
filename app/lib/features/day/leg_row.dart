@@ -106,15 +106,16 @@ Widget? manualDurationLabel(AppLocalizations l10n, DayLeg leg) =>
 /// (docs/DESIGN.md, section 6): the icon of its means, its departure and
 /// duration, calculated with its distance ("≈", F1.5) or entered by hand,
 /// where its route stands, the honesty labels, its warnings and an arrow to
-/// its details (S05). Lighter than a stop, but at least 48 px high and
-/// clearly tappable.
-// TODO(M4 F1.5): the "Route" button for car, motorbike and bike (step 5).
+/// its details (S05); by car, by motorbike and by bicycle also the "Route"
+/// button, straight to the editing of the route (S07, flow FL7). Lighter
+/// than a stop, but at least 48 px high and clearly tappable.
 class LegRow extends StatelessWidget {
   /// Creates the row of [scheduled].
   const LegRow({
     required this.scheduled,
     required this.selected,
     required this.onTap,
+    required this.onEditRoute,
     this.routeStatus,
     super.key,
   });
@@ -130,6 +131,9 @@ class LegRow extends StatelessWidget {
 
   /// Opens the details of the leg.
   final VoidCallback onTap;
+
+  /// Opens the screen where its route is edited.
+  final VoidCallback onEditRoute;
 
   @override
   Widget build(BuildContext context) {
@@ -201,7 +205,21 @@ class LegRow extends StatelessWidget {
     final warnings = calculated && route != null
         ? routeWarnings(l10n, route)
         : const <String>[];
-    return Material(
+    final legKey = '${leg.from.slotId.value}-${leg.to.slotId.value}';
+    final editRoute = switch (mode) {
+      LegMode.car ||
+      LegMode.motorbike ||
+      LegMode.bike when leg.routeRequest(mode) != null => TextButton(
+        key: Key('legEditRoute-$legKey'),
+        onPressed: onEditRoute,
+        child: Text(
+          l10n.legRoute,
+          semanticsLabel: l10n.legEditRoute(leg.from.name, leg.to.name),
+        ),
+      ),
+      _ => null,
+    };
+    Widget row({required bool narrow}) => Material(
       color: selected
           ? theme.colorScheme.surfaceContainerHighest
           : theme.colorScheme.surface,
@@ -210,9 +228,11 @@ class LegRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (scheduled.freeBefore > 0) FreeTimeLine(scheduled.freeBefore),
-          MergeSemantics(
+          // One text for screen readers, with "Route" apart.
+          Semantics(
+            container: true,
             child: InkWell(
-              key: Key('leg-${leg.from.slotId.value}-${leg.to.slotId.value}'),
+              key: Key('leg-$legKey'),
               onTap: onTap,
               child: IntrinsicHeight(
                 child: Row(
@@ -260,9 +280,11 @@ class LegRow extends StatelessWidget {
                                       WarningLine(warning),
                                     for (final warning in scheduled.warnings)
                                       WarningLine.of(context, warning),
+                                    if (narrow) ?editRoute,
                                   ],
                                 ),
                               ),
+                              if (!narrow) ?editRoute,
                               SizedBox(
                                 width: 48,
                                 child: Icon(
@@ -282,6 +304,15 @@ class LegRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+    return LayoutBuilder(
+      // As the rows of the stops: in a row narrow for its text the button
+      // goes under the facts.
+      builder: (context, constraints) => row(
+        narrow:
+            constraints.maxWidth / MediaQuery.textScalerOf(context).scale(1) <
+            300,
       ),
     );
   }

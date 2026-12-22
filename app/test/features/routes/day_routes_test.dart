@@ -413,6 +413,66 @@ void main() {
     expect(route?.editedByUser, isFalse);
   });
 
+  group('a route the user is saving (S07)', () {
+    /// Saves for the only leg a route of 40 minutes edited by hand.
+    Future<void> saveEdited() async {
+      final leg = (await storedLegs()).single;
+      routes().leaveToUser(leg);
+      await (await legs()).saveEditedRoute(
+        tripId: trip,
+        dayId: day,
+        leg: leg,
+        profile: null,
+        route: leg.routeOf(
+          const RouteCalculation(geometry: '', durationMin: 40, distanceM: 900),
+          mode: LegMode.walk,
+          provider: 'valhalla-fossgis',
+          now: DateTime.utc(2026, 12, 22),
+          waypoints: const [_pitti],
+        ),
+      );
+      await reread();
+    }
+
+    test('is not replaced by the answer to an earlier "Recalculate"', () async {
+      await createDay([_uffizi, _duomo]);
+      await open();
+      routing.answer(12);
+      await pumpEventQueue();
+      routes().recalculate((await storedLegs()).single, LegMode.walk);
+      await pumpEventQueue();
+      expect(routing.calls, hasLength(2));
+
+      await saveEdited();
+      routing.answer(11);
+      await pumpEventQueue();
+
+      final route = (await storedLegs()).single.route;
+      expect(route?.durationMin, 40);
+      expect(route?.editedByUser, isTrue);
+      expect(routing.calls, hasLength(2));
+    });
+
+    test('takes away an earlier failure, also one still to come', () async {
+      await createDay([_uffizi, _duomo]);
+      await open();
+      routing.fail(const RouteFailure(RouteFailureKind.noRoute));
+      await pumpEventQueue();
+      expect(await statusOf(0), LegRouteStatus.noRoute);
+
+      await saveEdited();
+      expect(await statusOf(0), isNull);
+
+      routes().recalculate((await storedLegs()).single, LegMode.walk);
+      await pumpEventQueue();
+      await saveEdited();
+      routing.fail(const RouteFailure(RouteFailureKind.noRoute));
+      await pumpEventQueue();
+      expect(await statusOf(0), isNull);
+      expect((await storedLegs()).single.route?.durationMin, 40);
+    });
+  });
+
   test('closing the day stops the calculation: the answer under way is not '
       'saved', () async {
     await createDay([_uffizi, _duomo, _pitti]);

@@ -6,12 +6,14 @@
 // 1. "Avoid motorways" goes to Valhalla, which avoids them if it can (they
 //    are preferences, not bans, PRD 16.3); a route that still uses one
 //    says so. The answers are made up, in the form of Valhalla 3.9.
-// 2. A route edited by hand is never replaced by itself: here it is
-//    prepared in the data, since editing comes with step 5 of M4.
+// 2. A route edited by hand is never replaced by itself: in the data, and
+//    with the route edited on its screen (S07).
 
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:flutter/widgets.dart' show Key, Offset, SizedBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
@@ -34,6 +36,7 @@ import 'package:itinerea/features/trips/trip_repository.dart';
 
 import '../support/fake_routing.dart';
 import '../support/fake_transport.dart';
+import '../support/test_app.dart';
 import '../support/valhalla_samples.dart';
 
 const _florence = Coordinates(lat: 43.7696, lon: 11.2558);
@@ -206,6 +209,78 @@ void main() {
       final route = (await theLeg()).route;
       expect(route?.durationMin, 97);
       expect(route?.editedByUser, isFalse);
+    });
+
+    testWidgets('a route the user drags and saves stays when a stop moves and '
+        'the trip is opened again, until "Calculate again"', (tester) async {
+      // The app starts twice, each time with a cache of its own.
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      final db = DataDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final (:trip, :day) = await _motorbikeDay(db, [
+        ('Firenze', _florence),
+        ('Siena', _siena),
+      ]);
+      final store = await EntityStore.open(db);
+      final stops = StopRepository(store);
+      Future<DayLeg> theLeg() async => (await LegRepository(
+        store,
+      ).legsOfDay(day, await stops.stopsOfDay(day))).single;
+      final leg = await theLeg();
+      final key = '${leg.from.slotId.value}-${leg.to.slotId.value}';
+
+      Future<FakeRouting> openTrip() async {
+        final routing = FakeRouting();
+        await tester.pumpWidget(const SizedBox());
+        await pumpItinerea(
+          tester,
+          database: db,
+          overrides: [routingProvider.overrideWithValue(routing)],
+        );
+        await tapKey(tester, 'trip-${trip.value}');
+        return routing;
+      }
+
+      // The route of the service, then dragged and saved.
+      var routing = await openTrip();
+      routing.answer(95);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'legEditRoute-$key');
+      await tester.timedDrag(
+        find.byKey(const Key('editRouteHandle-0')),
+        const Offset(60, 0),
+        const Duration(milliseconds: 200),
+      );
+      expect(routing.calls, hasLength(2));
+      expect(routing.calls.last.waypoints, hasLength(1));
+      routing.answer(110);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'editRouteSave');
+      expect((await theLeg()).route?.durationMin, 110);
+      expect((await theLeg()).route?.editedByUser, isTrue);
+
+      // Another place for the last stop, and the trip opened again.
+      await stops.setPlace(
+        (await theLeg()).to.stopId,
+        const PlaceSnapshot(
+          name: 'Siena',
+          coordinates: Coordinates(lat: 43.3200, lon: 11.3300),
+        ),
+      );
+      routing = await openTrip();
+      expect(routing.calls, isEmpty);
+      expect(find.text('To be calculated again'), findsOneWidget);
+      expect((await theLeg()).route?.durationMin, 110);
+
+      await tapKey(tester, 'leg-$key');
+      await tester.ensureVisible(find.byKey(const Key('legRouteRecalculate')));
+      await tester.tap(find.byKey(const Key('legRouteRecalculate')));
+      await tester.pump();
+      expect(routing.calls.single.waypoints, isEmpty);
+      routing.answer(97);
+      await tester.pumpAndSettle();
+      expect((await theLeg()).route?.durationMin, 97);
+      expect((await theLeg()).route?.editedByUser, isFalse);
     });
   });
 }

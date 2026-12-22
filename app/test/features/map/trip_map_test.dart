@@ -314,6 +314,23 @@ void main() {
       }
     });
 
+    testWidgets('on a screen wide enough to see the world twice, a stop shows '
+        'on each copy', (tester) async {
+      await createTrip();
+      await openTrip(tester, size: const Size(2560, 1200));
+
+      tester
+          .widget<FlutterMap>(find.byType(FlutterMap))
+          .mapController!
+          .move(const LatLng(20, 90), 2);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(FlutterMap), findsOneWidget);
+      // From this far the stops of the day are one marker.
+      expect(grouped('Uffizi'), findsNWidgets(2));
+    });
+
     for (final (device, size) in [('desktop', _desktop), ('phone', _phone)]) {
       testWidgets('the map frames its markers clear of its controls, '
           '$device', (tester) async {
