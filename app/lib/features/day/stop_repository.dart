@@ -9,6 +9,7 @@ import '../../core/models/stop.dart';
 import '../../core/models/time.dart';
 import '../../core/models/web_address.dart';
 import '../../core/sync/fractional_index.dart';
+import 'saved_plans.dart';
 
 /// A stop as the day screen shows it: the position in the day together with
 /// the stop of its active plan.
@@ -119,9 +120,9 @@ class StopRepository {
     final stops = <DayStop>[];
     for (final slot in await _slotsOf(dayId)) {
       final plans = await _store.list(EntityKinds.stop, parentId: slot.id);
-      final active = _plan(slot.fields['activePlan']);
+      final active = savedPlan(slot.fields['activePlan']);
       final stop = plans
-          .where((candidate) => _plan(candidate.fields['plan']) == active)
+          .where((candidate) => savedPlan(candidate.fields['plan']) == active)
           .firstOrNull;
       if (stop == null) continue;
       stops.add(await _toDayStop(slot, stop, plans.length));
@@ -207,7 +208,7 @@ class StopRepository {
     final createdAt = (now ?? DateTime.now()).toUtc().toIso8601String();
     return _store.atomically(() async {
       final plan =
-          _freePlan(await _store.list(EntityKinds.stop, parentId: slotId)) ??
+          freePlan(await _store.list(EntityKinds.stop, parentId: slotId)) ??
           (throw StateError('A stop has at most ${Plan.values.length} plans'));
       await _store.create(
         entity: EntityKinds.stop,
@@ -233,7 +234,7 @@ class StopRepository {
   Future<void> setActivePlan(EntityId slotId, Plan plan) =>
       _store.atomically(() async {
         final plans = await _store.list(EntityKinds.stop, parentId: slotId);
-        if (!plans.any((stop) => _plan(stop.fields['plan']) == plan)) {
+        if (!plans.any((stop) => savedPlan(stop.fields['plan']) == plan)) {
           throw StateError('No plan ${plan.name} at ${slotId.value}');
         }
         await _store.set(slotId, {'activePlan': plan.name});
@@ -242,38 +243,13 @@ class StopRepository {
   /// Removes the alternative [stopId]; [restorePlan] brings it back.
   ///
   /// Throws a [StateError] for the plan in use: another one is chosen first.
-  Future<void> deletePlan(EntityId stopId) => _store.atomically(() async {
-    final stop = await _store.read(stopId);
-    if (stop == null || stop.isDeleted) {
-      throw StateError('Plan ${stopId.value} does not exist');
-    }
-    final slot = await _store.read(_slotOf(stop));
-    if (slot != null &&
-        _plan(slot.fields['activePlan']) == _plan(stop.fields['plan'])) {
-      throw StateError('The plan in use cannot be removed');
-    }
-    await _store.delete(stopId);
-  });
+  Future<void> deletePlan(EntityId stopId) => deleteSavedPlan(_store, stopId);
 
   /// Brings back the removed alternative [stopId] (PRD 9.5). If its letter
   /// went to another plan in the meantime, it takes the first free one.
   ///
   /// Returns false, changing nothing, if the position already has 4 plans.
-  Future<bool> restorePlan(EntityId stopId) => _store.atomically(() async {
-    final stop = await _store.read(stopId);
-    if (stop == null || !stop.isDeleted) {
-      throw StateError('Plan ${stopId.value} is not removed');
-    }
-    final others = await _store.list(EntityKinds.stop, parentId: _slotOf(stop));
-    final letter = _plan(stop.fields['plan']);
-    final plan = others.any((other) => _plan(other.fields['plan']) == letter)
-        ? _freePlan(others)
-        : letter;
-    if (plan == null) return false;
-    await _store.restore(stopId);
-    if (plan != letter) await _store.set(stopId, {'plan': plan.name});
-    return true;
-  });
+  Future<bool> restorePlan(EntityId stopId) => restoreSavedPlan(_store, stopId);
 
   /// Changes the name of a stop.
   Future<void> rename(EntityId stopId, String name) =>
@@ -560,7 +536,7 @@ class StopRepository {
       slotId: slot.id,
       stopId: stop.id,
       orderKey: slot.fields['orderKey']! as String,
-      plan: _plan(fields['plan']),
+      plan: savedPlan(fields['plan']),
       planCount: planCount,
       name: switch (fields['name']) {
         final String name => name,
@@ -593,17 +569,6 @@ class StopRepository {
       note: note,
     );
   }
-
-  static Plan _plan(Object? value) => Plan.values.asNameMap()[value] ?? Plan.a;
-
-  /// The first letter no plan of [stops] has; null when all are taken.
-  static Plan? _freePlan(List<StoredEntity> stops) {
-    final taken = {for (final stop in stops) _plan(stop.fields['plan'])};
-    return Plan.values.where((plan) => !taken.contains(plan)).firstOrNull;
-  }
-
-  static EntityId _slotOf(StoredEntity stop) =>
-      EntityId(stop.fields['slotId']! as String);
 
   /// The fields of a new stop under one plan of a position.
   static Map<String, Object?> _newStop({

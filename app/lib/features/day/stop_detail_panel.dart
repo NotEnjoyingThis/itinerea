@@ -184,7 +184,7 @@ class StopDetailPanel extends ConsumerWidget {
                     // With alternatives, which plan these details are of.
                     if (stop.planCount > 1)
                       Text(
-                        l10n.planLabel(stop.plan.name.toUpperCase()),
+                        l10n.planLabel(stop.plan.letter),
                         key: const Key('stopPlanLetter'),
                         style: theme.textTheme.labelSmall,
                       ),

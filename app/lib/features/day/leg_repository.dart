@@ -9,6 +9,7 @@ import '../../core/models/stop.dart';
 import '../../core/models/time.dart';
 import '../../core/models/trip.dart';
 import '../trips/trip_plan.dart';
+import 'saved_plans.dart';
 import 'stop_repository.dart';
 
 /// What is known about a duration entered by hand (F1.4).
@@ -106,6 +107,8 @@ class DayLeg {
     required this.from,
     required this.to,
     this.legId,
+    this.plan = Plan.a,
+    this.alternatives = const [],
     this.chosenMode,
     this.durationMin,
     this.manual = false,
@@ -128,6 +131,12 @@ class DayLeg {
 
   /// Saved leg; null if nothing is saved about it.
   final EntityId? legId;
+
+  /// The plan of the leg this is (F1.6): of a leg of the day, the one in use.
+  final Plan plan;
+
+  /// The other plans of the leg, by letter: only on the one in use.
+  final List<DayLeg> alternatives;
 
   /// Means chosen by the user; null for the one of the day ([modeIn]).
   final LegMode? chosenMode;
@@ -226,6 +235,15 @@ class DayLeg {
     );
   }
 
+  /// The routes saved for the [alternatives] that join the places of now
+  /// (F1.6), for the map.
+  List<Route> alternativeRoutes(SegmentInfo segment) => [
+    for (final other in alternatives)
+      if (other.routeFit(other.modeIn(segment))
+          case RouteFit.fits || RouteFit.otherPreferences)
+        other.route!,
+  ];
+
   /// True if [plan], another plan of one of the two stops, would leave
   /// without its places a route edited by hand that fits now: the app asks
   /// before changing plan (F1.6).
@@ -323,6 +341,9 @@ class DayLeg {
 /// of the stops. A saved leg stays when the stops move, and is used again
 /// when the same two positions are neighbours again, in the same order and
 /// in the same day (PRD 8.3).
+///
+/// What changes a [DayLeg] changes the plan it was read from (F1.6), also
+/// when another one was put in use meanwhile.
 class LegRepository {
   /// Creates the repository on [_store].
   const LegRepository(this._store);
@@ -352,6 +373,66 @@ class LegRepository {
         ),
     ];
   }
+
+  /// Adds an alternative to [leg], travelled by [mode], with the first free
+  /// letter, and returns that letter. The plan in use does not change
+  /// (F1.6); a leg nobody changed is saved first.
+  ///
+  /// With [route], the one the user edited for [leg] (S07), and [profile],
+  /// its preferences, the alternative starts from them.
+  ///
+  /// Returns null, saving nothing, if the leg already has 4 plans or the
+  /// stops [route] joins changed meanwhile.
+  Future<Plan?> addPlan({
+    required EntityId tripId,
+    required EntityId dayId,
+    required DayLeg leg,
+    required LegMode mode,
+    Route? route,
+    RouteProfile? profile,
+    DateTime? now,
+  }) => _store.atomically(() async {
+    if (route != null && !await _joinsNow(dayId, leg, route)) return null;
+    final saved = await _store.read(await _legFor(tripId, dayId, leg, now));
+    final slotId = saved!.parentId!;
+    final plan = freePlan(await _store.list(EntityKinds.leg, parentId: slotId));
+    if (plan == null) return null;
+    await _create(
+      tripId: tripId,
+      slotId: slotId,
+      plan: plan,
+      mode: mode,
+      profile: profile,
+      route: route,
+      now: now,
+    );
+    return plan;
+  });
+
+  /// Puts the alternative [legId] in use: the day shows it in place of the
+  /// other one, and the times follow (F1.3, F1.6).
+  ///
+  /// Throws a [StateError] if it was removed.
+  Future<void> setActivePlan(EntityId legId) => _store.atomically(() async {
+    final leg = await _store.read(legId);
+    if (leg == null || leg.isDeleted) {
+      throw StateError('Plan ${legId.value} does not exist');
+    }
+    await _store.set(leg.parentId!, {
+      'activePlan': savedPlan(leg.fields['plan']).name,
+    });
+  });
+
+  /// Removes the alternative [legId]; [restorePlan] brings it back.
+  ///
+  /// Throws a [StateError] for the plan in use: another one is chosen first.
+  Future<void> deletePlan(EntityId legId) => deleteSavedPlan(_store, legId);
+
+  /// Brings back the removed alternative [legId] (PRD 9.5). If its letter
+  /// went to another plan in the meantime, it takes the first free one.
+  ///
+  /// Returns false, changing nothing, if the leg already has 4 plans.
+  Future<bool> restorePlan(EntityId legId) => restoreSavedPlan(_store, legId);
 
   /// Chooses how [leg] is travelled (F1.4). What was entered by hand for
   /// the old means goes: the duration, and the departure if the new means
@@ -470,8 +551,9 @@ class LegRepository {
   /// Saves [route], calculated for [leg] as it was read, in place of the
   /// route saved before (F1.5). Nothing is saved if the leg changed
   /// meanwhile: another means chosen, other places, the stops no longer
-  /// neighbours, or a route edited by hand saved, which only the user
-  /// replaces ([replaceEdited]). Returns true if the route was saved.
+  /// neighbours, its plan removed, or a route edited by hand saved, which
+  /// only the user replaces ([replaceEdited]). Returns true if the route was
+  /// saved.
   Future<bool> saveRoute({
     required EntityId tripId,
     required EntityId dayId,
@@ -479,13 +561,9 @@ class LegRepository {
     required Route route,
     bool replaceEdited = false,
   }) => _store.atomically(() async {
-    final stops = await StopRepository(_store).stopsOfDay(dayId);
-    final at = stops.indexWhere((stop) => stop.slotId == leg.from.slotId);
-    if (at < 0 || at + 1 >= stops.length) return false;
-    final now = DayLeg(from: stops[at], to: stops[at + 1])._endpointsNow;
-    if (stops[at + 1].slotId != leg.to.slotId ||
-        now.fromPlace != route.fromPlace ||
-        now.toPlace != route.toPlace) {
+    if (!await _joinsNow(dayId, leg, route)) return false;
+    if (leg.legId case final id?
+        when (await _store.read(id))?.isDeleted ?? false) {
       return false;
     }
     final id = await _legFor(tripId, dayId, leg, null);
@@ -556,26 +634,33 @@ class LegRepository {
     });
   }
 
-  /// The saved leg of the active plan between the positions of [leg],
-  /// created with its link if missing.
+  /// True while the stops of [leg] are neighbours in the day, in the places
+  /// [route] joins.
+  Future<bool> _joinsNow(EntityId dayId, DayLeg leg, Route route) async {
+    final stops = await StopRepository(_store).stopsOfDay(dayId);
+    final at = stops.indexWhere((stop) => stop.slotId == leg.from.slotId);
+    if (at < 0 || at + 1 >= stops.length) return false;
+    final now = DayLeg(from: stops[at], to: stops[at + 1])._endpointsNow;
+    return stops[at + 1].slotId == leg.to.slotId &&
+        now.fromPlace == route.fromPlace &&
+        now.toPlace == route.toPlace;
+  }
+
+  /// The saved leg of the plan of [leg] between its positions, created with
+  /// its link if missing.
   Future<EntityId> _legFor(
     EntityId tripId,
     EntityId dayId,
     DayLeg leg,
     DateTime? now,
   ) async {
-    final createdAt = (now ?? DateTime.now()).toUtc().toIso8601String();
     // Read again: the leg may have been saved since the day was read.
     final slot = (await _slotsByPair(dayId))[(leg.from.slotId, leg.to.slotId)];
-    final EntityId slotId;
-    final Plan plan;
     if (slot != null) {
-      if (await _activeLeg(slot) case final saved?) return saved.id;
-      slotId = slot.id;
-      plan = _plan(slot.fields['activePlan']);
-    } else {
-      slotId = EntityId.generate();
-      plan = Plan.a;
+      if ((await _plansOf(slot))[leg.plan] case final saved?) return saved.id;
+    }
+    final slotId = slot?.id ?? EntityId.generate();
+    if (slot == null) {
       await _store.create(
         entity: EntityKinds.legSlot,
         id: slotId,
@@ -584,11 +669,24 @@ class LegRepository {
           'dayId': dayId.value,
           'fromSlotId': leg.from.slotId.value,
           'toSlotId': leg.to.slotId.value,
-          'activePlan': plan.name,
-          'createdAt': createdAt,
+          'activePlan': leg.plan.name,
+          'createdAt': _createdAt(now),
         },
       );
     }
+    return _create(tripId: tripId, slotId: slotId, plan: leg.plan, now: now);
+  }
+
+  /// Saves a new leg under the link [slotId], as its plan [plan].
+  Future<EntityId> _create({
+    required EntityId tripId,
+    required EntityId slotId,
+    required Plan plan,
+    required DateTime? now,
+    LegMode? mode,
+    RouteProfile? profile,
+    Route? route,
+  }) async {
     final id = EntityId.generate();
     await _store.create(
       entity: EntityKinds.leg,
@@ -597,9 +695,9 @@ class LegRepository {
       fields: {
         'legSlotId': slotId.value,
         'plan': plan.name,
-        'mode': null,
-        'routeProfile': null,
-        'route': null,
+        'mode': mode?.name,
+        'routeProfile': profile?.toJson(),
+        'route': route?.toJson(),
         'transitSolution': null,
         'durationMin': null,
         'distanceM': null,
@@ -609,11 +707,14 @@ class LegRepository {
         'fuelCostEstimate': null,
         'tollEstimate': null,
         'bookingId': null,
-        'createdAt': createdAt,
+        'createdAt': _createdAt(now),
       },
     );
     return id;
   }
+
+  static String _createdAt(DateTime? now) =>
+      (now ?? DateTime.now()).toUtc().toIso8601String();
 
   /// The saved links of day [dayId], by pair of positions. If two devices
   /// saved the same link offline, the first one created is used: the
@@ -635,14 +736,17 @@ class LegRepository {
     return byPair;
   }
 
-  /// The leg of the plan in use of [slot]; the first one created if two
-  /// devices saved one each.
-  Future<StoredEntity?> _activeLeg(StoredEntity slot) async {
-    final active = _plan(slot.fields['activePlan']);
+  /// The legs saved under the link [slot], by plan; the first one created if
+  /// two devices saved the same plan.
+  // TODO(M6 F1.13): two alternatives added offline can get the same letter,
+  // and only one of them shows.
+  Future<Map<Plan, StoredEntity>> _plansOf(StoredEntity slot) async {
     final legs = await _store.list(EntityKinds.leg, parentId: slot.id);
-    return (legs.where((leg) => _plan(leg.fields['plan']) == active).toList()
-          ..sort(_firstCreated))
-        .firstOrNull;
+    final byPlan = <Plan, StoredEntity>{};
+    for (final leg in legs..sort(_firstCreated)) {
+      byPlan.putIfAbsent(savedPlan(leg.fields['plan']), () => leg);
+    }
+    return byPlan;
   }
 
   Future<DayLeg> _toDayLeg(
@@ -651,10 +755,34 @@ class LegRepository {
     StoredEntity? slot,
     RouteProfile tripProfile,
   ) async {
-    final leg = slot == null ? null : await _activeLeg(slot);
-    return leg == null
-        ? DayLeg(from: from, to: to, tripProfile: tripProfile)
-        : _dayLegOf(from, to, leg, tripProfile: tripProfile);
+    if (slot == null) {
+      return DayLeg(from: from, to: to, tripProfile: tripProfile);
+    }
+    final plans = await _plansOf(slot);
+    final active = savedPlan(slot.fields['activePlan']);
+    final alternatives = [
+      for (final plan in Plan.values)
+        if (plan != active)
+          if (plans[plan] case final leg?)
+            _dayLegOf(from, to, leg, tripProfile: tripProfile),
+    ];
+    return switch (plans[active]) {
+      final leg? => _dayLegOf(
+        from,
+        to,
+        leg,
+        tripProfile: tripProfile,
+        alternatives: alternatives,
+      ),
+      // Still on its way from another device.
+      null => DayLeg(
+        from: from,
+        to: to,
+        plan: active,
+        alternatives: alternatives,
+        tripProfile: tripProfile,
+      ),
+    };
   }
 
   static DayLeg _dayLegOf(
@@ -662,12 +790,15 @@ class LegRepository {
     DayStop to,
     StoredEntity leg, {
     RouteProfile tripProfile = const RouteProfile(),
+    List<DayLeg> alternatives = const [],
   }) {
     final fields = leg.fields;
     return DayLeg(
       from: from,
       to: to,
       legId: leg.id,
+      plan: savedPlan(fields['plan']),
+      alternatives: alternatives,
       chosenMode: LegMode.values.asNameMap()[fields['mode']],
       durationMin: switch (fields['durationMin']) {
         final int minutes => minutes,
@@ -725,6 +856,4 @@ class LegRepository {
           'fromPlace': endpoints.fromPlace,
           'toPlace': endpoints.toPlace,
         };
-
-  static Plan _plan(Object? value) => Plan.values.asNameMap()[value] ?? Plan.a;
 }

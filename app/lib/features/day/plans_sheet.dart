@@ -10,6 +10,7 @@ import '../trips/trip_providers.dart';
 import 'add_stop_sheet.dart';
 import 'leg_repository.dart';
 import 'place_details_actions.dart';
+import 'plans_list.dart';
 import 'stop_detail_panel.dart';
 import 'stop_repository.dart';
 
@@ -48,12 +49,9 @@ class PlansSheet extends ConsumerWidget {
   /// The stop as the day showed it when the sheet opened.
   final DayStop stop;
 
-  static String _letter(Plan plan) => plan.name.toUpperCase();
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
     final slotId = stop.slotId;
     final plans = ref.watch(stopPlansProvider(slotId)).value ?? const [];
     final dayStops = ref.watch(dayStopsProvider(dayId)).value ?? const [];
@@ -82,7 +80,7 @@ class PlansSheet extends ConsumerWidget {
           context: context,
           builder: (context) => AlertDialog(
             title: Text(l10n.planVisitedTitle),
-            content: Text(l10n.planVisitedBody(_letter(current.plan))),
+            content: Text(l10n.planVisitedBody(current.plan.letter)),
             actions: [
               TextButton(
                 key: const Key('cancelPlanChange'),
@@ -114,8 +112,8 @@ class PlansSheet extends ConsumerWidget {
             title: Text(l10n.planRouteEditedTitle),
             content: Text(
               l10n.planRouteEditedBody(
-                _letter(plan.plan),
-                _letter(current.plan),
+                plan.plan.letter,
+                current.plan.letter,
                 edited.length,
               ),
             ),
@@ -182,78 +180,32 @@ class PlansSheet extends ConsumerWidget {
       await (await stops()).deletePlan(plan.stopId);
       refresh();
       navigator.pop();
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(l10n.planRemoved(_letter(plan.plan))),
-            action: SnackBarAction(
-              label: l10n.actionRestore,
-              onPressed: () async {
-                final restored = await (await stops()).restorePlan(plan.stopId);
-                refresh();
-                if (!restored) {
-                  messenger.showSnackBar(
-                    SnackBar(content: Text(l10n.planRestoreFull)),
-                  );
-                }
-              },
-            ),
-          ),
-        );
+      showPlanRemoved(
+        messenger,
+        l10n,
+        plan.plan,
+        restore: () async {
+          final restored = await (await stops()).restorePlan(plan.stopId);
+          refresh();
+          return restored;
+        },
+      );
     }
 
-    return SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        children: [
-          ListTile(
-            title: Semantics(
-              header: true,
-              child: Text(
-                l10n.plansTitle(current.name),
-                style: theme.textTheme.titleMedium,
-              ),
-            ),
+    return PlansList(
+      title: l10n.plansTitle(current.name),
+      plans: [
+        for (final plan in plans)
+          PlanTile(
+            plan: plan.plan,
+            inUse: plan.plan == current.plan,
+            name: plan.name,
+            details: formatDuration(l10n, plan.durationMin),
+            onUse: () => use(plan),
+            onRemove: () => remove(plan),
           ),
-          for (final plan in plans)
-            ListTile(
-              key: Key('plan-${plan.plan.name}'),
-              selected: plan.plan == current.plan,
-              // The plan in use has the soft accent (docs/DESIGN.md).
-              selectedTileColor: theme.colorScheme.primaryContainer,
-              leading: CircleAvatar(
-                radius: 16,
-                child: Text(_letter(plan.plan)),
-              ),
-              title: Text(plan.name),
-              subtitle: Text(
-                [
-                  l10n.planLabel(_letter(plan.plan)),
-                  if (plan.plan == current.plan) l10n.planInUse,
-                  formatDuration(l10n, plan.durationMin),
-                ].join(' · '),
-              ),
-              trailing: plan.plan == current.plan
-                  ? const Icon(Icons.check_rounded)
-                  : IconButton(
-                      key: Key('removePlan-${plan.plan.name}'),
-                      tooltip: l10n.planRemove,
-                      onPressed: () => remove(plan),
-                      icon: const Icon(Icons.delete_outline_rounded),
-                    ),
-              onTap: plan.plan == current.plan ? null : () => use(plan),
-            ),
-          if (plans.length < Plan.values.length)
-            ListTile(
-              key: const Key('addPlan'),
-              leading: const Icon(Icons.add_rounded),
-              title: Text(l10n.planAdd),
-              onTap: add,
-            ),
-        ],
-      ),
+      ],
+      onAdd: add,
     );
   }
 }

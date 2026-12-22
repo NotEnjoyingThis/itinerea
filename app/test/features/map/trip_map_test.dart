@@ -470,6 +470,60 @@ void main() {
       expect(find.byType(LegPanel), findsOneWidget);
       expect(widest(), 7);
     });
+
+    testWidgets('with a leg open, the routes of its other plans show in grey '
+        'under it; the map of the trip leaves them out (F1.6)', (tester) async {
+      await createTrip(routed: true);
+      final store = await EntityStore.open(database);
+      final legs = LegRepository(store);
+      final day = dayIds.first;
+      Future<DayLeg> leg() async => (await legs.legsOfDay(
+        day,
+        await StopRepository(store).stopsOfDay(day),
+      )).firstWhere((leg) => leg.from.slotId == slots['Duomo']);
+      final byBike = (await leg()).routeOf(
+        const RouteCalculation(
+          geometry: '_kh`sAojjiTo~mT~moZ',
+          durationMin: 5,
+          distanceM: 1200,
+        ),
+        mode: LegMode.bike,
+        provider: 'valhalla-fossgis',
+        now: DateTime.utc(2026, 12, 22, 10),
+      );
+      // One with a route, one without.
+      for (final (mode, route) in [
+        (LegMode.bike, byBike),
+        (LegMode.bus, null),
+      ]) {
+        await legs.addPlan(
+          tripId: trip,
+          dayId: day,
+          leg: await leg(),
+          mode: mode,
+          route: route,
+        );
+      }
+      await openTrip(tester);
+      expect(lines(tester), hasLength(1));
+
+      await tapKey(
+        tester,
+        'leg-${slots['Duomo']!.value}-${slots['Vasari Corridor']!.value}',
+      );
+      final [other, inUse] = lines(tester);
+      expect(inUse.strokeWidth, 7);
+      expect(other.strokeWidth, 3);
+      expect(other.pattern, const StrokePattern.solid());
+      expect(
+        other.color,
+        Theme.of(tester.element(find.byType(TripMap))).colorScheme.outline,
+      );
+
+      await tester.tap(tripView);
+      await tester.pumpAndSettle();
+      expect(lines(tester), hasLength(1));
+    });
   });
 
   group('controls', () {

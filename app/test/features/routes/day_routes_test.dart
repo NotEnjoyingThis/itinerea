@@ -159,6 +159,111 @@ void main() {
     expect(routing.calls, hasLength(2));
   });
 
+  group('with alternatives (F1.6)', () {
+    /// A route on foot for [leg] through a point of the user.
+    Route edited(DayLeg leg, int minutes) => leg.routeOf(
+      RouteCalculation(geometry: '', durationMin: minutes, distanceM: 900),
+      mode: LegMode.walk,
+      provider: 'valhalla-fossgis',
+      now: DateTime.utc(2026, 12, 22),
+      waypoints: const [_bargello],
+    );
+
+    /// Adds plan B to the first leg, by [mode]; with [minutes] on foot, by a
+    /// route edited by hand.
+    Future<void> addPlan(LegMode mode, {int? minutes}) async {
+      final leg = (await storedLegs()).first;
+      await (await legs()).addPlan(
+        tripId: trip,
+        dayId: day,
+        leg: leg,
+        mode: mode,
+        route: minutes == null ? null : edited(leg, minutes),
+      );
+    }
+
+    /// Puts the other plan of the first leg in use, as its sheet does.
+    Future<void> change() async {
+      final other = (await storedLegs()).first.alternatives.single;
+      await (await legs()).setActivePlan(other.legId!);
+      await reread();
+    }
+
+    test('only the plan in use is calculated; another one once it is in '
+        'use', () async {
+      await createDay([_uffizi, _duomo]);
+      await addPlan(LegMode.bike);
+      await open();
+
+      expect(routing.calls.map((call) => call.mode), [LegMode.walk]);
+      routing.answer(12);
+      await pumpEventQueue();
+      expect(routing.calls, hasLength(1));
+
+      await change();
+      expect(routing.calls.map((call) => call.mode), [
+        LegMode.walk,
+        LegMode.bike,
+      ]);
+      routing.answer(4);
+      await pumpEventQueue();
+      final leg = (await storedLegs()).first;
+      expect((leg.plan, leg.route?.durationMin), (Plan.b, 4));
+      expect(leg.alternatives.single.route?.durationMin, 12);
+
+      // Both have their route: nothing more to ask.
+      await change();
+      expect(routing.calls, hasLength(2));
+      expect(state().statuses, isEmpty);
+    });
+
+    test('an answer that comes after the change goes to the plan it was '
+        'asked for', () async {
+      await createDay([_uffizi, _duomo]);
+      await addPlan(LegMode.walk, minutes: 40);
+      await open();
+      expect(routing.calls, hasLength(1));
+
+      await change();
+      routing.answer(12);
+      await pumpEventQueue();
+
+      final leg = (await storedLegs()).first;
+      expect((leg.plan, leg.route?.durationMin), (Plan.b, 40));
+      expect(leg.route?.editedByUser, isTrue);
+      expect(leg.alternatives.single.route?.durationMin, 12);
+    });
+
+    test('"Recalculate" waits for the plan it was asked for', () async {
+      await createDay([_uffizi, _duomo, _pitti]);
+      await addPlan(LegMode.walk, minutes: 40);
+      final first = (await storedLegs()).first;
+      await (await legs()).saveRoute(
+        tripId: trip,
+        dayId: day,
+        leg: first,
+        route: edited(first, 30),
+      );
+      await open();
+      expect(routing.calls, hasLength(1), reason: 'the second leg');
+
+      routes().recalculate((await storedLegs()).first, LegMode.walk);
+      await change();
+      routing.answer(15);
+      await pumpEventQueue();
+      expect(routing.calls, hasLength(1));
+      expect((await storedLegs()).first.route?.durationMin, 40);
+
+      await change();
+      expect(routing.calls, hasLength(2));
+      routing.answer(12);
+      await pumpEventQueue();
+      final leg = (await storedLegs()).first;
+      expect((leg.plan, leg.route?.durationMin), (Plan.a, 12));
+      expect(leg.alternatives.single.route?.durationMin, 40);
+    });
+  });
+
   test('asks only for the legs with a route to calculate', () async {
     await createDay([
       _uffizi, _duomo, // a route that fits

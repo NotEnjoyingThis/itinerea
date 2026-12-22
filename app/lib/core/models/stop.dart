@@ -19,7 +19,10 @@ enum Plan {
   c,
 
   /// The fourth plan.
-  d,
+  d;
+
+  /// The letter shown to the user: "B".
+  String get letter => name.toUpperCase();
 }
 
 /// Kind of a stop (PRD 8.3).
@@ -330,7 +333,6 @@ class LegEndpoints {
 }
 
 /// A leg: how one travels between two stops under one plan (PRD 8.3).
-// TODO(M4 F1.6): plans of a leg (step 5).
 class Leg extends SyncedEntity {
   /// Creates a leg.
   const Leg({

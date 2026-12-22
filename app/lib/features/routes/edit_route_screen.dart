@@ -21,44 +21,56 @@ import '../day/leg_row.dart';
 import '../day/schedule_text.dart';
 import '../day/stop_detail_panel.dart' show formatDuration;
 import '../map/trip_map.dart';
+import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import 'day_routes.dart';
 import 'route_edit.dart';
 import 'route_preferences.dart';
 
-/// Opens the screen where the route of [leg], travelled by [mode], is edited
-/// (S07). Both its stops have a position; the first one is number [number]
-/// of its day.
+/// Opens the screen where the route of [leg], of a day of [segment], is edited
+/// (S07), and says the letter of the plan it was saved as, if it was (F1.6).
+/// Its means has routes and both its stops have a position; the first one is
+/// number [number] of its day.
 Future<void> openEditRoute(
   BuildContext context, {
   required EntityId tripId,
   required EntityId dayId,
   required DayLeg leg,
-  required LegMode mode,
+  required SegmentInfo segment,
   required int number,
-}) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
-    builder: (_) => EditRouteScreen(
-      tripId: tripId,
-      dayId: dayId,
-      leg: leg,
-      mode: mode,
-      number: number,
+}) async {
+  final l10n = AppLocalizations.of(context);
+  // Of who opens the screen: on phones the details of a leg have their own,
+  // and a message of the app would stay behind them.
+  final messenger = ScaffoldMessenger.of(context);
+  final plan = await Navigator.of(context).push(
+    MaterialPageRoute<Plan>(
+      builder: (_) => EditRouteScreen(
+        tripId: tripId,
+        dayId: dayId,
+        leg: leg,
+        segment: segment,
+        number: number,
+      ),
     ),
-  ),
-);
+  );
+  if (plan == null) return;
+  messenger.showSnackBar(
+    SnackBar(content: Text(l10n.editRouteSavedAsPlan(plan.letter))),
+  );
+}
 
 /// The editing of the route of a leg (S07, F1.5): the user drags it on the
 /// map, or makes it pass through a point, and chooses its preferences. Every
 /// change is calculated once it is made, and can be undone; nothing is saved
-/// until "Save".
+/// until "Save", or "Save as alternative" for a new plan of the leg (F1.6).
 class EditRouteScreen extends ConsumerStatefulWidget {
   /// Creates the screen; see [openEditRoute].
   const EditRouteScreen({
     required this.tripId,
     required this.dayId,
     required this.leg,
-    required this.mode,
+    required this.segment,
     required this.number,
     super.key,
   });
@@ -72,11 +84,14 @@ class EditRouteScreen extends ConsumerStatefulWidget {
   /// The leg, as it was when the screen opened.
   final DayLeg leg;
 
-  /// The means of the leg.
-  final LegMode mode;
+  /// Segment of the day of the leg.
+  final SegmentInfo segment;
 
   /// Number of the first stop of the leg in its day, from 1.
   final int number;
+
+  /// The means of the leg.
+  LegMode get mode => leg.modeIn(segment)!;
 
   @override
   ConsumerState<EditRouteScreen> createState() => _EditRouteScreenState();
@@ -202,36 +217,54 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     if ((leave ?? false) && mounted) navigator.pop();
   }
 
-  Future<void> _save() async {
+  /// Saves the route in the plan of the leg, or in a new one that is not put
+  /// in use ([asPlan], F1.6), and closes the screen.
+  Future<void> _save({bool asPlan = false}) async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final container = ProviderScope.containerOf(context, listen: false);
     final step = _edit.current;
     setState(() => _saving = true);
-    container
-        .read(
-          dayRoutesProvider((tripId: widget.tripId, dayId: widget.dayId))
-              .notifier,
-        )
-        .leaveToUser(widget.leg);
+    if (!asPlan) {
+      container
+          .read(
+            dayRoutesProvider((tripId: widget.tripId, dayId: widget.dayId))
+                .notifier,
+          )
+          .leaveToUser(widget.leg);
+    }
+    Plan? plan;
     String? problem;
     try {
       final legs = await container.read(legRepositoryProvider.future);
-      final saved = await legs.saveEditedRoute(
-        tripId: widget.tripId,
-        dayId: widget.dayId,
-        leg: widget.leg,
-        route: step.route!,
-        profile: step.profile,
-      );
+      final bool saved;
+      if (asPlan) {
+        plan = await legs.addPlan(
+          tripId: widget.tripId,
+          dayId: widget.dayId,
+          leg: widget.leg,
+          mode: widget.mode,
+          route: step.route,
+          profile: step.profile,
+        );
+        saved = plan != null;
+      } else {
+        saved = await legs.saveEditedRoute(
+          tripId: widget.tripId,
+          dayId: widget.dayId,
+          leg: widget.leg,
+          route: step.route!,
+          profile: step.profile,
+        );
+      }
       if (!saved) problem = l10n.editRouteLegChanged;
     } on Exception {
       problem = l10n.changeError;
     }
     container.invalidate(dayLegsProvider(widget.dayId));
     if (!mounted) return;
-    if (problem == null) return navigator.pop();
+    if (problem == null) return navigator.pop(plan);
     setState(() => _saving = false);
     messenger.showSnackBar(SnackBar(content: Text(problem)));
   }
@@ -304,7 +337,9 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     );
   }
 
-  Widget _panel(BuildContext context) {
+  /// What the user reads and does beside the map. Its buttons stay in sight
+  /// when [pinned]; otherwise they are at the end of the rest.
+  Widget _panel(BuildContext context, {required bool pinned}) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final quiet = theme.textTheme.bodySmall?.copyWith(
@@ -315,6 +350,40 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     final step = _edit.current;
     final route = step.route;
     final canSave = route != null && !identical(route, leg.route) && !_saving;
+    final plansFull = leg.alternatives.length + 1 >= Plan.values.length;
+    final buttons = [
+      const Divider(height: 1),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            TextButton.icon(
+              key: const Key('editRouteUndo'),
+              onPressed: _edit.changed ? () => _change(_edit.undo()) : null,
+              icon: const Icon(Icons.undo_rounded),
+              label: Text(l10n.editRouteUndo),
+            ),
+            TextButton(
+              key: const Key('editRouteSaveAsPlan'),
+              onPressed: canSave && !plansFull
+                  ? () => _save(asPlan: true)
+                  : null,
+              child: Text(
+                plansFull ? l10n.editRoutePlansFull : l10n.editRouteSaveAsPlan,
+              ),
+            ),
+            FilledButton(
+              key: const Key('editRouteSave'),
+              onPressed: canSave ? _save : null,
+              child: Text(l10n.actionSave),
+            ),
+          ],
+        ),
+      ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -327,15 +396,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
               children: [
                 Row(
                   children: [
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          l10n.legPanelTitle(leg.from.name, leg.to.name),
-                          style: theme.textTheme.titleMedium,
-                        ),
-                      ),
-                    ),
+                    Expanded(child: LegTitle(leg)),
                     IconButton(
                       key: const Key('closeEditRoute'),
                       tooltip: l10n.actionClose,
@@ -400,32 +461,12 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
                   ),
                   Text(l10n.osmAttribution, style: quiet),
                 ],
+                if (!pinned) ...buttons,
               ],
             ),
           ),
         ),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            children: [
-              TextButton.icon(
-                key: const Key('editRouteUndo'),
-                onPressed: _edit.changed ? () => _change(_edit.undo()) : null,
-                icon: const Icon(Icons.undo_rounded),
-                label: Text(l10n.editRouteUndo),
-              ),
-              FilledButton(
-                key: const Key('editRouteSave'),
-                onPressed: canSave ? _save : null,
-                child: Text(l10n.actionSave),
-              ),
-            ],
-          ),
-        ),
+        if (pinned) ...buttons,
       ],
     );
   }
@@ -436,6 +477,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     final map = EditRouteMap(
       key: _map,
       leg: widget.leg,
+      segment: widget.segment,
       number: widget.number,
       step: step,
       canAdd: _edit.canAdd,
@@ -446,11 +488,15 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
       onMove: (index, point) => _change(_edit.move(index, point)),
       onRemove: (index) => _change(_edit.remove(index)),
     );
-    final panel = _panel(context);
+    final compact = WindowSize.of(context) == WindowSize.compact;
+    final height = MediaQuery.sizeOf(context).height;
+    final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
     // As tall as its text needs, and never more than the map.
-    final panelHeight = min(
-      MediaQuery.sizeOf(context).height * 0.45,
-      MediaQuery.textScalerOf(context).scale(16) / 16 * 320,
+    final panelHeight = min(height * 0.45, textScale * 368);
+    final panel = _panel(
+      context,
+      // With large text on a small screen the buttons alone would fill it.
+      pinned: (compact ? panelHeight : height) >= textScale * 240,
     );
     return PopScope<void>(
       canPop: !_edit.changed && !_saving,
@@ -464,7 +510,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
           autofocus: true,
           child: Scaffold(
             body: SafeArea(
-              child: WindowSize.of(context) == WindowSize.compact
+              child: compact
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

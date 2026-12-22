@@ -90,9 +90,10 @@ class DayRoutes extends Notifier<DayRoutesState> {
   /// Requests stopped by the connection or a busy service, for "Retry".
   final Set<RouteRequest> _stopped = {};
 
-  /// Requests the user asked for: they go first, with a route that fits or
-  /// one edited by hand too.
-  final Set<RouteRequest> _asked = {};
+  /// Requests the user asked for, with the plan of the leg they are for
+  /// (F1.6): they go first, with a route that fits or one edited by hand
+  /// too.
+  final Set<(RouteRequest, Plan)> _asked = {};
 
   bool _running = false;
   bool _hidden = false;
@@ -133,7 +134,7 @@ class DayRoutes extends Notifier<DayRoutesState> {
     final request = leg.routeRequest(mode);
     if (request == null) return;
     _tried.remove(request);
-    _asked.add(request);
+    _asked.add((request, leg.plan));
     state = DayRoutesState(
       statuses: {...state.statuses}..remove(request),
       stoppedBy: state.stoppedBy,
@@ -148,9 +149,10 @@ class DayRoutes extends Notifier<DayRoutesState> {
     bool ofLeg(RouteRequest request) =>
         request.fromSlotId == leg.from.slotId &&
         request.toSlotId == leg.to.slotId;
-    for (final requests in [_tried, _stopped, _asked]) {
+    for (final requests in [_tried, _stopped]) {
       requests.removeWhere(ofLeg);
     }
+    _asked.removeWhere((one) => ofLeg(one.$1));
     state = DayRoutesState(
       statuses: {...state.statuses}..removeWhere((one, _) => ofLeg(one)),
       stoppedBy: state.stoppedBy,
@@ -200,16 +202,15 @@ class DayRoutes extends Notifier<DayRoutesState> {
         if (_wanted(leg, leg.modeIn(segment)) case final request?)
           (leg, request),
     ];
-    return [
-      ...wanted.where((one) => _asked.contains(one.$2)),
-      ...wanted.where((one) => !_asked.contains(one.$2)),
-    ];
+    bool asked((DayLeg, RouteRequest) one) =>
+        _asked.contains((one.$2, one.$1.plan));
+    return [...wanted.where(asked), ...wanted.where((one) => !asked(one))];
   }
 
   RouteRequest? _wanted(DayLeg leg, LegMode? mode) {
     final request = leg.routeRequest(mode);
     if (request == null || _tried.contains(request)) return null;
-    if (_asked.contains(request)) return request;
+    if (_asked.contains((request, leg.plan))) return request;
     final edited = leg.route?.editedByUser ?? false;
     return edited || leg.routeFit(mode) == RouteFit.fits ? null : request;
   }
@@ -229,7 +230,7 @@ class DayRoutes extends Notifier<DayRoutesState> {
   Future<void> _calculate((DayLeg, RouteRequest) next) async {
     final (leg, request) = next;
     _tried.add(request);
-    final asked = _asked.remove(request);
+    final asked = _asked.remove((request, leg.plan));
     final routing = ref.read(routingProvider);
     final LegRouteStatus failure;
     try {

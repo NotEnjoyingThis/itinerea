@@ -21,6 +21,7 @@ import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import 'day_routes.dart';
 import 'edit_route_screen.dart';
+import 'leg_plans_sheet.dart';
 import 'route_preferences.dart';
 
 /// Details of a leg (S05): its means, its calculated route (F1.5), its
@@ -29,7 +30,6 @@ import 'route_preferences.dart';
 ///
 /// Shown as a panel from the bottom on phones and beside the day on wide
 /// screens, like the details of a stop (PRD 7.1).
-// TODO(M4 F1.6): alternatives (step 5b).
 // TODO(M4 F1.12): "Open in…" (step 7).
 class LegPanel extends ConsumerWidget {
   /// Creates the details of the leg from [fromSlotId] to [toSlotId] of
@@ -174,15 +174,7 @@ class LegPanel extends ConsumerWidget {
         children: [
           Row(
             children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    l10n.legPanelTitle(leg.from.name, leg.to.name),
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-              ),
+              Expanded(child: LegTitle(leg)),
               IconButton(
                 key: const Key('closeLegDetail'),
                 tooltip: l10n.actionClose,
@@ -206,20 +198,10 @@ class LegPanel extends ConsumerWidget {
           const SizedBox(height: 20),
           Text(l10n.legMode, style: theme.textTheme.labelSmall),
           const SizedBox(height: 4),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final candidate in LegMode.values)
-                ChoiceChip(
-                  key: Key('legMode-${candidate.name}'),
-                  avatar: Icon(legModeIcon(candidate), size: 18),
-                  label: Text(legModeName(l10n, candidate)),
-                  selected: mode == candidate,
-                  showCheckmark: false,
-                  onSelected: (_) => chooseMode(candidate),
-                ),
-            ],
+          LegModeChips(
+            keyPrefix: 'legMode',
+            selected: mode,
+            onSelected: chooseMode,
           ),
           const SizedBox(height: 4),
           if (defaultMode != null)
@@ -245,7 +227,7 @@ class LegPanel extends ConsumerWidget {
                 tripId: tripId,
                 dayId: dayId,
                 leg: leg,
-                mode: mode,
+                segment: segment,
                 number:
                     stops.indexWhere((stop) => stop.slotId == fromSlotId) + 1,
               ),
@@ -268,7 +250,24 @@ class LegPanel extends ConsumerWidget {
               ),
             ),
           ],
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
+          // Also to add the first alternative (F1.6).
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('legPlans'),
+              onPressed: () => showLegPlans(
+                context,
+                tripId: tripId,
+                dayId: dayId,
+                leg: leg,
+                segment: segment,
+              ),
+              icon: const Icon(Icons.alt_route_rounded),
+              label: Text(l10n.stopPlans(leg.alternatives.length)),
+            ),
+          ),
+          const SizedBox(height: 12),
           // A wrap: with large text the label goes under "Duration".
           Wrap(
             spacing: 8,

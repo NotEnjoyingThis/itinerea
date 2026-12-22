@@ -24,6 +24,7 @@ import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/map/trip_map.dart';
 import 'package:itinerea/features/routes/edit_route_screen.dart';
 import 'package:itinerea/features/routes/leg_panel.dart';
+import 'package:itinerea/features/routes/leg_plans_sheet.dart';
 import 'package:itinerea/features/routes/route_preferences.dart';
 import 'package:itinerea/features/settings/settings_screen.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
@@ -52,7 +53,8 @@ void main() {
   /// A day with every kind of row: a fixed time, opening hours, a warning,
   /// free time, a stop with an alternative, a leg by train, a calculated
   /// route with its labels and warning, a route the busy service could not
-  /// calculate, and a leg by car with its own route preferences.
+  /// calculate, and a leg by car with its own route preferences and two
+  /// alternatives.
   Future<void> createTrip() async {
     final trips = TripRepository(await EntityStore.open(database));
     tripId = await trips.createTrip(
@@ -191,6 +193,31 @@ void main() {
         waypoints: const [Coordinates(lat: 43.76900, lon: 11.26400)],
       ),
     );
+    // Two more plans (F1.6): another road, calculated long ago, and a bus.
+    for (final (mode, route) in [
+      (
+        LegMode.car,
+        car.routeOf(
+          const RouteCalculation(
+            geometry: 'kjunrAwi_nTz_GgtNjzJw~@',
+            durationMin: 12,
+            distanceM: 4100,
+          ),
+          mode: LegMode.car,
+          provider: 'valhalla-fossgis',
+          now: DateTime.utc(2026, 1, 2),
+        ),
+      ),
+      (LegMode.bus, null),
+    ]) {
+      await legs.addPlan(
+        tripId: tripId,
+        dayId: day,
+        leg: await byCar(),
+        mode: mode,
+        route: route,
+      );
+    }
   }
 
   setUp(() async {
@@ -238,6 +265,15 @@ void main() {
       await tapKey(tester, 'tripTabMap');
     }
     expect(find.byType(TripMap), findsOneWidget);
+  }
+
+  /// The alternatives of the leg by car (F1.6), from the chip on its row.
+  Future<void> openLegPlans(WidgetTester tester) async {
+    await openTrip(tester);
+    final key = 'legPlans-${duomo.value}-${michelangelo.value}';
+    await reach(tester, find.byKey(Key(key)));
+    await tapKey(tester, key);
+    expect(find.byType(LegPlansSheet), findsOneWidget);
   }
 
   Future<void> openDetails(WidgetTester tester) async {
@@ -348,6 +384,18 @@ void main() {
       await reach(tester, find.byKey(Key('plans-${uffizi.value}')));
       await tapKey(tester, 'plans-${uffizi.value}');
       expect(find.byType(PlansSheet), findsOneWidget);
+    },
+    'sheet of the plans of a leg': openLegPlans,
+    'sheet of the means of a new plan': (tester) async {
+      await openLegPlans(tester);
+      // Below the fold, with large text on a small phone.
+      await tester.dragUntilVisible(
+        find.byKey(const Key('addPlan')),
+        find.byType(LegPlansSheet),
+        const Offset(0, -100),
+      );
+      await tapKey(tester, 'addPlan');
+      expect(find.byKey(const Key('newPlanMode-walk')), findsOneWidget);
     },
     'time picker': (tester) async {
       await openDetails(tester);
