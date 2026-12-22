@@ -2,6 +2,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -75,6 +76,12 @@ class _TripScreenState extends ConsumerState<TripScreen> {
 
   void _selectDay(int index) => setState(() {
     _dayIndex = index;
+    _openSlot = null;
+    _openLeg = null;
+  });
+
+  /// Closes the details beside the day, on wide screens.
+  void _closeDetails() => setState(() {
     _openSlot = null;
     _openLeg = null;
   });
@@ -264,7 +271,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
         dayId: day.id,
         slotId: slotId,
         currency: currency,
-        onClose: () => setState(() => _openSlot = null),
+        onClose: _closeDetails,
         // The details close once the stop has left the day, as above: they
         // stay if "Move to…" is cancelled, and come back with "Restore".
         onMove: (stop) =>
@@ -277,7 +284,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
         fromSlotId: from,
         toSlotId: to,
         segment: segment,
-        onClose: () => setState(() => _openLeg = null),
+        onClose: _closeDetails,
       ),
       _ => null,
     };
@@ -313,7 +320,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     );
     final mapAndDetails = Stack(fit: StackFit.expand, children: [map, details]);
 
-    return Scaffold(
+    final screen = Scaffold(
       appBar: AppBar(
         title: Text(summary.name),
         actions: [
@@ -446,6 +453,14 @@ class _TripScreenState extends ConsumerState<TripScreen> {
           dayColumnRight: _railWidth + 1 + _dayColumnWidth,
         ),
       },
+    );
+    return CallbackShortcuts(
+      bindings: {
+        if (wide && panel != null)
+          const SingleActivator(LogicalKeyboardKey.escape): _closeDetails,
+      },
+      // Esc works also when nothing has the focus.
+      child: FocusScope(autofocus: true, child: screen),
     );
   }
 }

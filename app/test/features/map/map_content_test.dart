@@ -18,6 +18,9 @@ const _siena = Coordinates(lat: 43.31822, lon: 11.33064);
 /// Florence to Siena, two points that are not the stops.
 const _geometry = '_onnrAo~~mT~moZonqC';
 
+/// Another way between two points near Florence.
+const _other = '_kh`sAojjiTo~mT~moZ';
+
 const _itinerary = SegmentInfo(
   id: EntityId('segment'),
   type: SegmentType.itinerary,
@@ -43,6 +46,7 @@ DayLeg _leg(
   LegMode? chosen,
   RouteProfile? profile,
   String geometry = _geometry,
+  List<DayLeg> alternatives = const [],
 }) {
   final leg = DayLeg(from: from, to: to, chosenMode: chosen);
   if (!routed) return leg;
@@ -50,6 +54,7 @@ DayLeg _leg(
     from: from,
     to: to,
     chosenMode: chosen,
+    alternatives: alternatives,
     route: leg.routeOf(
       RouteCalculation(geometry: geometry, durationMin: 12, distanceM: 900),
       mode: LegMode.walk,
@@ -183,6 +188,40 @@ void main() {
       expect(_latLon(day.lines.last.points), _latLon([_duomo, _siena]));
     });
 
+    test('the line of a leg carries the routes of its other plans, if they '
+        'join the places of now', () {
+      final uffizi = _stop('Uffizi', _uffizi);
+      final duomo = _stop('Duomo', _duomo);
+      final elsewhere = _stop('Duomo', _siena);
+      final day = _day(
+        1,
+        [uffizi, duomo],
+        legs: [
+          _leg(
+            uffizi,
+            duomo,
+            routed: true,
+            alternatives: [
+              _leg(uffizi, duomo, routed: true, geometry: _other),
+              // Without a route, for another means and for another place.
+              _leg(uffizi, duomo),
+              _leg(uffizi, duomo, routed: true, chosen: LegMode.car),
+              DayLeg(
+                from: uffizi,
+                to: duomo,
+                route: _leg(uffizi, elsewhere, routed: true).route,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      expect(
+        [for (final other in day.lines.single.alternatives) other.geometry],
+        [_other],
+      );
+    });
+
     test('a leg to a stop without a position has no line', () {
       final uffizi = _stop('Uffizi', _uffizi);
       final lunch = _stop('Lunch');
@@ -237,6 +276,32 @@ void main() {
             leg: (uffizi.slotId, duomo.slotId),
           ),
         ),
+        _latLon(decodePolyline6(_geometry)),
+      );
+    });
+
+    test('the leg open with the routes of its other plans; the map of the trip '
+        'does not show them', () {
+      final day = _day(
+        1,
+        [uffizi, duomo],
+        legs: [
+          _leg(
+            uffizi,
+            duomo,
+            routed: true,
+            alternatives: [_leg(uffizi, duomo, routed: true, geometry: _other)],
+          ),
+        ],
+      );
+      final leg = (uffizi.slotId, duomo.slotId);
+
+      expect(
+        _latLon(pointsToFrame([day], open: day, leg: leg)),
+        _latLon([...decodePolyline6(_geometry), ...decodePolyline6(_other)]),
+      );
+      expect(
+        _latLon(pointsToFrame([day], open: day, leg: leg, trip: true)),
         _latLon(decodePolyline6(_geometry)),
       );
     });

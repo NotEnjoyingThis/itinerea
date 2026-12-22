@@ -513,6 +513,11 @@ class _TripMapState extends ConsumerState<TripMap>
     return [
       for (final line in lines)
         if (!line.openDay) _polyline(context, line),
+      if (!_tripView)
+        for (final line in lines)
+          if (isSelected(line))
+            for (final other in line.alternatives)
+              _alternative(context, other.points),
       for (final line in lines)
         if (line.openDay && !isSelected(line)) _polyline(context, line),
       for (final line in lines)
@@ -674,7 +679,8 @@ class _TripMapState extends ConsumerState<TripMap>
 typedef _Dragged = ({List<Coordinates> of, bool handle, int index, LatLng at});
 
 /// The map of the screen that edits the route of a leg (S07, F1.5): the
-/// route, its two stops and its waypoints.
+/// route, its two stops and its waypoints, over the routes of the other plans
+/// of the leg (F1.6).
 ///
 /// A waypoint, or the handle in the middle of a section of the route, is
 /// dragged. For who cannot drag (WCAG 2.5.7), a tap on the map offers "Go
@@ -685,6 +691,7 @@ class EditRouteMap extends ConsumerStatefulWidget {
   /// Creates the map of the route of [leg].
   const EditRouteMap({
     required this.leg,
+    required this.segment,
     required this.number,
     required this.step,
     required this.canAdd,
@@ -699,6 +706,9 @@ class EditRouteMap extends ConsumerStatefulWidget {
 
   /// The leg: both its stops have a position.
   final DayLeg leg;
+
+  /// Segment of the day of the leg.
+  final SegmentInfo segment;
 
   /// Number of its first stop in the day, from 1.
   final int number;
@@ -737,6 +747,11 @@ class _EditRouteMapState extends ConsumerState<EditRouteMap>
   // Read once per step: a route has thousands of points.
   late List<Coordinates> _line;
   late List<Coordinates> _middles;
+  // The routes of the other plans of the leg (F1.6), as when it opened.
+  late final _others = [
+    for (final route in widget.leg.alternativeRoutes(widget.segment))
+      route.points,
+  ];
   late final MapCamera _first = _fit().fit(_cameraOf(_size));
 
   // The point under a finger or the mouse: one at a time. It becomes
@@ -1072,6 +1087,7 @@ class _EditRouteMapState extends ConsumerState<EditRouteMap>
                 ?base.value?.layer,
                 PolylineLayer(
                   polylines: [
+                    for (final other in _others) _alternative(context, other),
                     _polyline(
                       context,
                       _lineThrough(_line, route: onRoads),
@@ -1332,6 +1348,15 @@ Polyline _polyline(
         : StrokePattern.dashed(segments: const [8, 6]),
   );
 }
+
+/// The route of a plan not in use along [points] (F1.6): thin and grey, as
+/// those of the other days.
+Polyline _alternative(BuildContext context, List<Coordinates> points) =>
+    Polyline(
+      points: [for (final point in points) point.latLng],
+      color: Theme.of(context).colorScheme.outline,
+      strokeWidth: 3,
+    );
 
 /// The room of the marker of a stop: enough for its numbers with the text
 /// of the system enlarged.

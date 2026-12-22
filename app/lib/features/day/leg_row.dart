@@ -89,26 +89,134 @@ String? curvyExtraText(AppLocalizations l10n, Route route) =>
       null => null,
     };
 
+/// How long [leg] takes by [mode], in words, with the distance when it is
+/// calculated ("≈", T4), and how a screen reader says it if not the same;
+/// otherwise what is missing.
+({String text, String? spoken}) legDurationText(
+  AppLocalizations l10n,
+  DayLeg leg,
+  LegMode mode,
+) {
+  final minutes = leg.countedMinutes(mode);
+  if (minutes == null) {
+    return (
+      text: leg.routeRequest(mode) == null
+          ? l10n.legDurationMissing
+          : leg.routeFit(mode) == RouteFit.stale
+          ? l10n.legRouteToRecalculate
+          : l10n.legRouteToCalculate,
+      spoken: null,
+    );
+  }
+  final duration = formatDuration(l10n, minutes);
+  if (!leg.countsRoute(mode)) return (text: duration, spoken: null);
+  final distance = formatDistance(l10n, leg.route!.distanceM);
+  return (
+    text: l10n.legRouteEstimate(duration, distance),
+    spoken: l10n.legRouteEstimateSpoken(duration, distance),
+  );
+}
+
 /// The day [route] was calculated, as the app writes dates.
 String routeDate(BuildContext context, Route route) =>
     DateFormat.yMMMd(Localizations.localeOf(context).toString())
         .format(route.computedAt.toLocal());
 
-/// The honesty label of the duration of [leg], if it needs one (T4).
-Widget? manualDurationLabel(AppLocalizations l10n, DayLeg leg) =>
+/// What the honesty label of the duration of [leg] says, if it needs one
+/// (T4).
+String? manualDurationText(AppLocalizations l10n, DayLeg leg) =>
     switch (leg.manualDuration) {
       ManualDuration.none => null,
-      ManualDuration.valid => HonestyLabel(l10n.legManualLabel),
-      ManualDuration.toCheck => HonestyLabel(l10n.legToCheckLabel),
+      ManualDuration.valid => l10n.legManualLabel,
+      ManualDuration.toCheck => l10n.legToCheckLabel,
     };
+
+/// The honesty label of the duration of [leg], if it needs one (T4).
+Widget? manualDurationLabel(AppLocalizations l10n, DayLeg leg) =>
+    switch (manualDurationText(l10n, leg)) {
+      final text? => HonestyLabel(text),
+      null => null,
+    };
+
+/// The stops a leg links, as a title. With alternatives, above it the letter
+/// of its plan (F1.6).
+class LegTitle extends StatelessWidget {
+  /// Creates the title of [leg].
+  const LegTitle(this.leg, {super.key});
+
+  /// The leg, in the plan shown.
+  final DayLeg leg;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (leg.alternatives.isNotEmpty)
+          Text(
+            l10n.planLabel(leg.plan.letter),
+            key: const Key('legPlanLetter'),
+            style: theme.textTheme.labelSmall,
+          ),
+        Semantics(
+          header: true,
+          child: Text(
+            l10n.legPanelTitle(leg.from.name, leg.to.name),
+            style: theme.textTheme.titleMedium,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The means of transport a leg can have, one to be chosen.
+class LegModeChips extends StatelessWidget {
+  /// Creates the chips; their keys start with [keyPrefix].
+  const LegModeChips({
+    required this.keyPrefix,
+    required this.onSelected,
+    this.selected,
+    super.key,
+  });
+
+  /// Start of the key of each chip: "legMode" for "legMode-car".
+  final String keyPrefix;
+
+  /// The means chosen, if any.
+  final LegMode? selected;
+
+  /// Chooses a means.
+  final ValueChanged<LegMode> onSelected;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final mode in LegMode.values)
+        ChoiceChip(
+          key: Key('$keyPrefix-${mode.name}'),
+          avatar: Icon(legModeIcon(mode), size: 18),
+          label: Text(legModeName(AppLocalizations.of(context), mode)),
+          selected: mode == selected,
+          showCheckmark: false,
+          onSelected: (_) => onSelected(mode),
+        ),
+    ],
+  );
+}
 
 /// A leg between two stops of the day, on the line that joins them
 /// (docs/DESIGN.md, section 6): the icon of its means, its departure and
 /// duration, calculated with its distance ("≈", F1.5) or entered by hand,
 /// where its route stands, the honesty labels, its warnings and an arrow to
-/// its details (S05); by car, by motorbike and by bicycle also the "Route"
-/// button, straight to the editing of the route (S07, flow FL7). Lighter
-/// than a stop, but at least 48 px high and clearly tappable.
+/// its details (S05). With alternatives, a chip that opens them (F1.6); by
+/// car, by motorbike and by bicycle also the "Route" button, straight to the
+/// editing of the route (S07, flow FL7). Lighter than a stop, but at least
+/// 48 px high and clearly tappable.
 class LegRow extends StatelessWidget {
   /// Creates the row of [scheduled].
   const LegRow({
@@ -116,6 +224,7 @@ class LegRow extends StatelessWidget {
     required this.selected,
     required this.onTap,
     required this.onEditRoute,
+    required this.onOpenPlans,
     this.routeStatus,
     super.key,
   });
@@ -134,6 +243,9 @@ class LegRow extends StatelessWidget {
 
   /// Opens the screen where its route is edited.
   final VoidCallback onEditRoute;
+
+  /// Opens its alternatives.
+  final VoidCallback onOpenPlans;
 
   @override
   Widget build(BuildContext context) {
@@ -155,6 +267,7 @@ class LegRow extends StatelessWidget {
     final problem = mode == null || status == null || minutes != null
         ? null
         : legRouteProblem(l10n, status, mode);
+    final duration = mode == null ? null : legDurationText(l10n, leg, mode);
     final facts = <Widget>[
       if (mode == null)
         Text(l10n.legChooseMode)
@@ -165,32 +278,19 @@ class LegRow extends StatelessWidget {
             context,
             (clock) => l10n.legDepartsAt(clock(scheduled.departure)),
           ),
-        if (calculated && minutes != null && route != null) ...[
+        if (minutes == null && status == LegRouteStatus.calculating)
+          Text(l10n.legRouteCalculating, style: quietText)
+        else if (problem != null)
+          Text(l10n.legDurationMissing, style: quietText)
+        else
           Text(
-            l10n.legRouteEstimate(
-              formatDuration(l10n, minutes),
-              formatDistance(l10n, route.distanceM),
-            ),
-            semanticsLabel: l10n.legRouteEstimateSpoken(
-              formatDuration(l10n, minutes),
-              formatDistance(l10n, route.distanceM),
-            ),
+            duration!.text,
+            semanticsLabel: duration.spoken,
+            style: minutes == null ? quietText : null,
           ),
+        if (calculated && route != null)
           if (curvyExtraText(l10n, route) case final extra?)
             Text(extra, style: quietText),
-        ] else if (minutes != null)
-          Text(formatDuration(l10n, minutes))
-        else if (status == LegRouteStatus.calculating)
-          Text(l10n.legRouteCalculating, style: quietText)
-        else if (problem == null && leg.routeRequest(mode) != null)
-          Text(
-            fit == RouteFit.stale
-                ? l10n.legRouteToRecalculate
-                : l10n.legRouteToCalculate,
-            style: quietText,
-          )
-        else
-          Text(l10n.legDurationMissing, style: quietText),
         ?manualDurationLabel(l10n, leg),
         if (calculated && fit == RouteFit.otherPreferences)
           HonestyLabel(
@@ -219,6 +319,23 @@ class LegRow extends StatelessWidget {
       ),
       _ => null,
     };
+    // Opens the alternatives (F1.6): 48 dp to touch, and a name that says
+    // what it does to screen readers. Not the arrows of the plans of a stop:
+    // they are two different things (docs/DESIGN.md, section 6). After the
+    // facts, and under them where there is no room.
+    final plansChip = leg.alternatives.isEmpty
+        ? null
+        : ActionChip(
+            key: Key('legPlans-$legKey'),
+            avatar: const Icon(Icons.alt_route_rounded, size: 18),
+            label: Text(
+              '+${leg.alternatives.length}',
+              semanticsLabel: l10n.legAlternatives(leg.alternatives.length),
+            ),
+            // A compact density would cut the 48 dp to 40.
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            onPressed: onOpenPlans,
+          );
     Widget row({required bool narrow}) => Material(
       color: selected
           ? theme.colorScheme.surfaceContainerHighest
@@ -228,7 +345,7 @@ class LegRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (scheduled.freeBefore > 0) FreeTimeLine(scheduled.freeBefore),
-          // One text for screen readers, with "Route" apart.
+          // One text for screen readers, with the buttons apart.
           Semantics(
             container: true,
             child: InkWell(
@@ -273,7 +390,7 @@ class LegRow extends StatelessWidget {
                                       runSpacing: 4,
                                       crossAxisAlignment:
                                           WrapCrossAlignment.center,
-                                      children: facts,
+                                      children: [...facts, ?plansChip],
                                     ),
                                     if (problem != null) WarningLine(problem),
                                     for (final warning in warnings)

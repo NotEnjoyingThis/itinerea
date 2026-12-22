@@ -21,6 +21,7 @@ import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import 'day_routes.dart';
 import 'edit_route_screen.dart';
+import 'leg_plans_sheet.dart';
 import 'route_preferences.dart';
 
 /// Details of a leg (S05): its means, its calculated route (F1.5), its
@@ -29,7 +30,6 @@ import 'route_preferences.dart';
 ///
 /// Shown as a panel from the bottom on phones and beside the day on wide
 /// screens, like the details of a stop (PRD 7.1).
-// TODO(M4 F1.6): alternatives (step 5b).
 // TODO(M4 F1.12): "Open in…" (step 7).
 class LegPanel extends ConsumerWidget {
   /// Creates the details of the leg from [fromSlotId] to [toSlotId] of
@@ -174,15 +174,7 @@ class LegPanel extends ConsumerWidget {
         children: [
           Row(
             children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    l10n.legPanelTitle(leg.from.name, leg.to.name),
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-              ),
+              Expanded(child: LegTitle(leg)),
               IconButton(
                 key: const Key('closeLegDetail'),
                 tooltip: l10n.actionClose,
@@ -206,20 +198,10 @@ class LegPanel extends ConsumerWidget {
           const SizedBox(height: 20),
           Text(l10n.legMode, style: theme.textTheme.labelSmall),
           const SizedBox(height: 4),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final candidate in LegMode.values)
-                ChoiceChip(
-                  key: Key('legMode-${candidate.name}'),
-                  avatar: Icon(legModeIcon(candidate), size: 18),
-                  label: Text(legModeName(l10n, candidate)),
-                  selected: mode == candidate,
-                  showCheckmark: false,
-                  onSelected: (_) => chooseMode(candidate),
-                ),
-            ],
+          LegModeChips(
+            keyPrefix: 'legMode',
+            selected: mode,
+            onSelected: chooseMode,
           ),
           const SizedBox(height: 4),
           if (defaultMode != null)
@@ -245,7 +227,7 @@ class LegPanel extends ConsumerWidget {
                 tripId: tripId,
                 dayId: dayId,
                 leg: leg,
-                mode: mode,
+                segment: segment,
                 number:
                     stops.indexWhere((stop) => stop.slotId == fromSlotId) + 1,
               ),
@@ -268,7 +250,24 @@ class LegPanel extends ConsumerWidget {
               ),
             ),
           ],
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
+          // Also to add the first alternative (F1.6).
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('legPlans'),
+              onPressed: () => showLegPlans(
+                context,
+                tripId: tripId,
+                dayId: dayId,
+                leg: leg,
+                segment: segment,
+              ),
+              icon: const Icon(Icons.alt_route_rounded),
+              label: Text(l10n.stopPlans(leg.alternatives.length)),
+            ),
+          ),
+          const SizedBox(height: 12),
           // A wrap: with large text the label goes under "Duration".
           Wrap(
             spacing: 8,
@@ -529,6 +528,10 @@ class _DurationFieldsState extends State<_DurationFields> {
   late final _minutes = TextEditingController(text: _minutesOf(widget.minutes));
   late final _hoursFocus = FocusNode()..addListener(_onFocusChange);
   late final _minutesFocus = FocusNode()..addListener(_onFocusChange);
+  // True while the user is in one of the fields. Once they go away their
+  // focus no longer says it.
+  var _editing = false;
+  late AppLocalizations _l10n;
   String? _error;
   // Duration being saved: "done" on the keyboard and the loss of focus that
   // follows it must not save it twice.
@@ -543,7 +546,11 @@ class _DurationFieldsState extends State<_DurationFields> {
   static String _minutesOf(int? minutes) =>
       minutes == null ? '' : '${minutes % 60}';
 
-  bool get _editing => _hoursFocus.hasFocus || _minutesFocus.hasFocus;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _l10n = AppLocalizations.of(context);
+  }
 
   @override
   void didUpdateWidget(_DurationFields old) {
@@ -561,6 +568,9 @@ class _DurationFieldsState extends State<_DurationFields> {
 
   @override
   void dispose() {
+    // The details closed around the user: beside the day they go at once,
+    // before the fields lose the focus.
+    if (_editing) unawaited(_commit(closing: true));
     for (final focus in [_hoursFocus, _minutesFocus]) {
       focus
         ..removeListener(_onFocusChange)
@@ -573,11 +583,11 @@ class _DurationFieldsState extends State<_DurationFields> {
 
   // Going from one field to the other is not leaving the duration.
   void _onFocusChange() {
+    _editing = _hoursFocus.hasFocus || _minutesFocus.hasFocus;
     if (!_editing) unawaited(_commit());
   }
 
-  Future<void> _commit() async {
-    final l10n = AppLocalizations.of(context);
+  Future<void> _commit({bool closing = false}) async {
     final hoursText = _hours.text.trim();
     final minutesText = _minutes.text.trim();
     int? total;
@@ -586,14 +596,14 @@ class _DurationFieldsState extends State<_DurationFields> {
       final hours = int.tryParse(hoursText.isEmpty ? '0' : hoursText) ?? 0;
       final minutes = int.tryParse(minutesText.isEmpty ? '0' : minutesText);
       if (minutes == null || minutes > 59) {
-        error = l10n.legMinutesWrong;
+        error = _l10n.legMinutesWrong;
       } else if (hours * 60 + minutes > LegRepository.maxDurationMin) {
-        error = l10n.legDurationTooLong;
+        error = _l10n.legDurationTooLong;
       } else {
         total = hours * 60 + minutes;
       }
     }
-    if (mounted) setState(() => _error = error);
+    if (mounted && !closing) setState(() => _error = error);
     // The duration the leg is getting: the one being saved, otherwise the
     // saved one. Only another one is saved, and the last one entered wins.
     final current = switch (_saving) {

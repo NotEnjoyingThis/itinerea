@@ -228,17 +228,15 @@ void main() {
   }
 
   /// Opens S07 for the first leg, over the trip.
-  Future<void> openEditor(
-    WidgetTester tester, {
-    LegMode mode = LegMode.car,
-  }) async {
+  Future<void> openEditor(WidgetTester tester) async {
+    final trips = TripRepository(await EntityStore.open(database));
     unawaited(
       openEditRoute(
         tester.element(find.byType(TripScreen)),
         tripId: trip,
         dayId: day,
         leg: await storedLeg(),
-        mode: mode,
+        segment: (await trips.segments(trip)).single,
         number: 1,
       ),
     );
@@ -911,6 +909,125 @@ void main() {
     });
   });
 
+  group('"Save as alternative"', () {
+    /// The first leg with an alternative for each of [modes].
+    Future<void> addPlans(List<LegMode> modes) async {
+      for (final mode in modes) {
+        await (await legs()).addPlan(
+          tripId: trip,
+          dayId: day,
+          leg: await storedLeg(),
+          mode: mode,
+        );
+      }
+    }
+
+    testWidgets('makes the route a new plan with its preferences, closes and '
+        'says its letter; the plan in use stays as it was', (tester) async {
+      await openSaved(tester, waypoints: [_greve]);
+      expect(_enabled(tester, 'editRouteSaveAsPlan'), isFalse);
+      await _drag(tester, _handle(0), const Offset(80, 0));
+      final points = _waypoints(tester);
+      routing.answer(50);
+      await _settle(tester);
+      await _tap(tester, 'routeAvoidTolls');
+      expect(_enabled(tester, 'editRouteSaveAsPlan'), isFalse);
+      routing.answer(55);
+      await _settle(tester);
+
+      await _tap(tester, 'editRouteSaveAsPlan');
+
+      expect(_screen, findsNothing);
+      expect(find.text('Saved as plan B'), findsOneWidget);
+      final leg = await storedLeg();
+      expect(leg.plan, Plan.a);
+      expect(leg.route!.durationMin, 40);
+      expect(_latLon(leg.route!.waypoints), _latLon([_greve]));
+      expect(leg.routeProfile, isNull);
+      final other = leg.alternatives.single;
+      expect((other.plan, other.chosenMode), (Plan.b, LegMode.car));
+      expect(other.route!.durationMin, 55);
+      expect(other.route!.editedByUser, isTrue);
+      expect(_latLon(other.route!.waypoints), _latLon(points));
+      expect(other.routeProfile, const RouteProfile(avoidTolls: true));
+      expect(find.text('+1'), findsOneWidget);
+      expect(routing.calls, hasLength(2));
+    });
+
+    testWidgets('with 4 plans is off and says why; "Save" is not', (
+      tester,
+    ) async {
+      await createTrip();
+      await saveRoute(40);
+      await addPlans([LegMode.train, LegMode.bus]);
+      await openTrip(tester);
+      await openEditor(tester);
+      expect(find.text('Save as alternative'), findsOneWidget);
+      await _tap(tester, 'closeEditRoute');
+
+      await addPlans([LegMode.taxi]);
+      await openEditor(tester);
+      await _drag(tester, _handle(0), const Offset(80, 0));
+      routing.answer(50);
+      await _settle(tester);
+
+      expect(find.text('Save as alternative'), findsNothing);
+      expect(find.text('There are already 4 plans'), findsOneWidget);
+      expect(_enabled(tester, 'editRouteSaveAsPlan'), isFalse);
+      expect(_enabled(tester, 'editRouteSave'), isTrue);
+    });
+
+    testWidgets('of a leg whose stops changed meanwhile saves nothing and says '
+        'it', (tester) async {
+      await openSaved(tester);
+      await _drag(tester, _handle(0), const Offset(80, 0));
+      routing.answer(50);
+      await _settle(tester);
+      final siena = (await storedLeg()).to;
+      await StopRepository(await EntityStore.open(database))
+          .deleteStop(siena.slotId);
+
+      await _tap(tester, 'editRouteSaveAsPlan');
+
+      expect(_screen, findsOneWidget);
+      expect(find.textContaining('The leg changed meanwhile'), findsOneWidget);
+    });
+
+    testWidgets('with alternatives the title says which plan "Save" changes, '
+        'and the map shows the routes of the others', (tester) async {
+      List<Polyline<Object>> lines() => tester
+          .widget<PolylineLayer<Object>>(
+            find.descendant(
+              of: find.byType(EditRouteMap),
+              matching: find.byType(PolylineLayer<Object>),
+            ),
+          )
+          .polylines;
+      await createTrip();
+      await saveRoute(40);
+      await openTrip(tester);
+      await openEditor(tester);
+      expect(find.text('Plan A'), findsNothing);
+      expect(lines(), hasLength(1));
+      await _tap(tester, 'closeEditRoute');
+
+      await addPlans([LegMode.car, LegMode.train]);
+      final byCar = (await storedLeg()).alternatives.first;
+      await (await legs()).setActivePlan(byCar.legId!);
+      await saveRoute(50, geometry: '_kh`sAojjiTo~mT~moZ');
+      await openEditor(tester);
+
+      expect(find.text('Plan B'), findsOneWidget);
+      final [other, edited] = lines();
+      expect((other.strokeWidth, edited.strokeWidth), (3, 7));
+      expect(
+        other.points,
+        hasLength(decodePolyline6(florenceSienaLine).length),
+      );
+      expect(other.points, isNot(edited.points));
+    });
+  });
+
   group('leaving', () {
     testWidgets('without changes closes at once: "×", Esc and "back"', (
       tester,
@@ -1039,7 +1156,7 @@ void main() {
             textScale: 2,
             locale: Locale(locale),
           );
-          await openEditor(tester, mode: LegMode.motorbike);
+          await openEditor(tester);
           expect(tester.takeException(), isNull);
 
           await _tapMap(
@@ -1057,7 +1174,13 @@ void main() {
           await _settle(tester);
           expect(tester.takeException(), isNull);
           // What it takes is reachable.
-          for (final key in ['editRouteRetry', 'routeCurvy', 'editRouteUndo']) {
+          for (final key in [
+            'editRouteRetry',
+            'routeCurvy',
+            'editRouteUndo',
+            'editRouteSaveAsPlan',
+            'editRouteSave',
+          ]) {
             await tester.ensureVisible(find.byKey(Key(key)));
             await tester.pump();
             expect(find.byKey(Key(key)).hitTestable(), findsOneWidget);

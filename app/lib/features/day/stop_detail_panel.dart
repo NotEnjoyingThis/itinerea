@@ -184,7 +184,7 @@ class StopDetailPanel extends ConsumerWidget {
                     // With alternatives, which plan these details are of.
                     if (stop.planCount > 1)
                       Text(
-                        l10n.planLabel(stop.plan.name.toUpperCase()),
+                        l10n.planLabel(stop.plan.letter),
                         key: const Key('stopPlanLetter'),
                         style: theme.textTheme.labelSmall,
                       ),
@@ -716,6 +716,9 @@ class _CommitFieldState extends State<_CommitField> {
     text: widget.value,
   );
   late final FocusNode _focus = FocusNode()..addListener(_onFocusChange);
+  // True while the user is in the field. Once the field goes away [_focus]
+  // no longer says it.
+  var _editing = false;
   String? _error;
   // Text being saved: "done" on the keyboard and the loss of focus that
   // follows it must not save it twice.
@@ -740,6 +743,9 @@ class _CommitFieldState extends State<_CommitField> {
 
   @override
   void dispose() {
+    // The details closed around the user: beside the day they go at once,
+    // before the field loses the focus.
+    if (_editing) unawaited(_commit(closing: true));
     _focus
       ..removeListener(_onFocusChange)
       ..dispose();
@@ -748,13 +754,14 @@ class _CommitFieldState extends State<_CommitField> {
   }
 
   void _onFocusChange() {
-    if (!_focus.hasFocus) unawaited(_commit());
+    _editing = _focus.hasFocus;
+    if (!_editing) unawaited(_commit());
   }
 
-  Future<void> _commit() async {
+  Future<void> _commit({bool closing = false}) async {
     final text = _controller.text;
     final error = widget.validate?.call(text);
-    if (mounted) setState(() => _error = error);
+    if (mounted && !closing) setState(() => _error = error);
     // Nothing new: the text being saved, or the saved one while none is.
     // The last text entered wins; a field that empties itself (a new link)
     // never saves its empty text.

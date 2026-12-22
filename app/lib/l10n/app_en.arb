@@ -1288,7 +1288,7 @@
   },
   "planLabel": "Plan {letter}",
   "@planLabel": {
-    "description": "Name of one plan of a stop, by its letter.",
+    "description": "Name of one plan of a stop or of a leg, by its letter.",
     "placeholders": {
       "letter": {
         "type": "String",
@@ -1298,11 +1298,11 @@
   },
   "planInUse": "In use",
   "@planInUse": {
-    "description": "Marks the plan of a stop that is in use."
+    "description": "Marks the plan of a stop or of a leg that is in use."
   },
   "planAdd": "Add an alternative",
   "@planAdd": {
-    "description": "Button and title: adds an alternative plan to a stop."
+    "description": "Button and title: adds an alternative plan to a stop or to a leg."
   },
   "planRemove": "Remove this alternative",
   "@planRemove": {
@@ -1320,7 +1320,7 @@
   },
   "planRestoreFull": "There are already 4 plans: remove one to restore this one",
   "@planRestoreFull": {
-    "description": "Shown when a removed plan cannot come back because the stop has 4 plans again."
+    "description": "Shown when a removed plan cannot come back because the stop or the leg has 4 plans again."
   },
   "planVisitedTitle": "Change plan?",
   "@planVisitedTitle": {
@@ -1342,7 +1342,7 @@
   },
   "stopPlans": "{count, plural, =0{Alternatives} other{Alternatives ({count})}}",
   "@stopPlans": {
-    "description": "Button in the details of a stop: opens its plans; count is the number of alternatives besides the plan in use.",
+    "description": "Button in the details of a stop or of a leg: opens its plans; count is the number of alternatives besides the plan in use. With 0 also the title of the plans of a leg.",
     "placeholders": {
       "count": {
         "type": "int",
@@ -1717,6 +1717,16 @@
       }
     }
   },
+  "legAlternatives": "{count, plural, =1{1 alternative, change route} other{{count} alternatives, change route}}",
+  "@legAlternatives": {
+    "description": "Screen reader label of the chip that shows how many alternatives a leg has, by another means or along another route; tapping it opens them.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
   "legRouteEdited": "Edited by hand",
   "@legRouteEdited": {
     "description": "Honesty label of a route the user made pass through points of their own."
@@ -1846,6 +1856,24 @@
   "editRouteLegChanged": "The leg changed meanwhile: the route was not saved. Close and open it again.",
   "@editRouteLegChanged": {
     "description": "After \"Save\" in the screen where a route is edited: the stops, their places or the means are no longer those the route was calculated for."
+  },
+  "editRouteSaveAsPlan": "Save as alternative",
+  "@editRouteSaveAsPlan": {
+    "description": "Button in the screen where a route is edited, next to \"Save\": the route becomes another plan of the leg, which is not put in use."
+  },
+  "editRouteSavedAsPlan": "Saved as plan {letter}",
+  "@editRouteSavedAsPlan": {
+    "description": "Shown after \"Save as alternative\": the letter of the new plan of the leg.",
+    "placeholders": {
+      "letter": {
+        "type": "String",
+        "example": "B"
+      }
+    }
+  },
+  "editRoutePlansFull": "There are already 4 plans",
+  "@editRoutePlansFull": {
+    "description": "In place of \"Save as alternative\", on the disabled button, when the leg has 4 plans."
   },
   "editRouteLeaveTitle": "Leave without saving?",
   "@editRouteLeaveTitle": {

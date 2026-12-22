@@ -4,6 +4,7 @@ import 'dart:ui' show Offset;
 
 import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
+import '../../core/models/route.dart';
 import '../day/leg_repository.dart';
 import '../day/stop_repository.dart';
 import '../trips/trip_plan.dart';
@@ -48,6 +49,7 @@ class MapLine {
     required this.points,
     required this.route,
     required this.openDay,
+    this.alternatives = const [],
   });
 
   /// Position the leg starts from.
@@ -67,6 +69,10 @@ class MapLine {
 
   /// True for the legs of the day open in the list.
   final bool openDay;
+
+  /// The routes saved for the other plans of the leg (F1.6): the map of the
+  /// day shows them while the leg is open.
+  final List<Route> alternatives;
 }
 
 /// What the map shows of one day (F1.7): it calculates nothing, it shows the
@@ -114,6 +120,7 @@ class DayOnMap {
           points: points.length >= 2 ? points : [a!, b!],
           route: points.length >= 2,
           openDay: open,
+          alternatives: leg.alternativeRoutes(segment),
         ),
       );
     }
@@ -130,9 +137,10 @@ class DayOnMap {
   final int unplaced;
 }
 
-/// What the map frames: the stop or the leg open in the list, otherwise the
-/// [open] day (every day in [days] for the map of the [trip]), otherwise
-/// every day in [days]. Empty when nothing has a position.
+/// What the map frames: the stop or the leg open in the list, this one with
+/// its [MapLine.alternatives] if they show, otherwise the [open] day (every
+/// day in [days] for the map of the [trip]), otherwise every day in [days].
+/// Empty when nothing has a position.
 List<Coordinates> pointsToFrame(
   List<DayOnMap> days, {
   required DayOnMap open,
@@ -146,7 +154,13 @@ List<Coordinates> pointsToFrame(
   }
   if (leg != null) {
     final selected = open.lines.where((line) => (line.from, line.to) == leg);
-    if (selected.isNotEmpty) return selected.first.points;
+    if (selected.isNotEmpty) {
+      return [
+        ...selected.first.points,
+        if (!trip)
+          for (final other in selected.first.alternatives) ...other.points,
+      ];
+    }
   }
   List<Coordinates> pointsOf(Iterable<DayOnMap> shown) => [
     for (final day in shown) ...[

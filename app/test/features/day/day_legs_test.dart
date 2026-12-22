@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
@@ -166,6 +167,30 @@ void main() {
     expect(saved.durationMin, 20);
     expect(saved.manualDuration, ManualDuration.valid);
   });
+
+  for (final (how, close) in <(String, Future<void> Function(WidgetTester))>[
+    ('the cross', (tester) => tapKey(tester, 'closeLegDetail')),
+    ('Esc', (tester) => tester.sendKeyEvent(LogicalKeyboardKey.escape)),
+  ]) {
+    // A finger, as in these tests, leaves the focus in the field: on a wide
+    // screen the details went at once, and the minutes with them.
+    testWidgets('minutes being written are saved when $how closes the '
+        'details', (tester) async {
+      final [uffizi, pranzo] = await createDay(['Uffizi', 'Pranzo']);
+      await openDay(tester, size: const Size(800, 1100));
+      await tapKey(tester, legKey(uffizi, pranzo));
+      await tester.enterText(find.byKey(const Key('legMinutes')), '20');
+      await tester.pumpAndSettle();
+      expect((await storedLegs()).first.legId, isNull);
+
+      await close(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LegPanel), findsNothing);
+      expect((await storedLegs()).first.durationMin, 20);
+      expect(startOf(tester, pranzo), '10:20 AM');
+    });
+  }
 
   testWidgets('wrong minutes stay in the field with the reason', (
     tester,

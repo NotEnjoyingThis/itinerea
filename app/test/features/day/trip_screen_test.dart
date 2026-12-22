@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +31,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../support/test_app.dart';
 
 const _phone = Size(390, 844);
+const _tablet = Size(800, 1100);
 const _desktop = Size(1440, 900);
 
 void main() {
@@ -1123,6 +1125,152 @@ void main() {
         () {},
         skip: 'M6 – F1.13',
       );
+    });
+
+    group('Esc', () {
+      Future<void> esc(WidgetTester tester) async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+
+      for (final (device, size) in [
+        ('a tablet', _tablet),
+        ('a desktop', _desktop),
+      ]) {
+        testWidgets('closes the details of a stop and of a leg on $device', (
+          tester,
+        ) async {
+          final trip = await createTrip(
+            days: 1,
+            stopsPerDay: [
+              ['Uffizi', 'Duomo'],
+            ],
+          );
+          final [uffizi, duomo] = await (await stops()).stopsOfDay(
+            trip.days[0].id,
+          );
+          await openTrip(tester, trip.trip, size: size);
+
+          await tester.tap(find.text('Duomo'));
+          await tester.pumpAndSettle();
+          expect(find.byType(StopDetailPanel), findsOneWidget);
+          await esc(tester);
+          expect(find.byType(StopDetailPanel), findsNothing);
+
+          await tapKey(
+            tester,
+            'leg-${uffizi.slotId.value}-${duomo.slotId.value}',
+          );
+          expect(find.byType(LegPanel), findsOneWidget);
+          await esc(tester);
+          expect(find.byType(LegPanel), findsNothing);
+          // With nothing left to close it stays on the trip.
+          await esc(tester);
+          expect(find.byType(TripScreen), findsOneWidget);
+        });
+      }
+
+      testWidgets('in a menu or a dialog closes only that', (tester) async {
+        final trip = await createTrip(
+          days: 2,
+          stopsPerDay: [
+            ['Uffizi', 'Duomo'],
+          ],
+        );
+        await openTrip(tester, trip.trip, size: _desktop);
+        await tester.tap(find.text('Duomo'));
+        await tester.pumpAndSettle();
+
+        await tapKey(tester, 'tripMenu');
+        expect(find.byKey(const Key('tripEditDates')), findsOneWidget);
+        await esc(tester);
+        expect(find.byKey(const Key('tripEditDates')), findsNothing);
+        expect(find.byType(StopDetailPanel), findsOneWidget);
+
+        await tapKey(tester, 'stopTime');
+        expect(find.byType(TimePickerDialog), findsOneWidget);
+        await esc(tester);
+        expect(find.byType(TimePickerDialog), findsNothing);
+        expect(find.byType(StopDetailPanel), findsOneWidget);
+
+        await esc(tester);
+        expect(find.byType(StopDetailPanel), findsNothing);
+      });
+    });
+
+    group('what is being written in the details is saved', () {
+      // A finger, as in these tests, leaves the focus in the field: on a
+      // wide screen the details went at once, and the text with them.
+      late ({EntityId trip, List<DaySummary> days}) trip;
+
+      Future<void> write(
+        WidgetTester tester,
+        String text, {
+        String field = 'stopNote',
+        Size size = _tablet,
+      }) async {
+        trip = await createTrip(
+          days: 2,
+          stopsPerDay: [
+            ['Uffizi', 'Duomo'],
+          ],
+        );
+        await openTrip(tester, trip.trip, size: size);
+        await tester.tap(find.text('Duomo'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(Key(field)));
+        await tester.enterText(find.byKey(Key(field)), text);
+        await tester.pumpAndSettle();
+      }
+
+      Future<DayStop> duomo() async =>
+          (await (await stops()).stopsOfDay(trip.days[0].id)).last;
+
+      for (final (how, close)
+          in <(String, Future<void> Function(WidgetTester))>[
+            ('the cross', (tester) => tapKey(tester, 'closeStopDetail')),
+            ('Esc', (tester) => tester.sendKeyEvent(LogicalKeyboardKey.escape)),
+            ('another stop', (tester) => tester.tap(find.text('Uffizi'))),
+            ('another day', (tester) => tapKey(tester, 'day-2')),
+          ]) {
+        testWidgets('when $how closes them', (tester) async {
+          await write(tester, 'Tickets at 10');
+          expect((await duomo()).note, isEmpty);
+
+          await close(tester);
+          await tester.pumpAndSettle();
+
+          expect(find.text('Tickets at 10'), findsNothing);
+          expect((await duomo()).note, 'Tickets at 10');
+        });
+      }
+
+      testWidgets('but not a text that is not valid', (tester) async {
+        await write(tester, '  ', field: 'stopName');
+
+        await tapKey(tester, 'closeStopDetail');
+
+        expect(find.byType(StopDetailPanel), findsNothing);
+        expect((await duomo()).name, 'Duomo');
+      });
+
+      for (final (device, size) in [
+        ('a phone', _phone),
+        ('a tablet', _tablet),
+      ]) {
+        testWidgets('before "Delete" on $device: "Restore" brings it back', (
+          tester,
+        ) async {
+          await write(tester, 'Tickets at 10', size: size);
+
+          await tapKey(tester, 'stopDelete');
+          expect(await storedNames(trip.days[0]), ['Uffizi']);
+          await tester.tap(find.text('Restore'));
+          await tester.pumpAndSettle();
+
+          expect((await duomo()).note, 'Tickets at 10');
+        });
+      }
     });
 
     testWidgets('details of a day the trip no longer has close', (

@@ -1046,8 +1046,236 @@ void main() {
     });
   });
 
+  group('plans of a leg (F1.6)', () {
+    const calculation = RouteCalculation(
+      geometry: '_onnrAo~~mT~moZonqC',
+      durationMin: 12,
+      distanceM: 900,
+    );
+
+    Future<Plan?> addPlan(DayLeg leg, LegMode mode, {Route? route}) => legs
+        .addPlan(tripId: trip, dayId: day, leg: leg, mode: mode, route: route);
+
+    /// The plans of the leg from the Uffizi, the one in use first.
+    Future<List<Plan>> letters() async {
+      final leg = await legFrom('Uffizi');
+      return [leg.plan, for (final other in leg.alternatives) other.plan];
+    }
+
+    Future<DayLeg> alternative(Plan plan) async =>
+        (await legFrom('Uffizi')).alternatives
+            .firstWhere((leg) => leg.plan == plan);
+
+    Future<void> use(Plan plan) async =>
+        legs.setActivePlan((await alternative(plan)).legId!);
+
+    Route edited(DayLeg leg, LegMode mode, {int minutes = 40}) => leg.routeOf(
+      RouteCalculation(
+        geometry: calculation.geometry,
+        durationMin: minutes,
+        distanceM: 1500,
+      ),
+      mode: mode,
+      provider: 'valhalla-fossgis',
+      now: DateTime.utc(2026, 12, 22, 10),
+      waypoints: const [Coordinates(lat: 43.76969, lon: 11.25576)],
+    );
+
+    Future<bool> save(DayLeg leg, {bool replaceEdited = false}) =>
+        legs.saveRoute(
+          tripId: trip,
+          dayId: day,
+          leg: leg,
+          route: leg.routeOf(
+            calculation,
+            mode: leg.modeIn(_itinerary)!,
+            provider: 'valhalla-fossgis',
+            now: DateTime.utc(2026, 12, 22, 10),
+          ),
+          replaceEdited: replaceEdited,
+        );
+
+    setUp(() async {
+      await add('Uffizi', place: _uffizi);
+      await add('Duomo', place: _duomo);
+    });
+
+    test('an alternative takes the first free letter and is not in use, also '
+        'on a leg never saved', () async {
+      expect((await legFrom('Uffizi')).legId, isNull);
+
+      expect(await addPlan(await legFrom('Uffizi'), LegMode.bus), Plan.b);
+      expect(await addPlan(await legFrom('Uffizi'), LegMode.taxi), Plan.c);
+
+      expect(await letters(), [Plan.a, Plan.b, Plan.c]);
+      final leg = await legFrom('Uffizi');
+      expect(leg.chosenMode, isNull, reason: 'still the one of the day');
+      expect(
+        [for (final other in leg.alternatives) other.chosenMode],
+        [LegMode.bus, LegMode.taxi],
+      );
+      expect((await alternative(Plan.b)).alternatives, isEmpty);
+    });
+
+    test('a leg has at most 4 plans', () async {
+      for (final mode in [LegMode.bus, LegMode.taxi, LegMode.bike]) {
+        await addPlan(await legFrom('Uffizi'), mode);
+      }
+
+      expect(await addPlan(await legFrom('Uffizi'), LegMode.car), isNull);
+      expect(await letters(), Plan.values);
+    });
+
+    test('the plan in use gives the day its means, its duration and its '
+        'route; the one of before comes back as it was', () async {
+      await save(await legFrom('Uffizi'));
+      await addPlan(await legFrom('Uffizi'), LegMode.bus);
+
+      await use(Plan.b);
+      final byBus = await legFrom('Uffizi');
+      expect(await letters(), [Plan.b, Plan.a]);
+      expect(byBus.chosenMode, LegMode.bus);
+      expect(byBus.countedMinutes(LegMode.bus), isNull);
+
+      await setDuration(byBus, 9, mode: LegMode.bus);
+      expect((await legFrom('Uffizi')).countedMinutes(LegMode.bus), 9);
+
+      await use(Plan.a);
+      final onFoot = await legFrom('Uffizi');
+      expect(await letters(), [Plan.a, Plan.b]);
+      expect(onFoot.chosenMode, isNull);
+      expect(onFoot.manualDuration, ManualDuration.none);
+      expect(onFoot.countedMinutes(LegMode.walk), 12);
+      expect((await alternative(Plan.b)).durationMin, 9);
+    });
+
+    test('an alternative is removed and comes back; the one in use '
+        'stays', () async {
+      await addPlan(await legFrom('Uffizi'), LegMode.bus);
+      final leg = await legFrom('Uffizi');
+      final bus = leg.alternatives.single.legId!;
+
+      await expectLater(legs.deletePlan(leg.legId!), throwsStateError);
+      await legs.deletePlan(bus);
+      expect(await letters(), [Plan.a]);
+      await expectLater(legs.setActivePlan(bus), throwsStateError);
+
+      expect(await legs.restorePlan(bus), isTrue);
+      expect(await letters(), [Plan.a, Plan.b]);
+    });
+
+    test('a removed plan comes back with a free letter if its own was used '
+        'again, and not at all with 4 plans', () async {
+      await addPlan(await legFrom('Uffizi'), LegMode.bus);
+      final bus = (await alternative(Plan.b)).legId!;
+      await legs.deletePlan(bus);
+      await addPlan(await legFrom('Uffizi'), LegMode.taxi);
+
+      expect(await legs.restorePlan(bus), isTrue);
+      expect((await alternative(Plan.b)).chosenMode, LegMode.taxi);
+      expect((await alternative(Plan.c)).chosenMode, LegMode.bus);
+
+      await legs.deletePlan(bus);
+      await addPlan(await legFrom('Uffizi'), LegMode.bike);
+      await addPlan(await legFrom('Uffizi'), LegMode.car);
+      expect(await legs.restorePlan(bus), isFalse);
+      expect(await letters(), Plan.values);
+    });
+
+    test('a route the user edited becomes an alternative with its '
+        'preferences; the plan in use keeps its own', () async {
+      await save(await legFrom('Uffizi'));
+      final leg = await legFrom('Uffizi');
+
+      final plan = await legs.addPlan(
+        tripId: trip,
+        dayId: day,
+        leg: leg,
+        mode: LegMode.walk,
+        route: edited(leg, LegMode.walk),
+        profile: const RouteProfile(avoidFerries: true),
+      );
+
+      expect(plan, Plan.b);
+      expect((await legFrom('Uffizi')).countedMinutes(LegMode.walk), 12);
+      final other = await alternative(Plan.b);
+      expect(other.route?.editedByUser, isTrue);
+      expect(other.routeProfile, const RouteProfile(avoidFerries: true));
+      expect(other.countedMinutes(LegMode.walk), 40);
+    });
+
+    test('a route for stops that are no longer neighbours does not become '
+        'one', () async {
+      final leg = await legFrom('Uffizi');
+      await add('Pranzo');
+      await move((await legFrom('Duomo')).to.slotId, 1);
+
+      expect(
+        await addPlan(leg, LegMode.walk, route: edited(leg, LegMode.walk)),
+        isNull,
+      );
+      expect((await legsOfDay()).map((leg) => leg.legId), [null, null]);
+    });
+
+    group('a route calculated for a plan no longer in use', () {
+      test(
+        'is saved with that plan, and leaves alone the one in use',
+        () async {
+          final before = await legFrom('Uffizi');
+          await addPlan(
+            before,
+            LegMode.walk,
+            route: edited(before, LegMode.walk),
+          );
+          final read = await legFrom('Uffizi');
+          await use(Plan.b);
+
+          expect(await save(read, replaceEdited: true), isTrue);
+
+          final inUse = await legFrom('Uffizi');
+          expect(inUse.plan, Plan.b);
+          expect(inUse.countedMinutes(LegMode.walk), 40);
+          expect((await alternative(Plan.a)).route?.durationMin, 12);
+        },
+      );
+
+      test('is not saved once that plan was removed', () async {
+        await addPlan(await legFrom('Uffizi'), LegMode.walk);
+        await use(Plan.b);
+        final read = await legFrom('Uffizi');
+        await use(Plan.a);
+        await legs.deletePlan(read.legId!);
+
+        expect(await save(read), isFalse);
+        expect(await letters(), [Plan.a]);
+      });
+    });
+
+    test('follows the stops it links: another place makes its route to be '
+        'calculated again', () async {
+      final leg = await legFrom('Uffizi');
+      await addPlan(leg, LegMode.walk, route: edited(leg, LegMode.walk));
+      expect((await legFrom('Uffizi')).alternativeRoutes(_itinerary), [
+        isA<Route>(),
+      ]);
+
+      await stops.addPlan(
+        tripId: trip,
+        slotId: leg.to.slotId,
+        name: 'Piazza dei Miracoli',
+        place: _pisa,
+      );
+      await stops.setActivePlan(leg.to.slotId, Plan.b);
+
+      final elsewhere = await legFrom('Uffizi');
+      expect(elsewhere.alternatives, hasLength(1));
+      expect(elsewhere.alternativeRoutes(_itinerary), isEmpty);
+    });
+  });
+
   group('two devices', () {
     late SharedFolder folder;
+
     late Device phone;
     late Device laptop;
 

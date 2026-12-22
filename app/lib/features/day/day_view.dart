@@ -22,6 +22,7 @@ import '../../core/time/timezones.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../routes/day_routes.dart';
 import '../routes/edit_route_screen.dart';
+import '../routes/leg_plans_sheet.dart';
 import '../trips/timezone_picker_screen.dart';
 import '../trips/trip_list.dart';
 import '../trips/trip_plan.dart';
@@ -237,6 +238,10 @@ class DayViewState extends ConsumerState<DayView> {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final dayId = _dayId;
+    // What is being written in its details is saved first: a deleted stop
+    // takes no changes, and "Restore" brings the text back too.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await WidgetsBinding.instance.endOfFrame;
     await _run(() async {
       await (await _stops).deleteStop(stop.slotId);
       ref.invalidate(dayStopsProvider(dayId));
@@ -605,9 +610,16 @@ class DayViewState extends ConsumerState<DayView> {
                               tripId: widget.tripId,
                               dayId: _dayId,
                               leg: leg.leg,
-                              mode: leg.mode!,
+                              segment: segment,
                               // The leg starts from the stop before.
                               number: index,
+                            ),
+                            onOpenPlans: () => showLegPlans(
+                              context,
+                              tripId: widget.tripId,
+                              dayId: _dayId,
+                              leg: leg.leg,
+                              segment: segment,
                             ),
                           ),
                         if (widget.dragOntoDays) _draggable(stop, row) else row,
