@@ -47,6 +47,18 @@ void main() {
     expect(route.toJson(), json);
   });
 
+  test('the points of a route; none if its line cannot be read', () {
+    final points = Route.fromJson(routeJson()).points;
+    expect(points, hasLength(2));
+    expect(points.first.lat, closeTo(43.77, 0.01));
+    expect(points.last.lat, closeTo(43.32, 0.01));
+
+    for (final damaged in ['_onnrAo~~mT~m', 'not a line', '']) {
+      final route = Route.fromJson({...routeJson(), 'geometry': damaged});
+      expect(route.points, isEmpty, reason: damaged);
+    }
+  });
+
   test('lengths missing count zero; a profile missing values the default', () {
     final json = routeJson()
       ..remove('highwayM')

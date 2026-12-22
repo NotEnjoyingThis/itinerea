@@ -8,6 +8,7 @@ import '../../core/models/stop.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../trips/trip_providers.dart';
 import 'add_stop_sheet.dart';
+import 'leg_repository.dart';
 import 'place_details_actions.dart';
 import 'stop_detail_panel.dart';
 import 'stop_repository.dart';
@@ -27,7 +28,8 @@ Future<void> showPlans(
 
 /// The plans of a stop, A to D (F1.6): the one in use, the alternatives,
 /// and adding or removing one. A tap on a plan puts it in use and closes
-/// the sheet (flow FL2). A stop already visited asks before changing plan.
+/// the sheet (flow FL2). It asks before changing the plan of a stop already
+/// visited, and before leaving without its places a route edited by hand.
 class PlansSheet extends ConsumerWidget {
   /// Creates the plans of [stop].
   const PlansSheet({
@@ -97,7 +99,56 @@ class PlansSheet extends ConsumerWidget {
         );
         if (change != true) return;
       }
+      final edited = [
+        for (final leg
+            in container.read(dayLegsProvider(dayId)).value ?? const <DayLeg>[])
+          if (leg.losesEditedRoute(plan)) leg,
+      ];
+      bool? calculateAgain = false;
+      if (edited.isNotEmpty) {
+        if (!context.mounted) return;
+        calculateAgain = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            scrollable: true,
+            title: Text(l10n.planRouteEditedTitle),
+            content: Text(
+              l10n.planRouteEditedBody(
+                _letter(plan.plan),
+                _letter(current.plan),
+                edited.length,
+              ),
+            ),
+            actions: [
+              TextButton(
+                key: const Key('cancelPlanRoute'),
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(l10n.actionCancel),
+              ),
+              TextButton(
+                key: const Key('keepPlanRoute'),
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(l10n.planRouteEditedKeep(edited.length)),
+              ),
+              FilledButton(
+                key: const Key('recalculatePlanRoute'),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(l10n.legRouteRecalculate),
+              ),
+            ],
+          ),
+        );
+        if (calculateAgain == null) return;
+      }
       await (await stops()).setActivePlan(slotId, plan.plan);
+      if (calculateAgain) {
+        // Forgotten rather than asked again: the day calculates the new one
+        // also after a "Retry", or the next time it is opened.
+        final legs = await container.read(legRepositoryProvider.future);
+        for (final leg in edited) {
+          await legs.clearRoute(leg);
+        }
+      }
       refresh();
       navigator.pop();
     }

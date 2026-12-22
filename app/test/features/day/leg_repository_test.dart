@@ -723,6 +723,149 @@ void main() {
       });
     });
 
+    group('edited by hand:', () {
+      const signoria = Coordinates(lat: 43.76969, lon: 11.25576);
+      const own = RouteProfile(avoidTolls: true);
+
+      Future<bool> saveEdited(
+        DayLeg leg, {
+        List<Coordinates> waypoints = const [signoria],
+        RouteProfile? profile,
+      }) => legs.saveEditedRoute(
+        tripId: trip,
+        dayId: day,
+        leg: leg,
+        route: leg.routeOf(
+          calculation,
+          mode: LegMode.walk,
+          provider: 'valhalla-fossgis',
+          now: DateTime.utc(2026, 12, 22, 10),
+          waypoints: waypoints,
+        ),
+        profile: profile,
+      );
+
+      test('is saved with its waypoints and the preferences of the leg, in '
+          'place of the route saved before', () async {
+        await addTwo();
+
+        expect(await saveEdited(await legFrom('Uffizi'), profile: own), isTrue);
+
+        final leg = await legFrom('Uffizi');
+        expect(leg.route?.editedByUser, isTrue);
+        final point = leg.route!.waypoints.single;
+        expect((point.lat, point.lon), (signoria.lat, signoria.lon));
+        expect(leg.routeProfile, own);
+        expect(leg.routeFit(LegMode.walk), RouteFit.fits);
+      });
+
+      test('without waypoints it is again the one the service proposes, and '
+          'the leg follows the trip again', () async {
+        await addTwo();
+        await saveEdited(await legFrom('Uffizi'), profile: own);
+
+        expect(
+          await saveEdited(await legFrom('Uffizi'), waypoints: const []),
+          isTrue,
+        );
+
+        final leg = await legFrom('Uffizi');
+        expect(leg.route?.editedByUser, isFalse);
+        expect(leg.route?.waypoints, isEmpty);
+        expect(leg.routeProfile, isNull);
+      });
+
+      test('nothing is saved, not even the preferences, if the leg changed '
+          'meanwhile', () async {
+        await addTwo();
+        final read = await legFrom('Uffizi');
+        await setMode(read, LegMode.bike);
+
+        expect(await saveEdited(read, profile: own), isFalse);
+
+        final leg = await legFrom('Uffizi');
+        expect(leg.route?.editedByUser, isFalse);
+        expect(leg.routeProfile, isNull);
+      });
+
+      test('is lost by a plan in another place, not by one in the same '
+          'place', () async {
+        await addTwo();
+        final before = await legFrom('Uffizi');
+        final duomo = before.to.slotId;
+        for (final (name, place) in [
+          ('Piazza dei Miracoli', _pisa),
+          ('Gelato in piazza', _duomo),
+        ]) {
+          await stops.addPlan(
+            tripId: trip,
+            slotId: duomo,
+            name: name,
+            place: place,
+          );
+        }
+        final plans = await stops.plansOf(duomo);
+        // A route of the service is calculated again without asking.
+        expect(plans.any(before.losesEditedRoute), isFalse);
+
+        await saveEdited(before);
+
+        final leg = await legFrom('Uffizi');
+        expect(
+          [
+            for (final plan in plans)
+              if (leg.losesEditedRoute(plan)) plan.name,
+          ],
+          ['Piazza dei Miracoli'],
+        );
+        // In use, the plan elsewhere has nothing more to lose.
+        await stops.setActivePlan(duomo, Plan.b);
+        final elsewhere = await legFrom('Uffizi');
+        expect(plans.any(elsewhere.losesEditedRoute), isFalse);
+      });
+    });
+
+    test(
+      'is forgotten, edited by hand or not; the rest of the leg stays',
+      () async {
+        await addTwo();
+        final before = await legFrom('Uffizi');
+        // Never saved: nothing to forget.
+        await legs.clearRoute(DayLeg(from: before.from, to: before.to));
+
+        await legs.setMode(
+          tripId: trip,
+          dayId: day,
+          leg: before,
+          mode: LegMode.bike,
+        );
+        final leg = await legFrom('Uffizi');
+        await legs.saveRoute(
+          tripId: trip,
+          dayId: day,
+          leg: leg,
+          route: leg.routeOf(
+            const RouteCalculation(
+              geometry: '',
+              durationMin: 12,
+              distanceM: 3000,
+            ),
+            mode: LegMode.bike,
+            provider: 'valhalla-fossgis',
+            now: DateTime.utc(2026, 12, 22),
+            waypoints: [_pisa.coordinates!],
+          ),
+        );
+        final saved = await legFrom('Uffizi');
+        expect(saved.route!.editedByUser, isTrue);
+
+        await legs.clearRoute(saved);
+        final after = await legFrom('Uffizi');
+        expect(after.route, isNull);
+        expect(after.chosenMode, LegMode.bike);
+      },
+    );
+
     test('that cannot be read counts as none', () async {
       await addTwo();
       final id = (await legFrom('Uffizi')).legId!;

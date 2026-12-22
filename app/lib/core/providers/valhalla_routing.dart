@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:convert';
 
 import '../models/place.dart';
@@ -50,6 +51,9 @@ class ValhallaRouting implements RoutingProvider {
   final Throttle _throttle;
   // The last answers, oldest first, by request.
   final _recent = <String, RouteCalculation>{};
+  // The requests under way: the day and the screen that edits a route may
+  // ask for the same leg at the same time.
+  final _asking = <String, Future<RouteCalculation>>{};
 
   @override
   final Uri baseUrl;
@@ -66,6 +70,7 @@ class ValhallaRouting implements RoutingProvider {
     required Coordinates to,
     required LegMode mode,
     RouteProfile profile = const RouteProfile(),
+    List<Coordinates> waypoints = const [],
   }) async {
     final costing = switch (mode) {
       LegMode.walk => 'pedestrian',
@@ -81,7 +86,15 @@ class ValhallaRouting implements RoutingProvider {
       if (applied.avoidTolls) 'use_tolls': 0,
       if (applied.avoidFerries) 'use_ferry': 0,
     };
-    final fastest = await _ask(from, to, costing, options);
+    // A "via" point is passed through, turning round if need be, and adds
+    // no leg to the answer; a "through" one forbids turning round, and a
+    // point on a dead end, or on the other carriageway, would give no route.
+    final locations = [
+      _location(from, 'break'),
+      for (final point in waypoints) _location(point, 'via'),
+      _location(to, 'break'),
+    ];
+    final fastest = await _ask(locations, costing, options);
     if (applied.preference != RoutePreference.curvy) return fastest;
 
     // The fastest route first, to say what the bends cost. An instance
@@ -89,7 +102,7 @@ class ValhallaRouting implements RoutingProvider {
     // request, the fastest one is kept, and the leg says so.
     final RouteCalculation curvy;
     try {
-      curvy = await _ask(from, to, costing, {...options, 'use_curvature': 1});
+      curvy = await _ask(locations, costing, {...options, 'use_curvature': 1});
     } on Exception {
       return fastest;
     }
@@ -108,13 +121,12 @@ class ValhallaRouting implements RoutingProvider {
 
   /// One request to Valhalla, or its answer kept in memory.
   Future<RouteCalculation> _ask(
-    Coordinates from,
-    Coordinates to,
+    List<Map<String, Object?>> locations,
     String costing,
     Map<String, Object> options,
   ) async {
     final request = jsonEncode({
-      'locations': [_location(from), _location(to)],
+      'locations': locations,
       'costing': costing,
       if (options.isNotEmpty) 'costing_options': {costing: options},
       'directions_type': 'maneuvers',
@@ -122,7 +134,13 @@ class ValhallaRouting implements RoutingProvider {
     });
     final known = _recent.remove(request);
     if (known != null) return _recent[request] = known;
+    return _asking[request] ??= _send(request).whenComplete(() {
+      unawaited(_asking.remove(request));
+    });
+  }
 
+  /// Sends [request] when its turn comes, and keeps its answer.
+  Future<RouteCalculation> _send(String request) async {
     final uri = baseUrl
         .resolve('route')
         .replace(queryParameters: {'json': request});
@@ -227,11 +245,11 @@ class ValhallaRouting implements RoutingProvider {
     }
   }
 
-  static Map<String, Object?> _location(Coordinates at) => {
+  static Map<String, Object?> _location(Coordinates at, String type) => {
     // About a metre: enough to start on the right road (PRD 13.1).
     'lat': (at.lat * 1e5).round() / 1e5,
     'lon': (at.lon * 1e5).round() / 1e5,
-    'type': 'break',
+    'type': type,
   };
 
   static bool _plausible(num value, num limit) =>

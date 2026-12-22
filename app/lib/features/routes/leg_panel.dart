@@ -20,6 +20,7 @@ import '../day/stop_detail_panel.dart' show formatDuration;
 import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import 'day_routes.dart';
+import 'edit_route_screen.dart';
 import 'route_preferences.dart';
 
 /// Details of a leg (S05): its means, its calculated route (F1.5), its
@@ -28,7 +29,8 @@ import 'route_preferences.dart';
 ///
 /// Shown as a panel from the bottom on phones and beside the day on wide
 /// screens, like the details of a stop (PRD 7.1).
-// TODO(M4 F1.5): alternatives and "Edit route" (step 5), "Open in…" (step 7).
+// TODO(M4 F1.6): alternatives (step 5b).
+// TODO(M4 F1.12): "Open in…" (step 7).
 class LegPanel extends ConsumerWidget {
   /// Creates the details of the leg from [fromSlotId] to [toSlotId] of
   /// [dayId], a day of [segment].
@@ -72,9 +74,10 @@ class LegPanel extends ConsumerWidget {
         .value
         ?.where((candidate) => candidate.id == dayId)
         .firstOrNull;
+    final stops = ref.watch(dayStopsProvider(dayId)).value ?? const [];
     final scheduled =
         scheduleDay(
-              stops: ref.watch(dayStopsProvider(dayId)).value ?? const [],
+              stops: stops,
               date: day?.date,
               dayStart: day?.startTime,
               legs: ref.watch(dayLegsProvider(dayId)).value ?? const [],
@@ -237,13 +240,23 @@ class LegPanel extends ConsumerWidget {
               onRecalculate: () =>
                   ref.read(routes.notifier).recalculate(leg, mode),
               onUseCalculated: () => change((legs) => legs.clearDuration(leg)),
+              onEdit: () => openEditRoute(
+                context,
+                tripId: tripId,
+                dayId: dayId,
+                leg: leg,
+                mode: mode,
+                number:
+                    stops.indexWhere((stop) => stop.slotId == fromSlotId) + 1,
+              ),
             ),
           ],
           if (mode == LegMode.car || mode == LegMode.motorbike) ...[
             const SizedBox(height: 20),
             LegRoutePreferences(
               key: const Key('legRoutePreferences'),
-              leg: leg,
+              own: leg.routeProfile,
+              trip: leg.tripProfile,
               mode: mode!,
               onChange: (profile) => change(
                 (legs) => legs.setRouteProfile(
@@ -347,6 +360,7 @@ class _RouteSection extends StatelessWidget {
     required this.status,
     required this.onRecalculate,
     required this.onUseCalculated,
+    required this.onEdit,
     super.key,
   });
 
@@ -361,6 +375,9 @@ class _RouteSection extends StatelessWidget {
 
   /// Removes the duration entered by hand.
   final VoidCallback onUseCalculated;
+
+  /// Opens the screen where the route is edited (S07).
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -378,8 +395,11 @@ class _RouteSection extends StatelessWidget {
     final status = this.status;
     final calculating = status == LegRouteStatus.calculating;
     final problem = status == null ? null : legRouteProblem(l10n, status, mode);
-    final outdated =
-        route != null && (route.editedByUser || route.isOldAt(DateTime.now()));
+    final edited = route != null && route.editedByUser;
+    // Only the user replaces a route edited by hand: "Recalculate" gives the
+    // proposed one, "Edit route" keeps its waypoints.
+    final editedStale = edited && !current;
+    final outdated = route != null && (edited || route.isOldAt(DateTime.now()));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -403,12 +423,24 @@ class _RouteSection extends StatelessWidget {
             WarningLine(problem)
           else if (!current)
             Text(
-              fit == RouteFit.stale
+              editedStale
+                  ? l10n.legRouteEditedStale
+                  : fit == RouteFit.stale
                   ? l10n.legRouteToRecalculate
                   : l10n.legRouteToCalculate,
               style: quiet,
             ),
           if (current) ...[
+            if (edited)
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  HonestyLabel(l10n.legRouteEdited),
+                  Text(l10n.legRouteWaypoints(route.waypoints.length)),
+                ],
+              ),
             if (fit == RouteFit.otherPreferences && !calculating)
               HonestyLabel(l10n.legRouteToRecalculate),
             Text(l10n.legRouteDistance(formatDistance(l10n, route.distanceM))),
@@ -432,24 +464,25 @@ class _RouteSection extends StatelessWidget {
           Wrap(
             spacing: 8,
             children: [
-              if (!calculating && (problem != null || !current))
-                TextButton(
-                  key: const Key('legRouteRetry'),
-                  onPressed: onRecalculate,
-                  child: Text(l10n.retry),
-                )
-              else if (!calculating && (route?.curvyMissing ?? false))
-                TextButton(
-                  key: const Key('legRouteCurvyRetry'),
-                  onPressed: onRecalculate,
-                  child: Text(l10n.legRouteCurvyRetry),
-                )
-              else if (!calculating && outdated)
-                TextButton(
-                  key: const Key('legRouteRecalculate'),
-                  onPressed: onRecalculate,
-                  child: Text(l10n.legRouteRecalculate),
-                ),
+              if (!calculating)
+                if (problem != null || (!current && !editedStale))
+                  TextButton(
+                    key: const Key('legRouteRetry'),
+                    onPressed: onRecalculate,
+                    child: Text(l10n.retry),
+                  )
+                else if (current && !edited && route.curvyMissing)
+                  TextButton(
+                    key: const Key('legRouteCurvyRetry'),
+                    onPressed: onRecalculate,
+                    child: Text(l10n.legRouteCurvyRetry),
+                  )
+                else if (outdated)
+                  TextButton(
+                    key: const Key('legRouteRecalculate'),
+                    onPressed: onRecalculate,
+                    child: Text(l10n.legRouteRecalculate),
+                  ),
               if (current && leg.manualDuration != ManualDuration.none)
                 TextButton(
                   key: const Key('legRouteUseCalculated'),
@@ -457,6 +490,13 @@ class _RouteSection extends StatelessWidget {
                   child: Text(l10n.legRouteUseCalculated),
                 ),
             ],
+          ),
+          const SizedBox(height: 4),
+          FilledButton.icon(
+            key: const Key('legEditRoute'),
+            onPressed: onEdit,
+            icon: const Icon(Icons.edit_road_rounded),
+            label: Text(l10n.screenEditRoute),
           ),
         ],
       ],

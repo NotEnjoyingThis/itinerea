@@ -5,8 +5,9 @@
 // one; typing is not counted. T1: the frequent actions take at most 3.
 //
 // FL1 is 2 taps in M3: the "+" menu with three choices comes with expenses
-// and bookings (M5), and then FL1 is 3 taps as planned. FL9 on a desktop is
-// one drag of the stop onto a day, and no tap (M4).
+// and bookings (M5), and then FL1 is 3 taps as planned. FL7 is 3 taps and a
+// drag from the details of the leg, 2 and a drag with "Route" on its row
+// (M4). FL9 on a desktop is one drag of the stop onto a day, and no tap (M4).
 
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -14,7 +15,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
+import 'package:itinerea/core/models/place.dart';
+import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/leg_row.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
@@ -24,6 +28,7 @@ import 'package:material_ui/material_ui.dart';
 import '../support/fake_transport.dart';
 import '../support/osm_samples.dart';
 import '../support/test_app.dart';
+import '../support/valhalla_samples.dart';
 
 /// Counts the taps of a flow.
 class _Taps {
@@ -32,7 +37,7 @@ class _Taps {
   final WidgetTester _tester;
   int count = 0;
 
-  /// Drags with the mouse, which are not taps.
+  /// Drags, which are not taps.
   int drags = 0;
 
   Future<void> key(String key) async {
@@ -60,6 +65,17 @@ class _Taps {
       await _tester.pump(const Duration(milliseconds: 16));
     }
     await gesture.up();
+    await _tester.pumpAndSettle();
+  }
+
+  /// Drags the widget with [key] by [offset] with a finger.
+  Future<void> dragBy(String key, Offset offset) async {
+    drags++;
+    await _tester.timedDrag(
+      find.byKey(Key(key)),
+      offset,
+      const Duration(milliseconds: 200),
+    );
     await _tester.pumpAndSettle();
   }
 
@@ -120,7 +136,11 @@ void main() {
     await pumpItinerea(
       tester,
       database: database,
-      transport: FakeTransport(osmServices()),
+      transport: FakeTransport(
+        (uri) => uri.path.endsWith('/route')
+            ? valhallaAnswer(seconds: 3600, km: 60)
+            : osmServices()(uri),
+      ),
     );
     await tapKey(tester, 'trip-${tripId.value}');
     return _Taps(tester);
@@ -195,6 +215,68 @@ void main() {
   });
 
   group('flows of M4 (PRD 7.5, T1)', () {
+    Future<DayLeg> storedLeg() async {
+      final store = await EntityStore.open(database);
+      final stops = await StopRepository(store).stopsOfDay(days.last);
+      return (await LegRepository(store).legsOfDay(days.last, stops)).single;
+    }
+
+    /// Opens the second day, with a leg by car from Florence to Siena whose
+    /// route is calculated. Returns the key of the leg.
+    Future<(_Taps, String)> openDayWithRoute(WidgetTester tester) async {
+      final store = await EntityStore.open(database);
+      for (final (name, at) in const [
+        ('Firenze', Coordinates(lat: 43.7696, lon: 11.2558)),
+        ('Siena', Coordinates(lat: 43.3188, lon: 11.3308)),
+      ]) {
+        await StopRepository(store).addStop(
+          tripId: tripId,
+          dayId: days.last,
+          name: name,
+          place: PlaceSnapshot(name: name, coordinates: at),
+        );
+      }
+      await LegRepository(store).setMode(
+        tripId: tripId,
+        dayId: days.last,
+        leg: await storedLeg(),
+        mode: LegMode.car,
+      );
+      final taps = await openDay(tester);
+      await tapKey(tester, 'day-2');
+      final leg = await storedLeg();
+      expect(leg.route?.durationMin, 60);
+      expect(leg.route?.editedByUser, isFalse);
+      return (taps, '${leg.from.slotId.value}-${leg.to.slotId.value}');
+    }
+
+    testWidgets('FL7: change the route of a leg from its details, 3 taps and '
+        'a drag', (tester) async {
+      final (taps, leg) = await openDayWithRoute(tester);
+
+      await taps.key('leg-$leg');
+      await taps.key('legEditRoute');
+      await taps.dragBy('editRouteHandle-0', const Offset(60, 0));
+      await taps.key('editRouteSave');
+
+      expect((taps.count, taps.drags), (3, 1));
+      final route = (await storedLeg()).route!;
+      expect((route.editedByUser, route.waypoints.length), (true, 1));
+    });
+
+    testWidgets('FL7: with "Route" on the row, 2 taps and a drag', (
+      tester,
+    ) async {
+      final (taps, leg) = await openDayWithRoute(tester);
+
+      await taps.key('legEditRoute-$leg');
+      await taps.dragBy('editRouteHandle-0', const Offset(60, 0));
+      await taps.key('editRouteSave');
+
+      expect((taps.count, taps.drags), (2, 1));
+      expect((await storedLeg()).route!.editedByUser, isTrue);
+    });
+
     testWidgets('FL9 on a desktop: drag a stop onto a day, no tap', (
       tester,
     ) async {
@@ -214,7 +296,6 @@ void main() {
       ('FL4: open the ticket while travelling, 1 tap', 'M5 – F1.8'),
       ('FL5: navigate to the next stop, 1 tap', 'M4 – F1.12'),
       ('FL6: import a booking, 3 taps', 'Fase 2 – F2.3'),
-      ('FL7: change the route of a leg, 3 taps and a drag', 'M4 – F1.5'),
     ]) {
       test(flow, () {}, skip: milestone);
     }

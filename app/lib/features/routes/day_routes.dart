@@ -36,7 +36,8 @@ enum LegRouteStatus {
   /// The service failed: a duration by hand, or "Retry".
   failed;
 
-  static LegRouteStatus _of(RouteFailureKind kind) => switch (kind) {
+  /// The status of a leg whose route could not be calculated, for [kind].
+  static LegRouteStatus of(RouteFailureKind kind) => switch (kind) {
     RouteFailureKind.tooLong => tooLong,
     RouteFailureKind.unconnected => unconnected,
     RouteFailureKind.noRoadNearby => noRoadNearby,
@@ -140,6 +141,22 @@ class DayRoutes extends Notifier<DayRoutesState> {
     retry();
   }
 
+  /// Leaves the route of [leg] to the user, who is saving one (S07): an
+  /// earlier failure no longer counts, and an answer still to come for
+  /// "Recalculate" does not replace it.
+  void leaveToUser(DayLeg leg) {
+    bool ofLeg(RouteRequest request) =>
+        request.fromSlotId == leg.from.slotId &&
+        request.toSlotId == leg.to.slotId;
+    for (final requests in [_tried, _stopped, _asked]) {
+      requests.removeWhere(ofLeg);
+    }
+    state = DayRoutesState(
+      statuses: {...state.statuses}..removeWhere((one, _) => ofLeg(one)),
+      stoppedBy: state.stoppedBy,
+    );
+  }
+
   void _hide() => _hidden = true;
 
   void _show() {
@@ -235,7 +252,8 @@ class DayRoutes extends Notifier<DayRoutesState> {
           now: DateTime.now(),
           profile: request.profile,
         ),
-        replaceEdited: asked,
+        // Not one the user saved meanwhile ([leaveToUser]).
+        replaceEdited: asked && _tried.contains(request),
       );
       if (_closed) return;
       // Saved, the route fits until the leg changes: if it comes back to
@@ -247,7 +265,7 @@ class DayRoutes extends Notifier<DayRoutesState> {
       ref.invalidate(dayLegsProvider(day.dayId));
       return;
     } on RouteFailure catch (error) {
-      failure = LegRouteStatus._of(error.kind);
+      failure = LegRouteStatus.of(error.kind);
     } on ServiceFailure catch (error) {
       if (error.kind == ServiceFailureKind.badResponse) {
         failure = LegRouteStatus.failed;
@@ -261,7 +279,7 @@ class DayRoutes extends Notifier<DayRoutesState> {
       // The route could not be saved: as a failed service, "Retry".
       failure = LegRouteStatus.failed;
     }
-    if (_closed) return;
+    if (_closed || !_tried.contains(request)) return;
     state = DayRoutesState(
       statuses: {...state.statuses, request: failure},
       stoppedBy: state.stoppedBy,

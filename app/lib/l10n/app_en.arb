@@ -128,7 +128,7 @@
   },
   "screenEditRoute": "Edit route",
   "@screenEditRoute": {
-    "description": "Name of screen S07: the route with draggable points on the map. Short, it is a title."
+    "description": "Main button of the details of a leg: it opens the screen where the route is edited, with draggable points on the map."
   },
   "screenBudget": "Budget",
   "@screenBudget": {
@@ -1381,7 +1381,7 @@
   },
   "legRoute": "Route",
   "@legRoute": {
-    "description": "Heading of the section of the details of a leg about its calculated route."
+    "description": "Heading of the section of the details of a leg about its calculated route. Also the button on the row of a leg that opens the editing of its route: short."
   },
   "legRouteCalculating": "Calculating the route…",
   "@legRouteCalculating": {
@@ -1697,6 +1697,196 @@
   "mapTripLabel": "Map of the trip, {count, plural, =0{no stops} =1{1 stop} other{{count} stops}}",
   "@mapTripLabel": {
     "description": "Screen readers: the map, showing every day of the trip and how many stops are on it.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "legEditRoute": "Edit the route from {from} to {to}",
+  "@legEditRoute": {
+    "description": "Screen readers: the \"Route\" button on the row of a leg. It opens the screen where the route is edited.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Florence"
+      },
+      "to": {
+        "type": "String",
+        "example": "Siena"
+      }
+    }
+  },
+  "legRouteEdited": "Edited by hand",
+  "@legRouteEdited": {
+    "description": "Honesty label of a route the user made pass through points of their own."
+  },
+  "legRouteWaypoints": "{count, plural, =1{1 waypoint} other{{count} waypoints}}",
+  "@legRouteWaypoints": {
+    "description": "How many points the user made a route pass through.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "legRouteEditedStale": "Route edited by hand for other stops or another means: it is not calculated again by itself",
+  "@legRouteEditedStale": {
+    "description": "Details of a leg: its saved route was edited by hand, and the stops or the means changed since. Two buttons follow: \"Calculate again\" loses the waypoints, \"Edit route\" keeps them."
+  },
+  "mapFrameRoute": "Fit the route",
+  "@mapFrameRoute": {
+    "description": "Button of the map (tooltip and screen readers): move the map so that the whole route being edited is in view."
+  },
+  "editRouteMapLabel": "Map of the route from {from} to {to}",
+  "@editRouteMapLabel": {
+    "description": "Screen readers: the map of the screen where a route is edited.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Florence"
+      },
+      "to": {
+        "type": "String",
+        "example": "Siena"
+      }
+    }
+  },
+  "editRouteHint": "Drag the route or its points. You can also tap the map and choose \"Go through here\".",
+  "@editRouteHint": {
+    "description": "How to edit a route, under its figures. The words in quotes are the text of editRoutePassHere."
+  },
+  "editRoutePassHere": "Go through here",
+  "@editRoutePassHere": {
+    "description": "Button that appears on the map where the user tapped: the route passes through that point."
+  },
+  "editRouteAddHere": "Add point here",
+  "@editRouteAddHere": {
+    "description": "Button under the crosshair at the centre of the map: the route passes through the centre of the map."
+  },
+  "editRouteWaypoint": "Waypoint {number} of {count}",
+  "@editRouteWaypoint": {
+    "description": "Screen readers: a point of the route on the map, in order from the first stop. It opens a menu.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "editRouteRemoveWaypoint": "Remove the waypoint",
+  "@editRouteRemoveWaypoint": {
+    "description": "Menu of a point of the route on the map."
+  },
+  "editRouteMaxWaypoints": "{count, plural, =1{At most 1 waypoint} other{At most {count} waypoints}}",
+  "@editRouteMaxWaypoints": {
+    "description": "Shown on the map in place of \"Add point here\" when the route has as many points as it can have.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "editRouteUndo": "Undo the last change",
+  "@editRouteUndo": {
+    "description": "Button that goes back one change of the route, again and again down to the route the screen opened with."
+  },
+  "editRouteReset": "Restore the proposed route",
+  "@editRouteReset": {
+    "description": "Button that removes every point of the user: the route is again the one the routing service proposes. It can be undone."
+  },
+  "editRouteNoConnection": "Route not calculated: no connection.",
+  "@editRouteNoConnection": {
+    "description": "Screen where a route is edited: the change needs the routing service. A Retry button follows."
+  },
+  "editRouteBusy": "Route not calculated: the service is busy. Try again shortly.",
+  "@editRouteBusy": {
+    "description": "Screen where a route is edited: the routing service asks to slow down. A Retry button follows."
+  },
+  "editRouteTooLong": "Route too long for the service: remove a waypoint or add a stop in between",
+  "@editRouteTooLong": {
+    "description": "The routing service does not calculate routes this long for this means; the route has points of the user."
+  },
+  "editRouteUnconnected": "{mode, select, walk{No way on foot between the stops and the waypoints: they are in areas that are not connected} car{No way by car between the stops and the waypoints: they are in areas that are not connected} motorbike{No way by motorbike between the stops and the waypoints: they are in areas that are not connected} bike{No way by bicycle between the stops and the waypoints: they are in areas that are not connected} other{No way between the stops and the waypoints: they are in areas that are not connected}}",
+  "@editRouteUnconnected": {
+    "description": "The routing service found the stops and the points of the user in areas with no link for the means, such as an island. The mode is the means: walk, car, motorbike or bike.",
+    "placeholders": {
+      "mode": {
+        "type": "String",
+        "example": "car"
+      }
+    }
+  },
+  "editRouteNoRoadNearby": "{mode, select, walk{No path on foot near a stop or a waypoint: move it} car{No road for cars near a stop or a waypoint: move it} motorbike{No road for motorbikes near a stop or a waypoint: move it} bike{No road for bicycles near a stop or a waypoint: move it} other{No road near a stop or a waypoint: move it}}",
+  "@editRouteNoRoadNearby": {
+    "description": "The routing service found no road for the means near a stop or a point of the user: it is to be moved. The mode is the means: walk, car, motorbike or bike.",
+    "placeholders": {
+      "mode": {
+        "type": "String",
+        "example": "car"
+      }
+    }
+  },
+  "editRouteNoRoute": "{mode, select, walk{No route on foot through these points} car{No route by car through these points} motorbike{No route by motorbike through these points} bike{No route by bicycle through these points} other{No route through these points}}",
+  "@editRouteNoRoute": {
+    "description": "The routing service found no route for the means through the points of the user. The mode is the means: walk, car, motorbike or bike.",
+    "placeholders": {
+      "mode": {
+        "type": "String",
+        "example": "car"
+      }
+    }
+  },
+  "editRouteFailed": "The route cannot be calculated now.",
+  "@editRouteFailed": {
+    "description": "Screen where a route is edited: the routing service failed with another error. A Retry button follows."
+  },
+  "editRouteLegChanged": "The leg changed meanwhile: the route was not saved. Close and open it again.",
+  "@editRouteLegChanged": {
+    "description": "After \"Save\" in the screen where a route is edited: the stops, their places or the means are no longer those the route was calculated for."
+  },
+  "editRouteLeaveTitle": "Leave without saving?",
+  "@editRouteLeaveTitle": {
+    "description": "Title of the question asked when the user closes the screen with changes to the route not saved."
+  },
+  "editRouteLeaveBody": "Your changes to the route are not saved.",
+  "@editRouteLeaveBody": {
+    "description": "Question asked when the user closes the screen with changes to the route not saved."
+  },
+  "editRouteStay": "Keep editing",
+  "@editRouteStay": {
+    "description": "Answer to the question asked before leaving the changes to a route: stay on the screen."
+  },
+  "editRouteLeave": "Leave",
+  "@editRouteLeave": {
+    "description": "Answer to the question asked before leaving the changes to a route: close the screen without saving them."
+  },
+  "planRouteEditedTitle": "Route edited by hand",
+  "@planRouteEditedTitle": {
+    "description": "Title of the question asked before a change of plan that leaves a route edited by hand without its places."
+  },
+  "planRouteEditedBody": "{count, plural, =1{Plan {letter} is in another place: the route you edited by hand does not reach it. If you keep it, it counts again with plan {current}. If you calculate it again, your waypoints are lost.} other{Plan {letter} is in another place: the {count} routes you edited by hand do not reach it. If you keep them, they count again with plan {current}. If you calculate them again, your waypoints are lost.}}",
+  "@planRouteEditedBody": {
+    "description": "Question asked before a change from plan [current], in use, to plan [letter]: [count] routes next to the stop, 1 or 2, were edited by hand and would no longer link its place.",
+    "placeholders": {
+      "letter": {
+        "type": "String",
+        "example": "B"
+      },
+      "current": {
+        "type": "String",
+        "example": "A"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "planRouteEditedKeep": "{count, plural, =1{Keep the route} other{Keep the routes}}",
+  "@planRouteEditedKeep": {
+    "description": "Answer to the question asked before a change of plan: the routes edited by hand stay as they are.",
     "placeholders": {
       "count": {
         "type": "int"

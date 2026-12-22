@@ -21,6 +21,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/time/timezones.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../routes/day_routes.dart';
+import '../routes/edit_route_screen.dart';
 import '../trips/timezone_picker_screen.dart';
 import '../trips/trip_list.dart';
 import '../trips/trip_plan.dart';
@@ -599,6 +600,15 @@ class DayViewState extends ConsumerState<DayView> {
                                 widget.selectedLeg ==
                                 (leg.leg.from.slotId, leg.leg.to.slotId),
                             onTap: () => widget.onOpenLeg(leg.leg),
+                            onEditRoute: () => openEditRoute(
+                              context,
+                              tripId: widget.tripId,
+                              dayId: _dayId,
+                              leg: leg.leg,
+                              mode: leg.mode!,
+                              // The leg starts from the stop before.
+                              number: index,
+                            ),
                           ),
                         if (widget.dragOntoDays) _draggable(stop, row) else row,
                       ],

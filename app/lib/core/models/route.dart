@@ -248,7 +248,6 @@ class RouteCalculation {
 /// ones it was calculated for; another stop in the same place keeps it
 /// (F1.5). A route calculated again replaces the old one whole, unknown keys
 /// included: they described another way.
-// TODO(M4 F1.5): editing, with waypoints (step 5).
 class Route {
   /// Creates a route.
   const Route({
@@ -377,8 +376,18 @@ class Route {
   /// Means the route was calculated for.
   final LegMode mode;
 
-  /// The way, as a polyline of precision 6 ([decodePolyline6]).
+  /// The way, as a polyline of precision 6 ([points]).
   final String geometry;
+
+  /// The points of the way, read again at every call; none if [geometry]
+  /// cannot be read (damaged data).
+  List<Coordinates> get points {
+    try {
+      return decodePolyline6(geometry);
+    } on FormatException {
+      return const [];
+    }
+  }
 
   /// Calculated duration in minutes, without traffic: an estimate (T4).
   final int durationMin;

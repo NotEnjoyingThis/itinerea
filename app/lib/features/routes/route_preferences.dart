@@ -7,7 +7,6 @@ import '../../core/models/ids.dart';
 import '../../core/models/route.dart';
 import '../../core/models/stop.dart';
 import '../../l10n/generated/app_localizations.dart';
-import '../day/leg_repository.dart';
 import '../trips/trip_list.dart';
 import '../trips/trip_providers.dart';
 
@@ -114,18 +113,23 @@ class TripRoutePreferences extends ConsumerWidget {
 /// the trip, or its own once one changes, until "Same as the trip".
 /// "Curvy" is for motorbikes only: by car it comes with F3.4.
 class LegRoutePreferences extends StatelessWidget {
-  /// Creates the preferences of [leg], travelled by [mode].
+  /// Creates the preferences of a leg travelled by [mode]: its [own], or
+  /// those of the [trip].
   const LegRoutePreferences({
-    required this.leg,
+    required this.own,
+    required this.trip,
     required this.mode,
     required this.onChange,
     super.key,
   });
 
-  /// The leg.
-  final DayLeg leg;
+  /// Preferences of the leg only; null: those of the trip.
+  final RouteProfile? own;
 
-  /// Its means: car or motorbike.
+  /// Preferences of the trip.
+  final RouteProfile trip;
+
+  /// The means of the leg: car or motorbike.
   final LegMode mode;
 
   /// Saves the preferences of the leg; null: those of the trip again.
@@ -138,7 +142,7 @@ class LegRoutePreferences extends StatelessWidget {
     final quiet = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final profile = leg.profile;
+    final profile = own ?? trip;
     final motorbike = mode == LegMode.motorbike;
     final curvy = motorbike && profile.preference == RoutePreference.curvy;
 
@@ -210,7 +214,7 @@ class LegRoutePreferences extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 4),
-        if (leg.routeProfile == null)
+        if (own == null)
           Text(
             l10n.routePreferencesOfTrip,
             key: const Key('routePreferencesOfTrip'),

@@ -34,14 +34,15 @@ DayStop _stop(String name, [Coordinates? at]) => DayStop(
   place: at == null ? null : PlaceSnapshot(name: name, coordinates: at),
 );
 
-/// The leg from [from] to [to], with a route on foot calculated with
-/// [profile] if [routed].
+/// The leg from [from] to [to], with a route on foot along [geometry],
+/// calculated with [profile], if [routed].
 DayLeg _leg(
   DayStop from,
   DayStop to, {
   bool routed = false,
   LegMode? chosen,
   RouteProfile? profile,
+  String geometry = _geometry,
 }) {
   final leg = DayLeg(from: from, to: to, chosenMode: chosen);
   if (!routed) return leg;
@@ -50,11 +51,7 @@ DayLeg _leg(
     to: to,
     chosenMode: chosen,
     route: leg.routeOf(
-      const RouteCalculation(
-        geometry: _geometry,
-        durationMin: 12,
-        distanceM: 900,
-      ),
+      RouteCalculation(geometry: geometry, durationMin: 12, distanceM: 900),
       mode: LegMode.walk,
       provider: 'valhalla-fossgis',
       now: DateTime.utc(2026, 12, 18, 10),
@@ -137,6 +134,20 @@ void main() {
       expect(line.route, isTrue);
       expect(_latLon(line.points), _latLon(decodePolyline6(_geometry)));
       expect((line.from, line.to), (uffizi.slotId, duomo.slotId));
+    });
+
+    test('a saved route that cannot be read is drawn straight', () {
+      final uffizi = _stop('Uffizi', _uffizi);
+      final duomo = _stop('Duomo', _duomo);
+      final day = _day(
+        1,
+        [uffizi, duomo],
+        legs: [_leg(uffizi, duomo, routed: true, geometry: 'damaged')],
+      );
+
+      final line = day.lines.single;
+      expect(line.route, isFalse);
+      expect(_latLon(line.points), _latLon([_uffizi, _duomo]));
     });
 
     test('a route calculated with other preferences is still drawn', () {

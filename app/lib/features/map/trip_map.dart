@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import 'dart:math' show max;
+import 'dart:async';
+import 'dart:math' show max, min;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,7 +19,9 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/window_size.dart';
 import '../../core/widgets/honesty_label.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../day/leg_repository.dart';
 import '../day/stop_repository.dart';
+import '../routes/route_edit.dart';
 import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import '../trips/trip_repository.dart';
@@ -68,6 +72,177 @@ final baseMapProvider = FutureProvider.autoDispose.family<BaseMap, bool>(
 bool isCancelledMapLoad(Object error) =>
     error.runtimeType.toString() == 'CancellationException';
 
+/// What the maps of the app share: a camera that moves smoothly, the base
+/// map with its credits, or why it is not there, and the controls.
+mixin _AppMap<T extends ConsumerStatefulWidget>
+    on ConsumerState<T>, SingleTickerProviderStateMixin<T> {
+  final _controller = MapController();
+  late final AnimationController _move;
+  // Camera at the start and at the end of a move.
+  MapCamera? _from;
+  MapCamera? _to;
+
+  @override
+  void initState() {
+    super.initState();
+    _move = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+    )..addListener(_step);
+  }
+
+  @override
+  void dispose() {
+    _move.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// The options of the map, open on [first].
+  MapOptions _options({
+    required MapCamera? first,
+    VoidCallback? onMapReady,
+    TapCallback? onTap,
+  }) => MapOptions(
+    initialCenter: first?.center ?? const LatLng(30, 0),
+    initialZoom: first?.zoom ?? 2,
+    minZoom: 2,
+    maxZoom: 19,
+    backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+    // Plain while the tiles load (PRD 16.3, prova 1 bis).
+    backgroundGridOptions: null,
+    interactionOptions: const InteractionOptions(
+      flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+    ),
+    // The hand of the user wins over a move under way.
+    onPointerDown: (_, _) => _move.stop(),
+    onMapReady: onMapReady,
+    onTap: onTap,
+  );
+
+  void _zoomBy(double delta) {
+    final camera = _controller.camera;
+    _moveTo(camera.withPosition(zoom: camera.clampZoom(camera.zoom + delta)));
+  }
+
+  /// Moves the camera to [target]: at once when animations are reduced.
+  void _moveTo(MapCamera target, {bool animate = true}) {
+    if (!animate || MediaQuery.disableAnimationsOf(context)) {
+      _move.stop();
+      _controller.move(target.center, target.zoom);
+      return;
+    }
+    _from = _controller.camera;
+    _to = target;
+    _move.forward(from: 0);
+  }
+
+  void _step() {
+    final (from, to) = (_from, _to);
+    if (from == null || to == null) return;
+    final t = Curves.easeOutCubic.transform(_move.value);
+    double between(double a, double b) => a + (b - a) * t;
+    _controller.move(
+      LatLng(
+        between(from.center.latitude, to.center.latitude),
+        between(from.center.longitude, to.center.longitude),
+      ),
+      between(from.zoom, to.zoom),
+    );
+  }
+
+  /// The keys of the map: "+" and "−". The arrows are of the package.
+  Map<ShortcutActivator, VoidCallback> get _keys => {
+    const CharacterActivator('+'): () => _zoomBy(1),
+    const SingleActivator(LogicalKeyboardKey.numpadAdd): () => _zoomBy(1),
+    const CharacterActivator('-'): () => _zoomBy(-1),
+    const SingleActivator(LogicalKeyboardKey.numpadSubtract): () => _zoomBy(-1),
+  };
+
+  /// "+", "−" and the button that frames everything, named [frameLabel].
+  Widget _buttons({required String frameLabel, required VoidCallback frame}) {
+    final l10n = AppLocalizations.of(context);
+    return _Floating(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            key: const Key('mapZoomIn'),
+            tooltip: l10n.mapZoomIn,
+            onPressed: () => _zoomBy(1),
+            icon: const Icon(Icons.add_rounded),
+          ),
+          IconButton(
+            key: const Key('mapZoomOut'),
+            tooltip: l10n.mapZoomOut,
+            onPressed: () => _zoomBy(-1),
+            icon: const Icon(Icons.remove_rounded),
+          ),
+          IconButton(
+            key: const Key('mapFrame'),
+            tooltip: frameLabel,
+            onPressed: frame,
+            icon: const Icon(Icons.fit_screen_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// What the base map of the theme, [dark] or not, says about itself:
+  /// offline, or not available and why.
+  Widget _baseNotice(AsyncValue<BaseMap> base, {required bool dark}) =>
+      switch (base) {
+        AsyncData(:final value) => ValueListenableBuilder(
+          valueListenable: value.offline,
+          builder: (context, offline, _) =>
+              offline ? const _OfflineLabel() : const SizedBox.shrink(),
+        ),
+        AsyncError(:final error) => _Unavailable(
+          offline:
+              error is ServiceFailure &&
+              error.kind == ServiceFailureKind.noConnection,
+          onRetry: () => ref.invalidate(baseMapProvider(dark)),
+        ),
+        _ => const SizedBox.shrink(),
+      };
+}
+
+/// The camera of a map of [size] not on screen yet, to work out its first
+/// frame: the fit of the map package would come after
+/// [MapOptions.onMapReady] and undo a frame made there.
+MapCamera _cameraOf(Size size) => MapCamera(
+  crs: const Epsg3857(),
+  center: const LatLng(30, 0),
+  zoom: 2,
+  rotation: 0,
+  nonRotatedSize: size,
+);
+
+/// How the camera of a map of [size] frames [points]: [clear] of the
+/// controls when there is room, otherwise within [tight]. Points all at the
+/// same place show at [singleZoom].
+CameraFit _fitPoints(
+  List<Coordinates> points,
+  Size size, {
+  required EdgeInsets clear,
+  EdgeInsets tight = const EdgeInsets.all(16),
+  double singleZoom = 14,
+}) {
+  final single = points.every(
+    (point) => point.lat == points.first.lat && point.lon == points.first.lon,
+  );
+  final roomy =
+      size.width - clear.horizontal >= 120 &&
+      size.height - clear.vertical >= 120;
+  return CameraFit.coordinates(
+    coordinates: [for (final point in points) point.latLng],
+    padding: roomy ? clear : tight,
+    maxZoom: single ? singleZoom : 16,
+    minZoom: single ? singleZoom : 0,
+  );
+}
+
 /// The map of a trip (F1.7, S06): the stops and the routes of the day open
 /// in the list, or of every day. It follows the list (docs/DESIGN.md,
 /// section 1): it frames and highlights the stop or the leg open, and a
@@ -117,15 +292,7 @@ class TripMap extends ConsumerStatefulWidget {
 }
 
 class _TripMapState extends ConsumerState<TripMap>
-    with SingleTickerProviderStateMixin {
-  final _controller = MapController();
-  late final _move = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 400),
-  )..addListener(_step);
-  // Camera at the start and at the end of a move.
-  MapCamera? _from;
-  MapCamera? _to;
+    with SingleTickerProviderStateMixin, _AppMap {
   // T2: the list and the controls first, the map from the frame after,
   // framed clear of the controls just measured.
   bool _shown = false;
@@ -146,13 +313,6 @@ class _TripMapState extends ConsumerState<TripMap>
   /// How far the controls reach into the map from its top and from its
   /// bottom, the last time they were measured.
   var _reach = (top: 60.0, bottom: 0.0);
-
-  @override
-  void dispose() {
-    _move.dispose();
-    _controller.dispose();
-    super.dispose();
-  }
 
   /// The day open, and the days shown: in the trip view every day whose
   /// stops are read. Null until the open day is read.
@@ -198,28 +358,21 @@ class _TripMapState extends ConsumerState<TripMap>
       leg: selection ? widget.selectedLeg : null,
     );
     if (points.isEmpty) return null;
-    final single = points.every(
-      (point) => point.lat == points.first.lat && point.lon == points.first.lon,
-    );
-    // A stop alone keeps the zoom, unless the map is far away.
-    final singleZoom = zoom == null || zoom < 12 ? 14.0 : zoom;
     final covered = _coveredIn(_size.width);
-    // Clear of the controls: the view and the offline label at the top,
-    // the legends at the bottom, the zoom on the right.
-    final clear = EdgeInsets.fromLTRB(
-      covered + 40,
-      _reach.top + 24,
-      84,
-      max(_reach.bottom, 24) + 24,
-    );
-    final roomy =
-        _size.width - clear.horizontal >= 120 &&
-        _size.height - clear.vertical >= 120;
-    return CameraFit.coordinates(
-      coordinates: [for (final point in points) point.latLng],
-      padding: roomy ? clear : EdgeInsets.fromLTRB(covered + 16, 16, 16, 16),
-      maxZoom: single ? singleZoom : 16,
-      minZoom: single ? singleZoom : 0,
+    return _fitPoints(
+      points,
+      _size,
+      // Clear of the controls: the view and the offline label at the top,
+      // the legends at the bottom, the zoom on the right.
+      clear: EdgeInsets.fromLTRB(
+        covered + 40,
+        _reach.top + 24,
+        84,
+        max(_reach.bottom, 24) + 24,
+      ),
+      tight: EdgeInsets.fromLTRB(covered + 16, 16, 16, 16),
+      // A stop alone keeps the zoom, unless the map is far away.
+      singleZoom: zoom == null || zoom < 12 ? 14 : zoom,
     );
   }
 
@@ -290,37 +443,6 @@ class _TripMapState extends ConsumerState<TripMap>
     if (fit != null) _moveTo(fit.fit(_controller.camera));
   }
 
-  void _zoomBy(double delta) {
-    final camera = _controller.camera;
-    _moveTo(camera.withPosition(zoom: (camera.zoom + delta).clamp(2, 19)));
-  }
-
-  /// Moves the camera to [target]: at once when animations are reduced.
-  void _moveTo(MapCamera target, {bool animate = true}) {
-    if (!animate || MediaQuery.disableAnimationsOf(context)) {
-      _move.stop();
-      _controller.move(target.center, target.zoom);
-      return;
-    }
-    _from = _controller.camera;
-    _to = target;
-    _move.forward(from: 0);
-  }
-
-  void _step() {
-    final (from, to) = (_from, _to);
-    if (from == null || to == null) return;
-    final t = Curves.easeOutCubic.transform(_move.value);
-    double between(double a, double b) => a + (b - a) * t;
-    _controller.move(
-      LatLng(
-        between(from.center.latitude, to.center.latitude),
-        between(from.center.longitude, to.center.longitude),
-      ),
-      between(from.zoom, to.zoom),
-    );
-  }
-
   Future<void> _tapGroup(MarkerGroup group, BuildContext marker) async {
     final stops = group.stops;
     final chosen = stops.length == 1
@@ -370,15 +492,9 @@ class _TripMapState extends ConsumerState<TripMap>
         ),
       );
     }
-    final box = marker.findRenderObject()! as RenderBox;
-    final overlay =
-        Overlay.of(context).context.findRenderObject()! as RenderBox;
     return showMenu<MapStop>(
       context: context,
-      position: RelativeRect.fromRect(
-        box.localToGlobal(Offset.zero, ancestor: overlay) & box.size,
-        Offset.zero & overlay.size,
-      ),
+      position: _menuBy(marker),
       items: [
         PopupMenuItem(enabled: false, child: Text(l10n.mapChooseStop)),
         for (final stop in stops)
@@ -392,37 +508,15 @@ class _TripMapState extends ConsumerState<TripMap>
   }
 
   List<Polyline> _polylines(List<MapLine> lines) {
-    final theme = Theme.of(context);
-    final route = ItinereaColors.of(context).route;
-    Polyline polyline(MapLine line, {bool selected = false}) {
-      final strong = selected || (line.openDay && line.route);
-      return Polyline(
-        points: [for (final point in line.points) point.latLng],
-        color: strong ? route : theme.colorScheme.outline,
-        strokeWidth: selected
-            ? 7
-            : line.openDay
-            ? (line.route ? 5 : 3)
-            : (line.route ? 3 : 2),
-        // A light edge, so that the route stands out on the roads.
-        borderStrokeWidth: strong && line.route ? 1.5 : 0,
-        borderColor: theme.colorScheme.surface,
-        pattern: line.route
-            ? const StrokePattern.solid()
-            // Not const: its assert reads the list.
-            : StrokePattern.dashed(segments: const [8, 6]),
-      );
-    }
-
     bool isSelected(MapLine line) =>
         line.openDay && (line.from, line.to) == widget.selectedLeg;
     return [
       for (final line in lines)
-        if (!line.openDay) polyline(line),
+        if (!line.openDay) _polyline(context, line),
       for (final line in lines)
-        if (line.openDay && !isSelected(line)) polyline(line),
+        if (line.openDay && !isSelected(line)) _polyline(context, line),
       for (final line in lines)
-        if (isSelected(line)) polyline(line, selected: true),
+        if (isSelected(line)) _polyline(context, line, selected: true),
     ];
   }
 
@@ -457,30 +551,14 @@ class _TripMapState extends ConsumerState<TripMap>
           ? l10n.mapTripLabel(stops.length)
           : l10n.mapDayLabel(widget.day.index, open.stops.length),
       child: CallbackShortcuts(
-        bindings: {
-          const CharacterActivator('+'): () => _zoomBy(1),
-          const SingleActivator(LogicalKeyboardKey.numpadAdd): () => _zoomBy(1),
-          const CharacterActivator('-'): () => _zoomBy(-1),
-          const SingleActivator(LogicalKeyboardKey.numpadSubtract): () =>
-              _zoomBy(-1),
-        },
+        bindings: _keys,
         child: LayoutBuilder(
           builder: (context, constraints) {
             _size = constraints.biggest;
             final covered = _coveredIn(_size.width);
-            // Worked out here: the fit of the map package would come after
-            // [MapOptions.onMapReady] and undo the frame measured there.
             final first = _size.isEmpty
                 ? null
-                : _fit(open, shown, selection: true)?.fit(
-                    MapCamera(
-                      crs: const Epsg3857(),
-                      center: const LatLng(30, 0),
-                      zoom: 2,
-                      rotation: 0,
-                      nonRotatedSize: _size,
-                    ),
-                  );
+                : _fit(open, shown, selection: true)?.fit(_cameraOf(_size));
             return Stack(
               children: [
                 if (!_shown)
@@ -488,19 +566,8 @@ class _TripMapState extends ConsumerState<TripMap>
                 else
                   FlutterMap(
                     mapController: _controller,
-                    options: MapOptions(
-                      initialCenter: first?.center ?? const LatLng(30, 0),
-                      initialZoom: first?.zoom ?? 2,
-                      minZoom: 2,
-                      maxZoom: 19,
-                      backgroundColor: background,
-                      // Plain while the tiles load (PRD 16.3, prova 1 bis).
-                      backgroundGridOptions: null,
-                      interactionOptions: const InteractionOptions(
-                        flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-                      ),
-                      // The hand of the user wins over a move under way.
-                      onPointerDown: (_, _) => _move.stop(),
+                    options: _options(
+                      first: first,
                       onMapReady: () {
                         _ready = true;
                         _framedView = null;
@@ -517,14 +584,7 @@ class _TripMapState extends ConsumerState<TripMap>
                         onTap: _tapGroup,
                       ),
                       if (base.value case final base?)
-                        SimpleAttributionLayer(
-                          backgroundColor: theme.colorScheme.surface,
-                          foregroundColor: theme.colorScheme.onSurfaceVariant,
-                          builder: (context) => Text(
-                            base.attribution,
-                            style: theme.textTheme.labelSmall,
-                          ),
-                        ),
+                        _Credits(base.attribution),
                     ],
                   ),
                 Positioned(
@@ -555,21 +615,7 @@ class _TripMapState extends ConsumerState<TripMap>
                         ),
                       ),
                       const SizedBox(height: 8),
-                      switch (base) {
-                        AsyncData(:final value) => ValueListenableBuilder(
-                          valueListenable: value.offline,
-                          builder: (context, offline, _) => offline
-                              ? const _OfflineLabel()
-                              : const SizedBox.shrink(),
-                        ),
-                        AsyncError(:final error) => _Unavailable(
-                          offline:
-                              error is ServiceFailure &&
-                              error.kind == ServiceFailureKind.noConnection,
-                          onRetry: () => ref.invalidate(baseMapProvider(dark)),
-                        ),
-                        _ => const SizedBox.shrink(),
-                      },
+                      _baseNotice(base, dark: dark),
                     ],
                   ),
                 ),
@@ -583,12 +629,7 @@ class _TripMapState extends ConsumerState<TripMap>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (open.lines.any((line) => !line.route))
-                        _Floating(
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: HonestyLabel(l10n.mapStraightLegend),
-                          ),
-                        ),
+                        const _StraightLegend(),
                       if (open.unplaced > 0)
                         Padding(
                           padding: const EdgeInsets.only(top: 6),
@@ -612,32 +653,11 @@ class _TripMapState extends ConsumerState<TripMap>
                 Positioned(
                   right: 12,
                   bottom: 36,
-                  child: _Floating(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          key: const Key('mapZoomIn'),
-                          tooltip: l10n.mapZoomIn,
-                          onPressed: () => _zoomBy(1),
-                          icon: const Icon(Icons.add_rounded),
-                        ),
-                        IconButton(
-                          key: const Key('mapZoomOut'),
-                          tooltip: l10n.mapZoomOut,
-                          onPressed: () => _zoomBy(-1),
-                          icon: const Icon(Icons.remove_rounded),
-                        ),
-                        IconButton(
-                          key: const Key('mapFrame'),
-                          tooltip: _tripView
-                              ? l10n.mapFrameTrip
-                              : l10n.mapFrameDay,
-                          onPressed: () => _frameAll(open, shown),
-                          icon: const Icon(Icons.fit_screen_rounded),
-                        ),
-                      ],
-                    ),
+                  child: _buttons(
+                    frameLabel: _tripView
+                        ? l10n.mapFrameTrip
+                        : l10n.mapFrameDay,
+                    frame: () => _frameAll(open, shown),
                   ),
                 ),
               ],
@@ -647,6 +667,692 @@ class _TripMapState extends ConsumerState<TripMap>
       ),
     );
   }
+}
+
+/// What is dragged on the map of a route and where it is: a waypoint, one of
+/// a list, or the handle of a section, by its index.
+typedef _Dragged = ({List<Coordinates> of, bool handle, int index, LatLng at});
+
+/// The map of the screen that edits the route of a leg (S07, F1.5): the
+/// route, its two stops and its waypoints.
+///
+/// A waypoint, or the handle in the middle of a section of the route, is
+/// dragged. For who cannot drag (WCAG 2.5.7), a tap on the map offers "Go
+/// through here", and the crosshair at its centre "Add point here", with the
+/// keyboard too. A waypoint tapped opens its menu, to remove it. The map
+/// changes nothing by itself: it says what the user asked for.
+class EditRouteMap extends ConsumerStatefulWidget {
+  /// Creates the map of the route of [leg].
+  const EditRouteMap({
+    required this.leg,
+    required this.number,
+    required this.step,
+    required this.canAdd,
+    required this.calculating,
+    required this.tapped,
+    required this.onTapped,
+    required this.onAdd,
+    required this.onMove,
+    required this.onRemove,
+    super.key,
+  });
+
+  /// The leg: both its stops have a position.
+  final DayLeg leg;
+
+  /// Number of its first stop in the day, from 1.
+  final int number;
+
+  /// The route as the user left it: its waypoints, and its way once known.
+  final RouteStep step;
+
+  /// True while another waypoint can be added.
+  final bool canAdd;
+
+  /// True while the route of [step] is being calculated.
+  final bool calculating;
+
+  /// Where "Go through here" is offered; null for nowhere.
+  final Coordinates? tapped;
+
+  /// Offers "Go through here" at a point, or no longer with null.
+  final ValueChanged<Coordinates?> onTapped;
+
+  /// Adds a waypoint, in its place among the others.
+  final void Function(int index, Coordinates point) onAdd;
+
+  /// Moves a waypoint.
+  final void Function(int index, Coordinates point) onMove;
+
+  /// Removes a waypoint.
+  final ValueChanged<int> onRemove;
+
+  @override
+  ConsumerState<EditRouteMap> createState() => _EditRouteMapState();
+}
+
+class _EditRouteMapState extends ConsumerState<EditRouteMap>
+    with SingleTickerProviderStateMixin, _AppMap {
+  Size _size = Size.zero;
+  // Read once per step: a route has thousands of points.
+  late List<Coordinates> _line;
+  late List<Coordinates> _middles;
+  late final MapCamera _first = _fit().fit(_cameraOf(_size));
+
+  // The point under a finger or the mouse: one at a time. It becomes
+  // [_dragged] once it moves; released before, it was a tap.
+  ({
+    int pointer,
+    List<Coordinates> of,
+    bool handle,
+    int index,
+    Offset down,
+    Offset fromCentre,
+    BuildContext marker,
+  })?
+  _held;
+  final _dragged = ValueNotifier<_Dragged?>(null);
+
+  /// The two stops, with the waypoints between them.
+  List<Coordinates> get _stations => [
+    widget.leg.from.place!.coordinates!,
+    ...widget.step.waypoints,
+    widget.leg.to.place!.coordinates!,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _readStep();
+  }
+
+  @override
+  void didUpdateWidget(EditRouteMap old) {
+    super.didUpdateWidget(old);
+    if (!identical(widget.step, old.step)) _readStep();
+  }
+
+  @override
+  void dispose() {
+    _dragged.dispose();
+    super.dispose();
+  }
+
+  void _readStep() {
+    _line = widget.step.route?.points ?? _stations;
+    _middles = sectionMiddles(_line, widget.step.waypoints);
+  }
+
+  CameraFit _fit() => _fitPoints(
+    [..._stations, ..._line],
+    _size,
+    // Clear of the labels at the top, of "Add point here" at the bottom and
+    // of the zoom on the right.
+    clear: const EdgeInsets.fromLTRB(40, 60, 84, 96),
+  );
+
+  void _addAt(Coordinates point) =>
+      widget.onAdd(waypointIndex(_line, widget.step.waypoints, point), point);
+
+  void _hold(
+    PointerDownEvent event,
+    BuildContext marker, {
+    required bool handle,
+    required int index,
+  }) {
+    if (_held != null || event.buttons != kPrimaryButton) return;
+    final box = marker.findRenderObject()! as RenderBox;
+    _held = (
+      pointer: event.pointer,
+      of: widget.step.waypoints,
+      handle: handle,
+      index: index,
+      down: event.position,
+      fromCentre:
+          event.position - box.localToGlobal(box.size.center(Offset.zero)),
+      marker: marker,
+    );
+  }
+
+  void _drag(PointerMoveEvent event) {
+    final held = _held;
+    if (!mounted || held == null || event.pointer != held.pointer) return;
+    // The waypoints changed under the finger, with "Undo": it lets go.
+    if (!identical(held.of, widget.step.waypoints)) return;
+    if (_dragged.value == null) {
+      final slop = max(computeHitSlop(event.kind, null), 4);
+      if ((event.position - held.down).distance <= slop) return;
+      if (widget.tapped != null) widget.onTapped(null);
+    }
+    final map = context.findRenderObject()! as RenderBox;
+    final at = map.globalToLocal(event.position - held.fromCentre);
+    _dragged.value = (
+      of: held.of,
+      handle: held.handle,
+      index: held.index,
+      // Never out of the map, where nobody could take it again.
+      at: _controller.camera.screenOffsetToLatLng(
+        Offset(
+          at.dx.clamp(0.0, map.size.width),
+          at.dy.clamp(0.0, map.size.height),
+        ),
+      ),
+    );
+  }
+
+  void _release(PointerEvent event) {
+    final held = _held;
+    if (!mounted || held == null || event.pointer != held.pointer) return;
+    final dragged = _dragged.value;
+    _held = null;
+    _dragged.value = null;
+    if (event is PointerCancelEvent ||
+        !identical(held.of, widget.step.waypoints)) {
+      return;
+    }
+    switch ((dragged, held.handle)) {
+      case (null, true):
+        // As a tap on the route there.
+        widget.onTapped(_middles[held.index]);
+      case (null, false):
+        if (held.marker.mounted) unawaited(_openMenu(held.index, held.marker));
+      case (final dragged?, true):
+        widget.onAdd(held.index, dragged.at.coordinates);
+      case (final dragged?, false):
+        widget.onMove(held.index, dragged.at.coordinates);
+    }
+  }
+
+  Future<void> _openMenu(int index, BuildContext marker) async {
+    final remove = await showMenu<bool>(
+      context: context,
+      position: _menuBy(marker),
+      items: [
+        PopupMenuItem(
+          key: const Key('editRouteRemoveWaypoint'),
+          value: true,
+          child: Text(AppLocalizations.of(context).editRouteRemoveWaypoint),
+        ),
+      ],
+    );
+    if ((remove ?? false) && mounted) widget.onRemove(index);
+  }
+
+  /// A point of the map that can be dragged, with a touch area of 48 by 48.
+  Marker _grip(
+    MapCamera camera, {
+    required bool handle,
+    required int index,
+    required LatLng at,
+    required Widget Function(BuildContext marker) child,
+  }) => Marker(
+    key: _markerKey(camera, '$handle-$index'),
+    point: at,
+    width: 48,
+    height: 48,
+    child: Builder(
+      builder: (marker) => Listener(
+        onPointerDown: (event) =>
+            _hold(event, marker, handle: handle, index: index),
+        onPointerMove: _drag,
+        onPointerUp: _release,
+        onPointerCancel: _release,
+        // Takes the pointer from the map as soon as it goes down: the map
+        // would move, as its own recognizers win over those of its markers.
+        child: RawGestureDetector(
+          behavior: HitTestBehavior.opaque,
+          gestures: {
+            EagerGestureRecognizer:
+                GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
+                  EagerGestureRecognizer.new,
+                  (_) {},
+                ),
+          },
+          child: child(marker),
+        ),
+      ),
+    ),
+  );
+
+  /// The stops, the waypoints and the handles, with what is dragged where
+  /// the finger is.
+  Widget _points(BuildContext context, _Dragged? dragged, Widget? _) {
+    final l10n = AppLocalizations.of(context);
+    final camera = MapCamera.of(context);
+    final waypoints = widget.step.waypoints;
+    final stations = _stations;
+    final drag = identical(dragged?.of, waypoints) ? dragged : null;
+    LatLng? draggedTo({required bool handle, required int index}) =>
+        drag != null && drag.handle == handle && drag.index == index
+        ? drag.at
+        : null;
+    Offset onScreen(Coordinates point) =>
+        camera.latLngToScreenOffset(point.latLng);
+    final taken = [for (final point in stations) onScreen(point)];
+    // A handle over a stop or a waypoint would only be in the way.
+    bool crowded(Coordinates middle) =>
+        taken.any((other) => (other - onScreen(middle)).distance < 32);
+
+    Marker stop(int number, DayStop stop) => Marker(
+      key: _markerKey(camera, 'stop-$number'),
+      point: stop.place!.coordinates!.latLng,
+      width: _badgeRoom.width,
+      height: _badgeRoom.height,
+      child: Semantics(
+        container: true,
+        label: l10n.mapStopLabel(number, stop.name),
+        excludeSemantics: true,
+        child: Center(child: _Badge(text: '$number', openDay: true)),
+      ),
+    );
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (drag != null)
+          PolylineLayer(
+            polylines: [
+              _polyline(
+                context,
+                _lineThrough([
+                  stations[drag.index],
+                  drag.at.coordinates,
+                  stations[drag.index + (drag.handle ? 1 : 2)],
+                ], route: false),
+              ),
+            ],
+          ),
+        // Not for screen readers: "Add point here" does the same.
+        ExcludeSemantics(
+          child: MarkerLayer(
+            markers: [
+              for (final (index, middle) in _middles.indexed)
+                if (draggedTo(handle: true, index: index) case final at?)
+                  _grip(
+                    camera,
+                    handle: true,
+                    index: index,
+                    at: at,
+                    child: (_) => const _RoutePoint.dragged(),
+                  )
+                else if (widget.canAdd && !crowded(middle))
+                  _grip(
+                    camera,
+                    handle: true,
+                    index: index,
+                    at: middle.latLng,
+                    child: (_) => MouseRegion(
+                      key: Key('editRouteHandle-$index'),
+                      cursor: SystemMouseCursors.grab,
+                      child: const _RoutePoint.handle(),
+                    ),
+                  ),
+            ],
+          ),
+        ),
+        IgnorePointer(
+          child: MarkerLayer(
+            markers: [
+              stop(widget.number, widget.leg.from),
+              stop(widget.number + 1, widget.leg.to),
+            ],
+          ),
+        ),
+        MarkerLayer(
+          markers: [
+            for (final (index, waypoint) in waypoints.indexed)
+              _grip(
+                camera,
+                handle: false,
+                index: index,
+                at: draggedTo(handle: false, index: index) ?? waypoint.latLng,
+                child: (marker) => Semantics(
+                  container: true,
+                  button: true,
+                  label: l10n.editRouteWaypoint(index + 1, waypoints.length),
+                  onTap: () => _openMenu(index, marker),
+                  excludeSemantics: true,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    // Pointers go to the grip around it; the keyboard here.
+                    child: InkWell(
+                      key: Key('editRouteWaypoint-$index'),
+                      customBorder: const CircleBorder(),
+                      mouseCursor: SystemMouseCursors.grab,
+                      onTap: () => _openMenu(index, marker),
+                      child: draggedTo(handle: false, index: index) == null
+                          ? const _RoutePoint()
+                          : const _RoutePoint.dragged(),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  MapLine _lineThrough(List<Coordinates> points, {required bool route}) =>
+      MapLine(
+        from: widget.leg.from.slotId,
+        to: widget.leg.to.slotId,
+        points: points,
+        route: route,
+        openDay: true,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final base = ref.watch(baseMapProvider(dark));
+    final onRoads = widget.step.route != null;
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: l10n.editRouteMapLabel(widget.leg.from.name, widget.leg.to.name),
+      child: CallbackShortcuts(
+        bindings: _keys,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            _size = constraints.biggest;
+            return FlutterMap(
+              mapController: _controller,
+              options: _options(
+                first: _size.isEmpty ? null : _first,
+                onTap: (_, at) {
+                  if (widget.canAdd) widget.onTapped(at.coordinates);
+                },
+              ),
+              // The controls too are inside the map: with one of them
+              // focused, the arrows still move it.
+              children: [
+                ?base.value?.layer,
+                PolylineLayer(
+                  polylines: [
+                    _polyline(
+                      context,
+                      _lineThrough(_line, route: onRoads),
+                      selected: true,
+                    ),
+                  ],
+                ),
+                ValueListenableBuilder(
+                  valueListenable: _dragged,
+                  builder: _points,
+                ),
+                IgnorePointer(
+                  child: Center(
+                    child: Icon(
+                      Icons.location_searching_rounded,
+                      key: const Key('editRouteCrosshair'),
+                      size: 32,
+                      color: theme.colorScheme.onSurface,
+                      shadows: [
+                        for (final _ in [1, 2, 3])
+                          Shadow(
+                            color: theme.colorScheme.surface,
+                            blurRadius: 4,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.topLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
+                      children: [
+                        _baseNotice(base, dark: dark),
+                        if (!onRoads && !widget.calculating)
+                          const _StraightLegend(),
+                      ],
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    // Under the crosshair where there is room; on phones
+                    // clear of the zoom.
+                    padding: EdgeInsets.fromLTRB(
+                      _size.width < 480 ? 12 : 72,
+                      0,
+                      72,
+                      28,
+                    ),
+                    child: _Floating(
+                      child: widget.canAdd
+                          ? TextButton.icon(
+                              key: const Key('editRouteAddHere'),
+                              onPressed: () =>
+                                  _addAt(_controller.camera.center.coordinates),
+                              icon: const Icon(Icons.add_location_alt_outlined),
+                              label: Text(l10n.editRouteAddHere),
+                            )
+                          : Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              child: Text(
+                                l10n.editRouteMaxWaypoints(maxWaypoints),
+                                key: const Key('editRouteMaxWaypoints'),
+                                style: theme.textTheme.labelMedium,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.bottomRight,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 12, bottom: 36),
+                    child: _buttons(
+                      frameLabel: l10n.mapFrameRoute,
+                      frame: () => _moveTo(_fit().fit(_controller.camera)),
+                    ),
+                  ),
+                ),
+                if (base.value case final base?) _Credits(base.attribution),
+                if (widget.tapped case final at?)
+                  _PassHere(
+                    at: at.latLng,
+                    onPass: () => _addAt(at),
+                    onClose: () => widget.onTapped(null),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// A waypoint on the map: a white circle with the edge in the colour of the
+/// route (docs/DESIGN.md, section 6). The handle of a section is smaller and
+/// lighter; what is dragged is bigger.
+class _RoutePoint extends StatelessWidget {
+  const _RoutePoint() : size = 22, opacity = 1;
+  const _RoutePoint.handle() : size = 16, opacity = 0.75;
+  const _RoutePoint.dragged() : size = 28, opacity = 1;
+
+  final double size;
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Container(
+      width: size,
+      height: size,
+      decoration: ShapeDecoration(
+        color: Colors.white.withValues(alpha: opacity),
+        shape: CircleBorder(
+          side: BorderSide(
+            color: ItinereaColors.of(context).route.withValues(alpha: opacity),
+            width: 4,
+          ),
+        ),
+        // Through a lighter point the shadow would show.
+        shadows: opacity < 1 ? null : kElevationToShadow[2],
+      ),
+    ),
+  );
+}
+
+/// "Go through here", next to the point of the map the user tapped: the
+/// waypoint is added only by its button.
+class _PassHere extends StatelessWidget {
+  const _PassHere({
+    required this.at,
+    required this.onPass,
+    required this.onClose,
+  });
+
+  final LatLng at;
+  final VoidCallback onPass;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final camera = MapCamera.of(context);
+    // On the copy of the world in the middle of the map.
+    final world = camera.getWorldWidthAtZoom();
+    final there = camera.latLngToScreenOffset(at);
+    final point = there.translate(
+      -world * ((there.dx - camera.size.width / 2) / world).round(),
+      0,
+    );
+    if (!(Offset.zero & camera.size).contains(point)) {
+      return const SizedBox.shrink();
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Light, as a handle: it is not a waypoint yet.
+        Positioned(
+          left: point.dx - 8,
+          top: point.dy - 8,
+          child: const IgnorePointer(child: _RoutePoint.handle()),
+        ),
+        CustomSingleChildLayout(
+          delegate: _ByPoint(point),
+          child: _Floating(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: TextButton.icon(
+                    key: const Key('editRoutePassHere'),
+                    onPressed: onPass,
+                    icon: const Icon(Icons.add_location_alt_outlined),
+                    label: Text(l10n.editRoutePassHere),
+                  ),
+                ),
+                IconButton(
+                  key: const Key('editRoutePassHereClose'),
+                  tooltip: l10n.actionClose,
+                  onPressed: onClose,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Places its child over a point of the map, or under it near the top, and
+/// always inside the map.
+class _ByPoint extends SingleChildLayoutDelegate {
+  const _ByPoint(this.point);
+
+  static const double _margin = 8;
+  static const double _gap = 18;
+
+  final Offset point;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen().deflate(const EdgeInsets.all(_margin));
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final over = point.dy - _gap - childSize.height;
+    return Offset(
+      (point.dx - childSize.width / 2).clamp(
+        _margin,
+        size.width - childSize.width - _margin,
+      ),
+      over >= _margin
+          ? over
+          : min(point.dy + _gap, size.height - childSize.height - _margin),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_ByPoint old) => old.point != point;
+}
+
+/// [line] as the map draws it: along the roads or straight and dashed, in
+/// the colour of the route for the open day, and stronger if [selected].
+Polyline _polyline(
+  BuildContext context,
+  MapLine line, {
+  bool selected = false,
+}) {
+  final theme = Theme.of(context);
+  final strong = selected || (line.openDay && line.route);
+  return Polyline(
+    points: [for (final point in line.points) point.latLng],
+    color: strong
+        ? ItinereaColors.of(context).route
+        : theme.colorScheme.outline,
+    strokeWidth: selected
+        ? 7
+        : line.openDay
+        ? (line.route ? 5 : 3)
+        : (line.route ? 3 : 2),
+    // A light edge, so that the route stands out on the roads.
+    borderStrokeWidth: strong && line.route ? 1.5 : 0,
+    borderColor: theme.colorScheme.surface,
+    pattern: line.route
+        ? const StrokePattern.solid()
+        // Not const: its assert reads the list.
+        : StrokePattern.dashed(segments: const [8, 6]),
+  );
+}
+
+/// The room of the marker of a stop: enough for its numbers with the text
+/// of the system enlarged.
+const _badgeRoom = Size(160, 96);
+
+/// The key of the marker [id]. None while the map shows the world more than
+/// once, as zoomed out on a wide screen: the package draws a marker again on
+/// each copy with the same key, which is an error.
+Key? _markerKey(MapCamera camera, String id) =>
+    camera.size.width + _badgeRoom.width >= camera.getWorldWidthAtZoom()
+    ? null
+    : ValueKey(id);
+
+/// Where a menu opens by a [marker] of the map.
+RelativeRect _menuBy(BuildContext marker) {
+  final box = marker.findRenderObject()! as RenderBox;
+  final overlay = Overlay.of(marker).context.findRenderObject()! as RenderBox;
+  return RelativeRect.fromRect(
+    box.localToGlobal(Offset.zero, ancestor: overlay) & box.size,
+    Offset.zero & overlay.size,
+  );
 }
 
 /// The markers of the stops, grouped as the camera of the map shows them.
@@ -671,11 +1377,10 @@ class _Markers extends StatelessWidget {
     bool isSelected(MarkerGroup group) =>
         group.stops.any((stop) => stop.openDay && stop.stop.slotId == selected);
     Marker marker(MarkerGroup group) => Marker(
-      key: ValueKey(group.stops.first.stop.slotId.value),
+      key: _markerKey(camera, group.stops.first.stop.slotId.value),
       point: group.stops.first.point.latLng,
-      // Room for the numbers with the text of the system enlarged.
-      width: 160,
-      height: 96,
+      width: _badgeRoom.width,
+      height: _badgeRoom.height,
       child: _MarkerButton(
         group: group,
         selected: isSelected(group),
@@ -843,6 +1548,36 @@ class _Floating extends StatelessWidget {
   );
 }
 
+/// What a dashed line means: straight, not the road (T4).
+class _StraightLegend extends StatelessWidget {
+  const _StraightLegend();
+
+  @override
+  Widget build(BuildContext context) => _Floating(
+    child: Padding(
+      padding: const EdgeInsets.all(4),
+      child: HonestyLabel(AppLocalizations.of(context).mapStraightLegend),
+    ),
+  );
+}
+
+/// Who to credit for the base map, in a corner of the map (PRD 5.5).
+class _Credits extends StatelessWidget {
+  const _Credits(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SimpleAttributionLayer(
+      backgroundColor: theme.colorScheme.surface,
+      foregroundColor: theme.colorScheme.onSurfaceVariant,
+      builder: (context) => Text(text, style: theme.textTheme.labelSmall),
+    );
+  }
+}
+
 /// "Offline: only the areas already seen are shown" (PRD 9.1).
 class _OfflineLabel extends StatelessWidget {
   const _OfflineLabel();
@@ -916,4 +1651,13 @@ class _Unavailable extends StatelessWidget {
 
 extension on Coordinates {
   LatLng get latLng => LatLng(lat, lon);
+}
+
+extension on LatLng {
+  /// The world repeats sideways on the map: a point on a copy of it is the
+  /// same point of the Earth.
+  Coordinates get coordinates => Coordinates(
+    lat: latitude,
+    lon: longitude.abs() <= 180 ? longitude : (longitude + 180) % 360 - 180,
+  );
 }
