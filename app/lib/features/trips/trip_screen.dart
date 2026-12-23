@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/ids.dart';
+import '../../core/models/place.dart';
+import '../../core/providers/map_places.dart';
 import '../../core/theme/window_size.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../day/day_view.dart';
@@ -71,20 +73,52 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   EntityId? _openSlot;
   (EntityId, EntityId)? _openLeg;
   EntityId? _openDay;
+  // Place of a layer of the map whose card is open, never together with the
+  // details of a stop or of a leg (F1.7).
+  MapPlace? _openPlace;
+  // Stops added from the map.
+  final _addedOnMap = <EntityId>{};
 
   EntityId get _tripId => widget.tripId;
 
-  void _selectDay(int index) => setState(() {
-    _dayIndex = index;
-    _openSlot = null;
-    _openLeg = null;
+  void _selectDay(int index) {
+    setState(() => _dayIndex = index);
+    _closeDetails();
+  }
+
+  /// Shows the details of one thing, in place of any other: of a stop or of
+  /// a leg of [day] beside it, on wide screens, or of [place] on the map.
+  void _showDetails({
+    EntityId? slot,
+    (EntityId, EntityId)? leg,
+    EntityId? day,
+    MapPlace? place,
+  }) => setState(() {
+    _openSlot = slot;
+    _openLeg = leg;
+    _openDay = day;
+    _openPlace = place;
   });
 
-  /// Closes the details beside the day, on wide screens.
-  void _closeDetails() => setState(() {
-    _openSlot = null;
-    _openLeg = null;
-  });
+  void _closeDetails() => _showDetails();
+
+  /// Opens the card of [place] on the map, or closes it with null.
+  void _showPlace(MapPlace? place) {
+    // A message at the bottom would hide the buttons of the card.
+    if (place != null) ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    _showDetails(place: place);
+  }
+
+  /// Adds [place] to the day open or, with [askDay], to another one. Its
+  /// card then closes: the place is a stop.
+  Future<void> _addPlace(PlaceSnapshot place, {required bool askDay}) async {
+    final added = await _dayView.currentState?.addPlace(
+      place,
+      askDay: askDay,
+      onAdded: _addedOnMap.add,
+    );
+    if (mounted && (added ?? false)) _closeDetails();
+  }
 
   /// A stop dragged onto a day of the column (flow FL9 on a desktop): it
   /// goes to the end of that day, as with "Move to…". Once it has left,
@@ -115,12 +149,9 @@ class _TripScreenState extends ConsumerState<TripScreen> {
 
   Future<void> _openStop(DayStop stop, DaySummary day, String currency) async {
     if (WindowSize.of(context) != WindowSize.compact) {
-      return setState(() {
-        _openLeg = null;
-        _openSlot = stop.slotId;
-        _openDay = day.id;
-      });
+      return _showDetails(slot: stop.slotId, day: day.id);
     }
+    _closeDetails();
     await _showSheet(
       (sheetContext) => StopDetailPanel(
         tripId: _tripId,
@@ -147,12 +178,9 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   ) async {
     final (from, to) = (leg.from.slotId, leg.to.slotId);
     if (WindowSize.of(context) != WindowSize.compact) {
-      return setState(() {
-        _openSlot = null;
-        _openLeg = (from, to);
-        _openDay = day.id;
-      });
+      return _showDetails(leg: (from, to), day: day.id);
     }
+    _closeDetails();
     await _showSheet(
       // A messenger of its own: "Restore" after a change of means shows in
       // the sheet, not behind it.
@@ -317,11 +345,18 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       coveredLeft: wide && panel != null ? _detailsWidth : 0,
       onOpenStop: (stop) => _openStop(stop, day, currency),
       onOpenDay: _selectDay,
+      openPlace: _openPlace,
+      onOpenPlace: _showPlace,
+      onAddPlace: _addPlace,
+      addedHere: _addedOnMap,
     );
     final mapAndDetails = Stack(fit: StackFit.expand, children: [map, details]);
 
     final screen = Scaffold(
       appBar: AppBar(
+        // Leaves the trip even with the card of a place open: only the
+        // "back" of the system closes that first.
+        leading: BackButton(onPressed: () => Navigator.of(context).pop()),
         title: Text(summary.name),
         actions: [
           PopupMenuButton<VoidCallback>(
@@ -454,13 +489,19 @@ class _TripScreenState extends ConsumerState<TripScreen> {
         ),
       },
     );
-    return CallbackShortcuts(
-      bindings: {
-        if (wide && panel != null)
-          const SingleActivator(LogicalKeyboardKey.escape): _closeDetails,
+    return PopScope(
+      canPop: _openPlace == null || !(wide || _mapShown),
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && _openPlace != null) _closeDetails();
       },
-      // Esc works also when nothing has the focus.
-      child: FocusScope(autofocus: true, child: screen),
+      child: CallbackShortcuts(
+        bindings: {
+          if (_openPlace != null || (wide && panel != null))
+            const SingleActivator(LogicalKeyboardKey.escape): _closeDetails,
+        },
+        // Esc works also when nothing has the focus.
+        child: FocusScope(autofocus: true, child: screen),
+      ),
     );
   }
 }

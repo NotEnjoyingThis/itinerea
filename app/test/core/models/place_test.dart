@@ -83,6 +83,10 @@ void main() {
       phone: '+39 055 294883',
       website: 'https://www.uffizi.it',
       wikidataId: 'Q51252',
+      access: 'customers',
+      fee: 'yes',
+      charge: '1 EUR',
+      coordinates: const Coordinates(lat: 43.7683129, lon: 11.2558009),
     );
 
     test('go through the JSON of the cache', () {
@@ -93,6 +97,10 @@ void main() {
       expect(read.phone, downloaded.phone);
       expect(read.website, downloaded.website);
       expect(read.wikidataId, downloaded.wikidataId);
+      expect(read.access, 'customers');
+      expect(read.fee, 'yes');
+      expect(read.charge, '1 EUR');
+      expect(read.coordinates?.toJson(), downloaded.coordinates?.toJson());
     });
 
     test('wrong values in the cache are ignored', () {
@@ -100,6 +108,8 @@ void main() {
         'fetchedAt': 'yesterday',
         'phone': 3,
         'website': '',
+        'fee': true,
+        'coordinates': {'lat': '43.7', 'lon': 11.2},
       });
 
       expect(
@@ -108,6 +118,24 @@ void main() {
       );
       expect(read.phone, isNull);
       expect(read.website, isNull);
+      expect(read.fee, isNull);
+      expect(read.coordinates, isNull);
+    });
+
+    test('are of a place up to 5 km away, or whose position is not known', () {
+      bool areOf(double? lat) => downloaded.areOf(
+        lat == null ? null : Coordinates(lat: lat, lon: 11.2558009),
+      );
+
+      expect(areOf(43.7683129), isTrue);
+      expect(areOf(43.8128), isTrue, reason: '4.95 km');
+      expect(areOf(43.8137), isFalse, reason: '5.05 km');
+      expect(areOf(null), isTrue);
+      expect(
+        PlaceDetails(fetchedAt: DateTime.utc(2026))
+            .areOf(const Coordinates(lat: 0, lon: 0)),
+        isTrue,
+      );
     });
 
     group('applyTo', () {
@@ -121,6 +149,16 @@ void main() {
         expect(filled.website, 'https://www.uffizi.it');
         expect(filled.wikidataId, 'Q51252');
         expect(filled.name, 'Uffizi');
+      });
+
+      test('changes nothing in another place: the identifier was wrong', () {
+        const elsewhere = PlaceSnapshot(
+          name: 'Hotel Spagna',
+          osmId: 'W477279033',
+          coordinates: Coordinates(lat: 43.3186, lon: 11.3306),
+        );
+
+        expect(downloaded.applyTo(elsewhere), same(elsewhere));
       });
 
       test('keeps what the user wrote', () {

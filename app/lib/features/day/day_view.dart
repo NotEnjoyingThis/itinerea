@@ -13,6 +13,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/ids.dart';
+import '../../core/models/place.dart';
 import '../../core/models/stop.dart';
 import '../../core/models/time.dart';
 import '../../core/models/trip.dart';
@@ -120,13 +121,15 @@ class DayViewState extends ConsumerState<DayView> {
     if (oldWidget.day.id != widget.day.id) _reordered = null;
   }
 
-  Future<void> _run(Future<void> Function() change) async {
+  /// Makes a change and gives its result; null if it failed, and says so.
+  Future<T?> _run<T>(Future<T> Function() change) async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await change();
+      return await change();
     } on Exception {
       messenger.showSnackBar(SnackBar(content: Text(l10n.changeError)));
+      return null;
     }
   }
 
@@ -142,25 +145,80 @@ class DayViewState extends ConsumerState<DayView> {
       builder: (_) => AddStopSheet(near: near),
     );
     if (choice == null || !mounted) return;
+    await _run(() => _add(choice, to: _dayId));
+  }
+
+  /// Adds [stop] at the end of the day [to] and gives its position;
+  /// [onAdded] hears it before the day shows the stop.
+  Future<EntityId> _add(
+    NewStop stop, {
+    required EntityId to,
+    ValueChanged<EntityId>? onAdded,
+  }) async {
     final container = ProviderScope.containerOf(context, listen: false);
     final language = Localizations.localeOf(context).languageCode;
-    await _run(() async {
-      final slotId = await (await _stops).addStop(
-        tripId: widget.tripId,
-        dayId: _dayId,
-        name: choice.name,
-        place: choice.place,
+    final slotId = await (await _stops).addStop(
+      tripId: widget.tripId,
+      dayId: to,
+      name: stop.name,
+      place: stop.place,
+    );
+    onAdded?.call(slotId);
+    container.invalidate(dayStopsProvider(to));
+    if (stop.place?.osmId case final String osmId) {
+      fillPlaceDetailsLater(
+        container,
+        slotId: slotId,
+        osmId: osmId,
+        language: language,
       );
-      ref.invalidate(dayStopsProvider(_dayId));
-      if (choice.place?.osmId case final String osmId) {
-        fillPlaceDetailsLater(
-          container,
-          slotId: slotId,
-          osmId: osmId,
-          language: language,
-        );
-      }
-    });
+    }
+    return slotId;
+  }
+
+  /// Adds [place], found on a layer of the map (F1.7), at the end of the day
+  /// open or, with [askDay], of the one the user chooses; then offers to
+  /// undo it. True if it was added; [onAdded] hears its position before the
+  /// day shows it.
+  Future<bool> addPlace(
+    PlaceSnapshot place, {
+    required bool askDay,
+    required ValueChanged<EntityId> onAdded,
+  }) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final accessible = MediaQuery.accessibleNavigationOf(context);
+    final day = askDay ? await _chooseDay(l10n.mapAddToTitle) : widget.day;
+    if (day == null || !mounted) return false;
+    final slotId = await _run(
+      () => _add(NewStop.at(place), to: day.id, onAdded: onAdded),
+    );
+    if (slotId == null) return false;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l10n.mapPlaceAdded(place.name, day.index)),
+          // It covers the credits of the map: it goes away on its own,
+          // unless a screen reader needs the time to reach "Undo".
+          duration: const Duration(seconds: 10),
+          persist: accessible,
+          action: SnackBarAction(
+            label: l10n.actionUndo,
+            onPressed: () async {
+              final container = ProviderScope.containerOf(
+                messenger.context,
+                listen: false,
+              );
+              final stops = await container.read(stopRepositoryProvider.future);
+              await stops.deleteStop(slotId);
+              // Every day: the stop may have moved in the meantime.
+              container.invalidate(dayStopsProvider);
+            },
+          ),
+        ),
+      );
+    return true;
   }
 
   Future<void> _reorder(List<DayStop> stops, int from, int to) async {
@@ -185,33 +243,37 @@ class DayViewState extends ConsumerState<DayView> {
     if (mounted) setState(() => _reordered = null);
   }
 
+  /// Asks which of the other days, under [title].
+  Future<DaySummary?> _chooseDay(String title) =>
+      showModalBottomSheet<DaySummary>(
+        context: context,
+        useSafeArea: true,
+        builder: (context) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(
+                title: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              for (final day in widget.days)
+                if (day.id != _dayId)
+                  ListTile(
+                    key: Key('moveToDay-${day.index}'),
+                    leading: const Icon(Icons.event_rounded),
+                    title: Text(dayTitle(context, day)),
+                    onTap: () => Navigator.of(context).pop(day),
+                  ),
+            ],
+          ),
+        ),
+      );
+
   /// Asks which day to move [stop] to, then moves it there (flow FL9).
   Future<void> moveToAnotherDay(DayStop stop) async {
-    final target = await showModalBottomSheet<DaySummary>(
-      context: context,
-      useSafeArea: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            ListTile(
-              title: Text(
-                AppLocalizations.of(context).stopMoveToDay,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            for (final day in widget.days)
-              if (day.id != _dayId)
-                ListTile(
-                  key: Key('moveToDay-${day.index}'),
-                  leading: const Icon(Icons.event_rounded),
-                  title: Text(dayTitle(context, day)),
-                  onTap: () => Navigator.of(context).pop(day),
-                ),
-          ],
-        ),
-      ),
-    );
+    final target = await _chooseDay(AppLocalizations.of(context).stopMoveToDay);
     if (target != null) await moveToDay(stop, target);
   }
 

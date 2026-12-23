@@ -568,18 +568,11 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
     final quiet = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    String? source;
-    if (known != null && lookup != null) {
-      final date = DateFormat.yMMMd(Localizations.localeOf(context).toString())
-          .format(known.fetchedAt.toLocal());
-      source = lookup.isOld(known)
-          ? l10n.placeDetailsUpdatedOld(date)
-          : l10n.placeDetailsUpdated(date);
-    }
+    final source = known == null || lookup == null
+        ? null
+        : placeDetailsSource(context, known, old: lookup.isOld(known));
     final message = switch (_failure) {
-      ServiceFailureKind.noConnection => l10n.placeDetailsOffline,
-      ServiceFailureKind.busy => l10n.placeDetailsBusy,
-      ServiceFailureKind.badResponse => l10n.placeDetailsFailed,
+      final failure? => placeDetailsFailure(l10n, failure),
       null => null,
     };
     final limit = [

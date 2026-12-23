@@ -3,13 +3,16 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Widget;
 import 'package:vector_map_tiles/vector_map_tiles.dart' as vmt;
 import 'package:vector_tile_renderer/vector_tile_renderer.dart' as vtr;
 
+import '../models/cache.dart';
 import '../net/http_transport.dart';
+import 'map_places.dart';
 import 'providers.dart';
 import 'service_provider.dart';
 
@@ -25,8 +28,8 @@ import 'service_provider.dart';
 ///
 /// Only this file and features/map/trip_map.dart use the map packages, so
 /// that changing them touches nothing else. vector_map_tiles is a beta,
-/// pinned (R14, PRD 16.1): [_SourceTiles] implements one of its interfaces,
-/// to be checked again at every update.
+/// pinned (R14, PRD 16.1): [_SourceTiles] implements one of its interfaces
+/// and names its files as it does, to be checked again at every update.
 class OpenFreeMap implements MapTileProvider {
   /// Creates the map, keeping its files in [styleFolder] and [tileFolder].
   OpenFreeMap({
@@ -56,10 +59,26 @@ class OpenFreeMap implements MapTileProvider {
   /// only the tiles kept are shown.
   static const Duration busyPause = Duration(seconds: 30);
 
+  /// How many of the last tiles to arrive are held in memory: the package
+  /// may still be writing their files.
+  static const int latestTiles = 32;
+
+  /// The source of the tiles that hold the places, in both styles.
+  static const String _placesSource = 'openmaptiles';
+
   final HttpTransport _transport;
   final DateTime Function() _now;
   final ValueNotifier<bool> _offline = ValueNotifier(false);
   DateTime? _pausedUntil;
+
+  // The sources of the last style read, by name.
+  final Map<String, _SourceTiles> _sources = {};
+  // Tiles on their way and the last ones to arrive, by the name of their
+  // file: the map and the places ask the service once for both.
+  final Map<String, Future<Uint8List>> _arriving = {};
+  final Map<String, Uint8List> _arrived = {};
+  // The places of the tiles read last, by tile and language.
+  final Map<(({int x, int y}), String), List<MapPlace>> _places = {};
 
   /// Folder of the style, its TileJSON and its icons.
   final Directory styleFolder;
@@ -131,7 +150,7 @@ class OpenFreeMap implements MapTileProvider {
       for (final name in theme.tileSources) {
         if (sources[name]
             case {'type': 'vector'} && final Map<Object?, Object?> source) {
-          providers[name] = await _sourceTiles(source);
+          providers[name] = _sources[name] = await _sourceTiles(name, source);
         }
       }
       if (providers.isNotEmpty) {
@@ -145,9 +164,12 @@ class OpenFreeMap implements MapTileProvider {
     throw const ServiceFailure(ServiceFailureKind.badResponse, 'style');
   }
 
-  /// The tiles of a vector [source] of the style, at the address given by
-  /// its TileJSON.
-  Future<_SourceTiles> _sourceTiles(Map<Object?, Object?> source) async {
+  /// The tiles of the vector [source] of the style called [name], at the
+  /// address given by its TileJSON.
+  Future<_SourceTiles> _sourceTiles(
+    String name,
+    Map<Object?, Object?> source,
+  ) async {
     var tileJson = source;
     Uri? tileJsonUrl;
     var readAt = _now();
@@ -159,6 +181,7 @@ class OpenFreeMap implements MapTileProvider {
     }
     return _SourceTiles(
       this,
+      name,
       tileJson: tileJsonUrl,
       template: _templateOf(tileJson),
       readAt: readAt,
@@ -217,6 +240,67 @@ class OpenFreeMap implements MapTileProvider {
     await file.writeAsBytes(answer.bytes, flush: true);
     await file.setLastModified(now);
     return _Copy(answer.bytes, now);
+  }
+
+  /// The tile kept as [file]: one [download] for whoever asks for it at the
+  /// same time, and none for the last tiles to arrive.
+  Future<Uint8List> _shared(
+    String file,
+    Future<Uint8List> Function() download,
+  ) async {
+    Future<Uint8List> arrive() async {
+      try {
+        final bytes = await download();
+        _arrived[file] = bytes;
+        if (_arrived.length > latestTiles) {
+          _arrived.remove(_arrived.keys.first);
+        }
+        return bytes;
+      } finally {
+        unawaited(_arriving.remove(file));
+      }
+    }
+
+    return _arrived[file] ?? await (_arriving[file] ??= arrive());
+  }
+
+  /// The places in [area] (see [OpenFreeMapPlaces]).
+  Future<({List<MapPlace> places, bool complete})> _placesIn(
+    BoundingBox area,
+    String language,
+  ) async {
+    final source = _sources[_placesSource];
+    if (source == null) return (places: const <MapPlace>[], complete: false);
+    final tiles = tilesOf(area).toList();
+    final unread = <({int x, int y}), Uint8List>{};
+    Future<void> load(({int x, int y}) tile) async {
+      try {
+        unread[tile] = await source.bytesOf(
+          vmt.TileIdentity(placesZoom, tile.x, tile.y),
+        );
+      } on vmt.ProviderException {
+        // Offline, or the service is busy: its places are missing.
+      }
+    }
+
+    await Future.wait([
+      for (final tile in tiles)
+        if (!_places.containsKey((tile, language))) load(tile),
+    ]);
+    if (unread.isNotEmpty) {
+      final read = await _readPlaces(unread, language);
+      for (final MapEntry(key: tile, value: places) in read.entries) {
+        _places[(tile, language)] = places;
+      }
+    }
+    final read = [for (final tile in tiles) ?_places[(tile, language)]];
+    while (_places.length > 2 * placesMaxTiles) {
+      _places.remove(_places.keys.first);
+    }
+    return (
+      places: [for (final places in read) ...places],
+      complete: read.length == tiles.length,
+    );
   }
 
   /// The bytes of the tile at [url]; null when the service has none (404).
@@ -283,7 +367,8 @@ class OpenFreeMap implements MapTileProvider {
 /// app. An interface of vector_map_tiles (R14): check it at every update.
 class _SourceTiles extends vmt.VectorTileProvider {
   _SourceTiles(
-    this._map, {
+    this._map,
+    this._name, {
     required this.tileJson,
     required this._template,
     required this._readAt,
@@ -292,6 +377,7 @@ class _SourceTiles extends vmt.VectorTileProvider {
   });
 
   final OpenFreeMap _map;
+  final String _name;
 
   /// Address of the TileJSON that gives the address of the tiles; null when
   /// the style gives it.
@@ -311,7 +397,29 @@ class _SourceTiles extends vmt.VectorTileProvider {
   vmt.TileOffset get tileOffset => vmt.TileOffset.DEFAULT;
 
   @override
-  Future<Uint8List> provide(vmt.TileIdentity tile) async {
+  Future<Uint8List> provide(vmt.TileIdentity tile) =>
+      _map._shared(_fileOf(tile), () => _download(tile));
+
+  /// The bytes of [tile], from the map when it has them: on their way or just
+  /// arrived, otherwise in the file kept by the package, otherwise from the
+  /// service.
+  Future<Uint8List> bytesOf(vmt.TileIdentity tile) async {
+    final file = _fileOf(tile);
+    if (_map._arrived[file] ?? await _map._arriving[file] case final shared?) {
+      return shared;
+    }
+    try {
+      return await File('${_map.tileFolder.path}/$file').readAsBytes();
+    } on FileSystemException {
+      return provide(tile);
+    }
+  }
+
+  /// The name the package gives to the file of [tile] (R14).
+  String _fileOf(vmt.TileIdentity tile) =>
+      '${tile.z}_${tile.x}_${tile.y}_$_name.pbf';
+
+  Future<Uint8List> _download(vmt.TileIdentity tile) async {
     var bytes = await _map._tile(_urlOf(tile));
     final tileJson = this.tileJson;
     if (bytes == null &&
@@ -346,6 +454,91 @@ class _SourceTiles extends vmt.VectorTileProvider {
       .replaceAll('{z}', '${tile.z}')
       .replaceAll('{x}', '${tile.x}')
       .replaceAll('{y}', '${tile.y}');
+}
+
+/// The places of the layers of the map (F1.7), from the tiles that draw it:
+/// those of the area the user looks at, on the device or on their way. No
+/// request of their own, as the terms of OpenFreeMap forbid collecting its
+/// data (PRD 5.6).
+class OpenFreeMapPlaces implements PoiProvider {
+  /// Creates the places of the tiles of a map.
+  const OpenFreeMapPlaces(this._map);
+
+  final OpenFreeMap _map;
+
+  @override
+  String get id => 'openfreemap-places';
+
+  @override
+  ServiceCategory get category => ServiceCategory.poi;
+
+  @override
+  Uri get baseUrl => _map.baseUrl;
+
+  @override
+  int get minimumZoom => placesZoom;
+
+  @override
+  bool covers(BoundingBox area) =>
+      tilesOf(area).take(placesMaxTiles + 1).length <= placesMaxTiles;
+
+  @override
+  Future<({List<MapPlace> places, bool complete})> places(
+    BoundingBox area, {
+    required String language,
+  }) => _map._placesIn(area, language);
+}
+
+/// The places of [tiles], read away from the thread of the interface. A
+/// broken tile is left out.
+Future<Map<({int x, int y}), List<MapPlace>>> _readPlaces(
+  Map<({int x, int y}), Uint8List> tiles,
+  String language,
+) => Isolate.run(
+  () => {
+    for (final MapEntry(key: tile, value: bytes) in tiles.entries)
+      tile: ?_placesOfTile(tile, bytes, language),
+  },
+);
+
+/// The places of one tile; null if its [bytes] cannot be read.
+List<MapPlace>? _placesOfTile(
+  ({int x, int y}) tile,
+  Uint8List bytes,
+  String language,
+) {
+  // Of a point: a command, then how far right and how far down it is.
+  int distance(int value) => (value >> 1) ^ -(value & 1);
+  try {
+    final places = <MapPlace>[];
+    for (final layer in vtr.VectorTileReader().read(bytes).layers) {
+      if (layer.name != 'poi') continue;
+      for (final feature in layer.features) {
+        final [_, x, y, ...] = feature.geometryList!;
+        final (right, down) = (
+          distance(x) / layer.extent,
+          distance(y) / layer.extent,
+        );
+        // Outside: a copy of a place of the tile beside.
+        if (right < 0 || right >= 1 || down < 0 || down >= 1) continue;
+        final place = placeOfFeature(
+          id: feature.id.toInt(),
+          tags: {
+            for (final MapEntry(:key, :value)
+                in feature.decodeProperties().entries)
+              if (value.value case final String text) key: text,
+          },
+          coordinates: positionInTile(tile, right: right, down: down),
+          language: language,
+        );
+        if (place != null) places.add(place);
+      }
+    }
+    return places;
+    // Whatever is wrong with the file, the other tiles still show.
+  } on Object {
+    return null;
+  }
 }
 
 /// A file kept on the device, with the time it was read from the service.

@@ -20,6 +20,16 @@ class BoundingBox {
 
   /// North-east corner.
   final Coordinates northEast;
+
+  /// Whether [point] is inside, also across the 180th meridian.
+  bool contains(Coordinates point) {
+    final (west, east) = (southWest.lon, northEast.lon);
+    return point.lat >= southWest.lat &&
+        point.lat <= northEast.lat &&
+        (west <= east
+            ? point.lon >= west && point.lon <= east
+            : point.lon >= west || point.lon <= east);
+  }
 }
 
 /// Places of an area for the layers of the map (PRD 8.5, F2.8).

@@ -5,7 +5,10 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:itinerea/core/models/cache.dart';
+import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/net/http_transport.dart';
+import 'package:itinerea/core/providers/map_places.dart';
 import 'package:itinerea/core/providers/openfreemap_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:vector_map_tiles/vector_map_tiles.dart';
@@ -14,6 +17,12 @@ import 'package:vector_tile_renderer/vector_tile_renderer.dart'
 
 import '../../support/fake_transport.dart';
 import '../../support/openfreemap_samples.dart';
+
+/// The area inside the tile [x], [y] at zoom 14, or up to [toX], [toY].
+BoundingBox inTile(int x, int y, {int? toX, int? toY}) => BoundingBox(
+  southWest: positionInTile((x: x, y: toY ?? y), right: 0.1, down: 0.9),
+  northEast: positionInTile((x: toX ?? x, y: y), right: 0.9, down: 0.1),
+);
 
 void main() {
   late Directory folder;
@@ -310,8 +319,240 @@ void main() {
     });
   });
 
+  group('places of the layers, from the tiles of the map (F1.7)', () {
+    final florence = TileIdentity(14, 8704, 5972);
+    const hotel = (
+      id: 14209288701,
+      x: 1024,
+      y: 2048,
+      tags: {
+        'class': 'lodging',
+        'subclass': 'hotel',
+        'name': 'Hotel Spagna',
+        'rank': 3,
+      },
+    );
+    late OpenFreeMap map;
+    late OpenFreeMapPlaces places;
+    late VectorTileProvider provider;
+
+    setUp(() async {
+      map = openMap();
+      places = OpenFreeMapPlaces(map);
+      provider = (await map.style(dark: false)).providers.get('openmaptiles');
+      transport.requests.clear();
+      tiles = (_) => TransportResponse.bytes(200, ofmPlacesTile([hotel]));
+    });
+
+    Future<({List<MapPlace> places, bool complete})> read(BoundingBox area) =>
+        places.places(area, language: 'it');
+
+    test('kind, name, position and identifier of each place; campsites and '
+        'camper areas too; the rest is left out', () async {
+      tiles = (_) => TransportResponse.bytes(
+        200,
+        ofmPlacesTile([
+          hotel,
+          (
+            id: 1234562,
+            x: 0,
+            y: 0,
+            tags: {'class': 'campsite', 'subclass': 'camp_site'},
+          ),
+          (
+            id: 429193,
+            x: 4095,
+            y: 4095,
+            tags: {'class': 'campsite', 'subclass': 'caravan_site'},
+          ),
+          (
+            id: 51,
+            x: 9,
+            y: 9,
+            tags: {'class': 'restaurant', 'subclass': 'restaurant'},
+          ),
+        ]),
+      );
+
+      final answer = await read(inTile(8704, 5972));
+
+      expect(answer.complete, isTrue);
+      expect(answer.places.map((place) => (place.kind, place.osmId)), [
+        (PlaceKind.hotel, 'N1420928870'),
+        (PlaceKind.campSite, 'W123456'),
+        (PlaceKind.caravanSite, 'R42919'),
+      ]);
+      final first = answer.places.first;
+      expect(first.name, 'Hotel Spagna');
+      expect(first.coordinates.lat, closeTo(43.76316, 1e-5));
+      expect(first.coordinates.lon, closeTo(11.25549, 1e-5));
+    });
+
+    test('a place by the border, repeated in the tile beside, is there '
+        'once', () async {
+      tiles = (uri) => TransportResponse.bytes(
+        200,
+        ofmPlacesTile([
+          (
+            id: hotel.id,
+            x: uri.path.contains('/8704/') ? 4100 : 4,
+            y: 1,
+            tags: hotel.tags,
+          ),
+        ]),
+      );
+
+      final answer = await read(inTile(8704, 5972, toX: 8705));
+
+      expect(transport.requests, hasLength(2));
+      expect(answer.places, hasLength(1));
+      expect(answer.places.single.coordinates.lon, greaterThan(11.27197));
+    });
+
+    test('asked by the map and by the layers together: one request', () async {
+      final both = await Future.wait([
+        provider.provide(florence),
+        read(inTile(8704, 5972)),
+      ]);
+
+      expect(transport.requests, hasLength(1));
+      expect((both.last as ({List<MapPlace> places, bool complete})).places, [
+        isA<MapPlace>(),
+      ]);
+    });
+
+    test('just arrived for the map, its file still to be written: no '
+        'request', () async {
+      await provider.provide(florence);
+      transport
+        ..requests.clear()
+        ..goOffline();
+
+      expect((await read(inTile(8704, 5972))).places, hasLength(1));
+      expect(transport.requests, isEmpty);
+    });
+
+    test('read once: seen again without a request, also offline and after '
+        'many other tiles', () async {
+      await read(inTile(8704, 5972));
+      await read(inTile(8600, 5972, toX: 8600 + OpenFreeMap.latestTiles));
+      transport
+        ..requests.clear()
+        ..goOffline();
+
+      final again = await read(inTile(8704, 5972));
+
+      expect(again.complete, isTrue);
+      expect(again.places, hasLength(1));
+      expect(transport.requests, isEmpty);
+    });
+
+    test('another language: the same tile, another name', () async {
+      tiles = (_) => TransportResponse.bytes(
+        200,
+        ofmPlacesTile([
+          (
+            id: 1,
+            x: 1,
+            y: 1,
+            tags: {
+              'class': 'museum',
+              'subclass': 'museum',
+              'name:it': 'Museo',
+              'name:en': 'Museum',
+            },
+          ),
+        ]),
+      );
+      final area = inTile(8704, 5972);
+
+      expect((await read(area)).places.single.name, 'Museo');
+      expect(
+        (await places.places(area, language: 'en')).places.single.name,
+        'Museum',
+      );
+      expect(transport.requests, hasLength(1));
+    });
+
+    test('after a 503: not complete, and no request for 30 s', () async {
+      final area = inTile(8704, 5972);
+      final good = tiles;
+      tiles = (_) => const TransportResponse(503, '');
+      expect((await read(area)).complete, isFalse);
+      tiles = good;
+
+      now = now.add(const Duration(seconds: 29));
+      expect((await read(area)).complete, isFalse);
+      expect(transport.requests, hasLength(1));
+
+      now = now.add(const Duration(seconds: 2));
+      expect((await read(area)).places, hasLength(1));
+      expect(transport.requests, hasLength(2));
+    });
+
+    test('offline: the places of the tiles kept, and not complete', () async {
+      await read(inTile(8704, 5972));
+      transport.goOffline();
+
+      final answer = await read(inTile(8704, 5972, toX: 8705));
+
+      expect(answer.places, hasLength(1));
+      expect(answer.complete, isFalse);
+    });
+
+    test('a tile with nothing (404) or without places: complete', () async {
+      tiles = (uri) => uri.path.contains('/8704/')
+          ? const TransportResponse(404, '')
+          : TransportResponse.bytes(200, ofmTile);
+
+      final answer = await read(inTile(8704, 5972, toX: 8705));
+
+      expect(answer.places, isEmpty);
+      expect(answer.complete, isTrue);
+    });
+
+    test('a broken tile: not complete, the others still show', () async {
+      tiles = (uri) => TransportResponse.bytes(
+        200,
+        uri.path.contains('/8704/')
+            ? ofmPlacesTile([hotel]).sublist(0, 40)
+            : ofmPlacesTile([hotel]),
+      );
+
+      final answer = await read(inTile(8704, 5972, toX: 8705));
+
+      expect(answer.places, hasLength(1));
+      expect(answer.complete, isFalse);
+    });
+
+    test('no style read yet, as offline the first time: not complete, no '
+        'request', () async {
+      final answer = await OpenFreeMapPlaces(openMap())
+          .places(inTile(8704, 5972), language: 'it');
+
+      expect(answer.complete, isFalse);
+      expect(transport.requests, isEmpty);
+    });
+
+    test('at most 100 tiles at a time', () {
+      expect(places.covers(inTile(8704, 5972, toX: 8713, toY: 5981)), isTrue);
+      expect(places.covers(inTile(8704, 5972, toX: 8713, toY: 5982)), isFalse);
+      expect(
+        places.covers(
+          const BoundingBox(
+            southWest: Coordinates(lat: -80, lon: -180),
+            northEast: Coordinates(lat: 80, lon: 179),
+          ),
+        ),
+        isFalse,
+      );
+    });
+  });
+
   testWidgets('with the cache of the package: a tile is asked again after a '
-      '503, never after a 200', (tester) async {
+      '503, never after a 200, and its places come from its file', (
+    tester,
+  ) async {
     await tester.runAsync(() async {
       final map = openMap();
       final style = await map.style(dark: false);
@@ -354,9 +595,33 @@ void main() {
       expect(await showMap(), greaterThan(0));
 
       now = now.add(const Duration(minutes: 1));
-      tiles = (_) => TransportResponse.bytes(200, ofmTile);
+      tiles = (_) => TransportResponse.bytes(
+        200,
+        ofmPlacesTile([
+          (
+            id: 14209288701,
+            x: 1024,
+            y: 2048,
+            tags: {
+              'class': 'lodging',
+              'subclass': 'hotel',
+              'name': 'Hotel Spagna',
+            },
+          ),
+        ]),
+      );
       expect(await showMap(), greaterThan(0));
       expect(await showMap(), 0);
+
+      // As after a restart: only the files of the package are left (R14).
+      final restarted = openMap();
+      await restarted.style(dark: false);
+      transport.requests.clear();
+      final answer = await OpenFreeMapPlaces(restarted)
+          .places(inTile(8704, 5972), language: 'it');
+      expect(answer.complete, isTrue);
+      expect(answer.places.single.name, 'Hotel Spagna');
+      expect(transport.requests, isEmpty);
 
       await tester.pumpWidget(const SizedBox());
       await Future<void>.delayed(const Duration(milliseconds: 300));

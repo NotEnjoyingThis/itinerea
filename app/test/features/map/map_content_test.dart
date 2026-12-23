@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:math' show cos, pi;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/route.dart';
 import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/core/providers/map_places.dart';
 import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/map/map_content.dart';
@@ -93,6 +96,30 @@ MapStop _onMap(
   point: at,
   openDay: open,
 );
+
+/// A place [east] and [south] pixels away from the Duomo on a map at zoom
+/// 14.
+MapPlace _placeAt(
+  double east, {
+  double south = 0,
+  String osmId = 'N1',
+  PlaceKind kind = PlaceKind.hotel,
+}) {
+  const world = 256 * (1 << 14);
+  return MapPlace(
+    kind: kind,
+    osmId: osmId,
+    coordinates: Coordinates(
+      lat: _duomo.lat - south / (world / 360) * cos(_duomo.lat * pi / 180),
+      lon: _duomo.lon + east / (world / 360),
+    ),
+  );
+}
+
+/// The identifiers of the places of each of [groups].
+List<List<String?>> _idsOf(List<PlaceGroup> groups) => [
+  for (final group in groups) [for (final place in group.places) place.osmId],
+];
 
 /// Positions on a screen where a degree is [pixels] wide.
 Offset Function(Coordinates) _screen(double pixels) =>
@@ -387,6 +414,67 @@ void main() {
       expect(others.openDay, isFalse);
       expect([for (final stop in others.stops) stop.dayIndex], [2, 3]);
       expect(_badge(others), ' +2');
+    });
+  });
+
+  group('places of the layers', () {
+    test('closer than 56 pixels they are one marker, and part when the map '
+        'zooms in', () {
+      for (final (east, south) in [(55.0, 0.0), (0.0, 55.0), (-55.0, -55.0)]) {
+        final places = [_placeAt(0), _placeAt(east, south: south, osmId: 'N2')];
+        expect(groupPlaces(places, zoom: 14), hasLength(1));
+        expect(groupPlaces(places, zoom: 15), hasLength(2));
+      }
+      for (final (east, south) in [(57.0, 0.0), (0.0, 57.0), (-57.0, 10.0)]) {
+        final places = [_placeAt(0), _placeAt(east, south: south, osmId: 'N2')];
+        expect(groupPlaces(places, zoom: 14), hasLength(2));
+      }
+    });
+
+    test('the groups do not depend on the order, nor on what else the map '
+        'shows', () {
+      final row = [
+        for (var i = 0; i < 6; i++) _placeAt(i * 40, osmId: 'N${i + 1}'),
+      ];
+      final groups = _idsOf(groupPlaces(row, zoom: 14));
+      expect(groups, [
+        ['N1', 'N2'],
+        ['N3', 'N4'],
+        ['N5', 'N6'],
+      ]);
+      expect(_idsOf(groupPlaces(row.reversed, zoom: 14)), groups);
+      // The map moved: other places come, far away.
+      expect(
+        _idsOf(groupPlaces([_placeAt(900, osmId: 'N0'), ...row], zoom: 14))
+            .skip(1),
+        groups,
+      );
+    });
+
+    test('a place two tiles both have counts once', () {
+      expect(
+        groupPlaces([_placeAt(0), _placeAt(0)], zoom: 14).single.places,
+        hasLength(1),
+      );
+      // Without an identifier, its position tells it.
+      const unknown = MapPlace(kind: PlaceKind.fuel, coordinates: _duomo);
+      expect(
+        groupPlaces([unknown, unknown], zoom: 14).single.places,
+        hasLength(1),
+      );
+    });
+
+    test('a group has a layer when all its places share it', () {
+      PlaceGroup groupOf(List<PlaceKind> kinds) => groupPlaces([
+        for (final (index, kind) in kinds.indexed)
+          _placeAt(0, osmId: 'N$index', kind: kind),
+      ], zoom: 14).single;
+
+      expect(
+        groupOf([PlaceKind.hotel, PlaceKind.alpineHut]).layer,
+        PoiLayer.hotels,
+      );
+      expect(groupOf([PlaceKind.hotel, PlaceKind.fuel]).layer, isNull);
     });
   });
 }

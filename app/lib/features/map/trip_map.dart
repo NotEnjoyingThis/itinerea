@@ -11,21 +11,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/models/cache.dart' show BoundingBox;
 import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
 import '../../core/net/http_transport.dart';
+import '../../core/providers/map_places.dart';
 import '../../core/providers/service_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/window_size.dart';
 import '../../core/widgets/honesty_label.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../day/add_stop_sheet.dart' show placeIcon;
 import '../day/leg_repository.dart';
 import '../day/stop_repository.dart';
 import '../routes/route_edit.dart';
 import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import '../trips/trip_repository.dart';
+import 'layers_menu.dart';
 import 'map_content.dart';
+import 'map_layers.dart';
+import 'place_card.dart';
 
 /// The map under the stops and the routes (F1.7): the tiles of the service
 /// for one theme, with what the map needs to know about them.
@@ -103,11 +109,12 @@ mixin _AppMap<T extends ConsumerStatefulWidget>
     required MapCamera? first,
     VoidCallback? onMapReady,
     TapCallback? onTap,
+    MapEventCallback? onEvent,
   }) => MapOptions(
     initialCenter: first?.center ?? const LatLng(30, 0),
     initialZoom: first?.zoom ?? 2,
     minZoom: 2,
-    maxZoom: 19,
+    maxZoom: _maxZoom,
     backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
     // Plain while the tiles load (PRD 16.3, prova 1 bis).
     backgroundGridOptions: null,
@@ -118,6 +125,7 @@ mixin _AppMap<T extends ConsumerStatefulWidget>
     onPointerDown: (_, _) => _move.stop(),
     onMapReady: onMapReady,
     onTap: onTap,
+    onMapEvent: onEvent,
   );
 
   void _zoomBy(double delta) {
@@ -141,7 +149,8 @@ mixin _AppMap<T extends ConsumerStatefulWidget>
     final (from, to) = (_from, _to);
     if (from == null || to == null) return;
     final t = Curves.easeOutCubic.transform(_move.value);
-    double between(double a, double b) => a + (b - a) * t;
+    // Ends exactly on b: the places show from zoom 14, not from 13.999….
+    double between(double a, double b) => a * (1 - t) + b * t;
     _controller.move(
       LatLng(
         between(from.center.latitude, to.center.latitude),
@@ -208,6 +217,9 @@ mixin _AppMap<T extends ConsumerStatefulWidget>
       };
 }
 
+/// The highest zoom of the maps of the app.
+const double _maxZoom = 19;
+
 /// The camera of a map of [size] not on screen yet, to work out its first
 /// frame: the fit of the map package would come after
 /// [MapOptions.onMapReady] and undo a frame made there.
@@ -220,14 +232,15 @@ MapCamera _cameraOf(Size size) => MapCamera(
 );
 
 /// How the camera of a map of [size] frames [points]: [clear] of the
-/// controls when there is room, otherwise within [tight]. Points all at the
-/// same place show at [singleZoom].
+/// controls when there is room, otherwise within [tight], and no closer
+/// than [maxZoom]. Points all at the same place show at [singleZoom].
 CameraFit _fitPoints(
   List<Coordinates> points,
   Size size, {
   required EdgeInsets clear,
   EdgeInsets tight = const EdgeInsets.all(16),
   double singleZoom = 14,
+  double maxZoom = 16,
 }) {
   final single = points.every(
     (point) => point.lat == points.first.lat && point.lon == points.first.lon,
@@ -238,8 +251,57 @@ CameraFit _fitPoints(
   return CameraFit.coordinates(
     coordinates: [for (final point in points) point.latLng],
     padding: roomy ? clear : tight,
-    maxZoom: single ? singleZoom : 16,
+    maxZoom: single ? singleZoom : maxZoom,
     minZoom: single ? singleZoom : 0,
+  );
+}
+
+/// The area [camera] shows.
+BoundingBox _areaOf(MapCamera camera) {
+  final seen = camera.visibleBounds;
+  final half = seen.longitudeWidth / 2;
+  return BoundingBox(
+    southWest: LatLng(seen.south, seen.longitudeCenter - half).coordinates,
+    northEast: LatLng(seen.north, seen.longitudeCenter + half).coordinates,
+  );
+}
+
+/// Asks which of [items] the user meant, as [tile] shows them: from the
+/// bottom on phones, in a menu by the [marker] on wider screens. A long
+/// list scrolls.
+Future<T?> _chooseOne<T>(
+  BuildContext context, {
+  required BuildContext marker,
+  required String title,
+  required List<T> items,
+  required Widget Function(T item, {VoidCallback? onTap}) tile,
+}) {
+  if (WindowSize.of(context) == WindowSize.compact) {
+    return showModalBottomSheet<T>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(title, style: Theme.of(sheet).textTheme.titleMedium),
+            ),
+            for (final item in items)
+              tile(item, onTap: () => Navigator.of(sheet).pop(item)),
+          ],
+        ),
+      ),
+    );
+  }
+  return showMenu<T>(
+    context: context,
+    position: _menuBy(marker),
+    items: [
+      PopupMenuItem(enabled: false, child: Text(title)),
+      for (final item in items) PopupMenuItem(value: item, child: tile(item)),
+    ],
   );
 }
 
@@ -247,7 +309,7 @@ CameraFit _fitPoints(
 /// in the list, or of every day. It follows the list (docs/DESIGN.md,
 /// section 1): it frames and highlights the stop or the leg open, and a
 /// marker opens its stop as its row does. It calculates nothing: it shows
-/// the routes saved.
+/// the routes saved. Its layers show the places around, to add to a day.
 class TripMap extends ConsumerStatefulWidget {
   /// Creates the map of the trip of [days], open on [day].
   const TripMap({
@@ -256,8 +318,12 @@ class TripMap extends ConsumerStatefulWidget {
     required this.day,
     required this.onOpenStop,
     required this.onOpenDay,
+    required this.onOpenPlace,
+    required this.onAddPlace,
     this.selectedSlot,
     this.selectedLeg,
+    this.openPlace,
+    this.addedHere = const {},
     this.coveredLeft = 0,
     super.key,
   });
@@ -282,6 +348,20 @@ class TripMap extends ConsumerStatefulWidget {
 
   /// Opens the day of the number given.
   final ValueChanged<int> onOpenDay;
+
+  /// Place of a layer whose card is open.
+  final MapPlace? openPlace;
+
+  /// Opens the card of a place, or closes it with null.
+  final ValueChanged<MapPlace?> onOpenPlace;
+
+  /// Adds a place to the open day or, with `askDay`, to another one.
+  final Future<void> Function(PlaceSnapshot place, {required bool askDay})
+  onAddPlace;
+
+  /// Stops added from this map: it does not frame the day again for them,
+  /// so that the user can add more places around.
+  final Set<EntityId> addedHere;
 
   /// Width of the map covered on the left by the details of a stop or a
   /// leg: the map frames what is beside them.
@@ -309,10 +389,38 @@ class _TripMapState extends ConsumerState<TripMap>
 
   final _topControls = GlobalKey();
   final _bottomLabels = GlobalKey();
+  final _card = GlobalKey();
+
+  late final MapLayers _layers = MapLayers()..addListener(_layersChanged);
+  // Until the map stands still.
+  Timer? _still;
+  // The markers of the places, as shown last.
+  List<PlaceGroup> _groups = const [];
+  // The card just opened may move the map to uncover its marker, until the
+  // user moves it.
+  bool _uncovers = false;
 
   /// How far the controls reach into the map from its top and from its
   /// bottom, the last time they were measured.
   var _reach = (top: 60.0, bottom: 0.0);
+
+  @override
+  void didUpdateWidget(TripMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.openPlace?.id != oldWidget.openPlace?.id) {
+      _uncovers = widget.openPlace != null;
+      _uncoverPlaceLater();
+    }
+  }
+
+  @override
+  void dispose() {
+    _still?.cancel();
+    _layers.dispose();
+    super.dispose();
+  }
+
+  void _layersChanged() => setState(() {});
 
   /// The day open, and the days shown: in the trip view every day whose
   /// stops are read. Null until the open day is read.
@@ -362,19 +470,21 @@ class _TripMapState extends ConsumerState<TripMap>
     return _fitPoints(
       points,
       _size,
-      // Clear of the controls: the view and the offline label at the top,
-      // the legends at the bottom, the zoom on the right.
-      clear: EdgeInsets.fromLTRB(
-        covered + 40,
-        _reach.top + 24,
-        84,
-        max(_reach.bottom, 24) + 24,
-      ),
+      clear: _clear,
       tight: EdgeInsets.fromLTRB(covered + 16, 16, 16, 16),
       // A stop alone keeps the zoom, unless the map is far away.
       singleZoom: zoom == null || zoom < 12 ? 14 : zoom,
     );
   }
+
+  /// Room for the controls around what the map frames: the view and the
+  /// labels at the top, the legends at the bottom, the zoom on the right.
+  EdgeInsets get _clear => EdgeInsets.fromLTRB(
+    _coveredIn(_size.width) + 40,
+    _reach.top + 24,
+    84,
+    max(_reach.bottom, 24) + 24,
+  );
 
   /// The width the details cover on the left of a map [width] wide; none
   /// when they cover nearly all of it: the map and its controls ignore them.
@@ -384,24 +494,25 @@ class _TripMapState extends ConsumerState<TripMap>
   /// Measures [_reach], once the controls are laid out: with large text
   /// they grow.
   void _measureControls() {
-    final map = context.findRenderObject();
-    if (map is! RenderBox || !map.hasSize) return;
-    Rect? rectOf(GlobalKey key) =>
-        switch (key.currentContext?.findRenderObject()) {
-          final RenderBox box when box.hasSize => MatrixUtils.transformRect(
-            box.getTransformTo(map),
-            Offset.zero & box.size,
-          ),
-          _ => null,
-        };
-    final (top, bottom) = (rectOf(_topControls), rectOf(_bottomLabels));
+    final (top, bottom) = (_rectOf(_topControls), _rectOf(_bottomLabels));
     _reach = (
       top: top?.bottom ?? 0,
-      bottom: bottom == null || bottom.isEmpty
-          ? 0
-          : map.size.height - bottom.top,
+      bottom: bottom == null || bottom.isEmpty ? 0 : _size.height - bottom.top,
     );
   }
+
+  /// Where the widget of [key] is on the map; null if it is not there.
+  Rect? _rectOf(GlobalKey key) => switch ((
+    context.findRenderObject(),
+    key.currentContext?.findRenderObject(),
+  )) {
+    (final RenderBox map, final RenderBox box) when box.hasSize =>
+      MatrixUtils.transformRect(
+        box.getTransformTo(map),
+        Offset.zero & box.size,
+      ),
+    _ => null,
+  };
 
   /// Frames what is open in the list when it changed since the last time;
   /// otherwise the whole day or trip, when the day, the view or the stops
@@ -418,7 +529,10 @@ class _TripMapState extends ConsumerState<TripMap>
     final view = (
       widget.day.id,
       _tripView,
-      shown.fold(0, (count, day) => count + day.stops.length),
+      shown
+          .expand((day) => day.stops)
+          .where((stop) => !widget.addedHere.contains(stop.stop.slotId))
+          .length,
     );
     final selection = (
       widget.selectedSlot,
@@ -444,10 +558,28 @@ class _TripMapState extends ConsumerState<TripMap>
   }
 
   Future<void> _tapGroup(MarkerGroup group, BuildContext marker) async {
+    final l10n = AppLocalizations.of(context);
     final stops = group.stops;
     final chosen = stops.length == 1
         ? stops.single
-        : await _choose(stops, marker);
+        : await _chooseOne(
+            context,
+            marker: marker,
+            title: l10n.mapChooseStop,
+            items: stops,
+            tile: (stop, {onTap}) => ListTile(
+              key: Key('mapChoose-${stop.stop.slotId.value}'),
+              leading: _Badge(
+                text: stop.openDay ? '${stop.number}' : null,
+                openDay: stop.openDay,
+              ),
+              title: Text(stop.stop.name),
+              subtitle: stop.openDay
+                  ? null
+                  : Text(l10n.dayNumber(stop.dayIndex)),
+              onTap: onTap,
+            ),
+          );
     if (chosen == null || !mounted) return;
     if (chosen.openDay) {
       widget.onOpenStop(chosen.stop);
@@ -456,56 +588,201 @@ class _TripMapState extends ConsumerState<TripMap>
     }
   }
 
-  /// Asks which of [stops] to open: from the bottom on phones, in a menu by
-  /// the [marker] on wider screens.
-  Future<MapStop?> _choose(List<MapStop> stops, BuildContext marker) {
-    final l10n = AppLocalizations.of(context);
-    Widget tile(MapStop stop, {VoidCallback? onTap}) => ListTile(
-      key: Key('mapChoose-${stop.stop.slotId.value}'),
-      leading: _Badge(
-        text: stop.openDay ? '${stop.number}' : null,
-        openDay: stop.openDay,
-      ),
-      title: Text(stop.stop.name),
-      subtitle: stop.openDay ? null : Text(l10n.dayNumber(stop.dayIndex)),
-      onTap: onTap,
-    );
-    if (WindowSize.of(context) == WindowSize.compact) {
-      return showModalBottomSheet<MapStop>(
-        context: context,
-        showDragHandle: true,
-        builder: (sheet) => SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text(
-                  l10n.mapChooseStop,
-                  style: Theme.of(sheet).textTheme.titleMedium,
-                ),
-              ),
-              for (final stop in stops)
-                tile(stop, onTap: () => Navigator.of(sheet).pop(stop)),
-            ],
-          ),
-        ),
-      );
+  void _toggleLayer(PoiLayer layer) {
+    final first = _layers.on.isEmpty;
+    _layers.toggle(layer);
+    if (first) _readPlaces();
+    // The card of a place goes with its layer.
+    if (widget.openPlace case final place?
+        when !_layers.on.contains(place.kind.layer)) {
+      widget.onOpenPlace(null);
     }
-    return showMenu<MapStop>(
-      context: context,
-      position: _menuBy(marker),
-      items: [
-        PopupMenuItem(enabled: false, child: Text(l10n.mapChooseStop)),
-        for (final stop in stops)
-          PopupMenuItem(
-            value: stop,
-            padding: EdgeInsets.zero,
-            child: tile(stop),
-          ),
-      ],
+  }
+
+  /// The places are read only once the map stands still.
+  void _onEvent(MapEvent event) {
+    if (event is! MapEventWithMove) return;
+    if (event.source != MapEventSource.mapController &&
+        event.source != MapEventSource.nonRotatedSizeChange) {
+      _uncovers = false;
+    }
+    if (_layers.on.isEmpty) return;
+    _still?.cancel();
+    _still = Timer(const Duration(milliseconds: 300), _readPlaces);
+  }
+
+  /// Reads the places in view, if a layer is on.
+  void _readPlaces() {
+    if (!mounted || !_ready) return;
+    final poi = ref.read(poiProvider).value;
+    if (poi == null) return;
+    final camera = _controller.camera;
+    unawaited(
+      _layers.read(
+        poi,
+        _areaOf(camera),
+        zoom: camera.zoom,
+        language: Localizations.localeOf(context).languageCode,
+      ),
     );
   }
+
+  /// Zooms in where the map is, just enough for the places to show.
+  void _zoomToPlaces() {
+    final poi = ref.read(poiProvider).value;
+    if (poi == null) return;
+    final camera = _controller.camera;
+    var zoom = max(camera.zoom, poi.minimumZoom.toDouble());
+    while (zoom < _maxZoom &&
+        !poi.covers(_areaOf(camera.withPosition(zoom: zoom)))) {
+      zoom++;
+    }
+    _moveTo(camera.withPosition(zoom: camera.clampZoom(zoom)));
+  }
+
+  /// Opens the place of a marker. When it stands for several, asks which one
+  /// or, if they are more than [_mostChoices], zooms in; it asks also then
+  /// if zooming in would not part them.
+  Future<void> _tapPlaces(PlaceGroup group, BuildContext marker) async {
+    final l10n = AppLocalizations.of(context);
+    final places = group.places;
+    if (places.length > _mostChoices) {
+      _measureControls();
+      final camera = _controller.camera;
+      final closer = _fitPoints(
+        [for (final place in places) place.coordinates],
+        _size,
+        clear: _clear,
+        maxZoom: _maxZoom,
+      ).fit(camera);
+      if (closer.zoom > camera.zoom &&
+          groupPlaces(places, zoom: closer.zoom).length > 1) {
+        return _moveTo(closer);
+      }
+    }
+    final chosen = places.length == 1
+        ? places.single
+        : await _chooseOne(
+            context,
+            marker: marker,
+            title: l10n.mapChoosePlace,
+            items: [...places]
+              ..sort(
+                (a, b) => placeName(
+                  l10n,
+                  a,
+                ).toLowerCase().compareTo(placeName(l10n, b).toLowerCase()),
+              ),
+            tile: (place, {onTap}) => Consumer(
+              builder: (context, ref, _) => ListTile(
+                key: Key('mapChoose-${place.id}'),
+                leading: Icon(placeIcon(place.kind.tag)),
+                title: Text(placeName(l10n, place)),
+                subtitle: switch (placeDetail(ref, l10n, place)) {
+                  final detail? => Text(detail),
+                  null => null,
+                },
+                onTap: onTap,
+              ),
+            ),
+          );
+    if (chosen != null && mounted) widget.onOpenPlace(chosen);
+  }
+
+  /// Most places in the list of a marker, unless zooming in cannot part them.
+  static const int _mostChoices = 8;
+
+  /// The markers of the places of the layers. A place that is already one of
+  /// the [stops] on the map shows only as a stop.
+  List<PlaceGroup> _placeGroups(List<MapStop> stops) {
+    final already = {for (final stop in stops) ?stop.stop.place?.osmId};
+    return groupPlaces(
+      _layers.places.where((place) => !already.contains(place.osmId)),
+      zoom: _layers.zoom,
+    );
+  }
+
+  /// Moves the map just enough to show the marker of the open place, if its
+  /// card covers it: once the card is laid out.
+  void _uncoverPlaceLater() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final (card, place) = (_rectOf(_card), widget.openPlace);
+        if (!mounted || !_uncovers || card == null || place == null) return;
+        final camera = _controller.camera;
+        final shown = _groups.where(
+          (group) => group.places.any((other) => other.id == place.id),
+        );
+        final marker = Rect.fromCenter(
+          center: camera.latLngToScreenOffset(
+            (shown.firstOrNull?.places.first ?? place).coordinates.latLng,
+          ),
+          width: 48,
+          height: 48,
+        );
+        if (!card.overlaps(marker)) return;
+        final up = Offset(0, marker.bottom + 8 - card.top);
+        _moveTo(
+          camera.withPosition(
+            center: camera.unprojectAtZoom(
+              camera.projectAtZoom(camera.center) + up,
+            ),
+          ),
+        );
+      });
+
+  /// What the layers say about the area. Without network the label above
+  /// already says why some places are missing.
+  Widget _layersNotice(ValueListenable<bool> offline) => ValueListenableBuilder(
+    valueListenable: offline,
+    builder: (context, offline, _) => switch (_layers.notice) {
+      final notice? when !(offline && notice == LayersNotice.incomplete) =>
+        Padding(
+          padding: EdgeInsets.only(top: offline ? 8 : 0),
+          child: _Floating(
+            child: LayersNoticeLabel(
+              notice,
+              onZoomIn: _zoomToPlaces,
+              onRetry: _readPlaces,
+            ),
+          ),
+        ),
+      _ => const SizedBox.shrink(),
+    },
+  );
+
+  /// The card of [place], at most half as high as the map and clear of the
+  /// controls. It grows when the opening hours come.
+  Widget _placeCard(MapPlace place) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: 420,
+        maxHeight: min(
+          _size.height / 2,
+          max(160, _size.height - _reach.top - _reach.bottom - 16),
+        ),
+      ),
+      child: NotificationListener<SizeChangedLayoutNotification>(
+        onNotification: (_) {
+          _uncoverPlaceLater();
+          return true;
+        },
+        child: SizeChangedLayoutNotifier(
+          child: _Floating(
+            key: _card,
+            child: PlaceCard(
+              key: ValueKey(place.id),
+              place: place,
+              dayIndex: widget.day.index,
+              otherDays: widget.days.length > 1,
+              onAdd: widget.onAddPlace,
+              onClose: () => widget.onOpenPlace(null),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   List<Polyline> _polylines(List<MapLine> lines) {
     bool isSelected(MapLine line) =>
@@ -537,8 +814,16 @@ class _TripMapState extends ConsumerState<TripMap>
     final (open, shown) = content;
     final dark = theme.brightness == Brightness.dark;
     final base = ref.watch(baseMapProvider(dark));
+    // The places are in the tiles of the base map: they are read when it
+    // comes, also with "Try again".
+    ref
+      ..watch(poiProvider)
+      ..listen(baseMapProvider(dark), (_, base) {
+        if (base.hasValue) _readPlaces();
+      });
     final stops = [for (final day in shown) ...day.stops];
     final lines = [for (final day in shown) ...day.lines];
+    _groups = _placeGroups(stops);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!_shown) {
@@ -579,10 +864,23 @@ class _TripMapState extends ConsumerState<TripMap>
                         // Settles on the controls just measured, unseen.
                         _frameIfChanged(open, shown, animate: false);
                       },
+                      onTap: widget.openPlace == null
+                          ? null
+                          : (_, _) => widget.onOpenPlace(null),
+                      onEvent: _onEvent,
                     ),
                     children: [
                       ?base.value?.layer,
                       PolylineLayer(polylines: _polylines(lines)),
+                      if (_groups.isNotEmpty)
+                        _FromZoom(
+                          placesZoom.toDouble(),
+                          child: _PlaceMarkers(
+                            groups: _groups,
+                            open: widget.openPlace?.id,
+                            onTap: _tapPlaces,
+                          ),
+                        ),
                       _Markers(
                         stops: stops,
                         selected: widget.selectedSlot,
@@ -593,6 +891,45 @@ class _TripMapState extends ConsumerState<TripMap>
                     ],
                   ),
                 Positioned(
+                  left: covered + 12,
+                  right: 72,
+                  bottom: _aboveCredits(context),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.openPlace case final place?) _placeCard(place),
+                      Column(
+                        key: _bottomLabels,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (open.lines.any((line) => !line.route))
+                            const _StraightLegend(),
+                          if (open.unplaced > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: _Floating(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  child: Text(
+                                    l10n.mapUnplaced(open.unplaced),
+                                    key: const Key('mapUnplaced'),
+                                    style: theme.textTheme.labelMedium,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                // Over the labels: with large text they may meet.
+                Positioned(
                   top: 12,
                   left: covered + 12,
                   right: 12,
@@ -600,64 +937,47 @@ class _TripMapState extends ConsumerState<TripMap>
                     key: _topControls,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _Floating(
-                        child: SegmentedButton<bool>(
-                          key: const Key('mapView'),
-                          segments: [
-                            ButtonSegment(
-                              value: false,
-                              label: Text(l10n.mapViewDay),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _Floating(
+                            child: SegmentedButton<bool>(
+                              key: const Key('mapView'),
+                              segments: [
+                                ButtonSegment(
+                                  value: false,
+                                  label: Text(l10n.mapViewDay),
+                                ),
+                                ButtonSegment(
+                                  value: true,
+                                  label: Text(l10n.mapViewTrip),
+                                ),
+                              ],
+                              selected: {_tripView},
+                              showSelectedIcon: false,
+                              onSelectionChanged: (choice) =>
+                                  setState(() => _tripView = choice.single),
                             ),
-                            ButtonSegment(
-                              value: true,
-                              label: Text(l10n.mapViewTrip),
+                          ),
+                          _Floating(
+                            child: LayersButton(
+                              on: _layers.on,
+                              onToggle: _toggleLayer,
                             ),
-                          ],
-                          selected: {_tripView},
-                          showSelectedIcon: false,
-                          onSelectionChanged: (choice) =>
-                              setState(() => _tripView = choice.single),
-                        ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       _baseNotice(base, dark: dark),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  left: covered + 12,
-                  right: 72,
-                  bottom: 28,
-                  child: Column(
-                    key: _bottomLabels,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (open.lines.any((line) => !line.route))
-                        const _StraightLegend(),
-                      if (open.unplaced > 0)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: _Floating(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              child: Text(
-                                l10n.mapUnplaced(open.unplaced),
-                                key: const Key('mapUnplaced'),
-                                style: theme.textTheme.labelMedium,
-                              ),
-                            ),
-                          ),
-                        ),
+                      if (base.value case final base?)
+                        _layersNotice(base.offline),
                     ],
                   ),
                 ),
                 Positioned(
                   right: 12,
-                  bottom: 36,
+                  bottom: _aboveCredits(context) + 8,
                   child: _buttons(
                     frameLabel: _tripView
                         ? l10n.mapFrameTrip
@@ -668,6 +988,160 @@ class _TripMapState extends ConsumerState<TripMap>
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// Its [child] only from [zoom] up: when the user zooms out, the markers of
+/// the places would pile up before the map stands still.
+class _FromZoom extends StatelessWidget {
+  const _FromZoom(this.zoom, {required this.child});
+
+  final double zoom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      MapCamera.of(context).zoom < zoom ? const SizedBox.shrink() : child;
+}
+
+/// The markers of the places of the layers, under those of the stops (F1.7).
+/// They are built when the places or their groups change: while the map moves
+/// it only carries them along.
+class _PlaceMarkers extends StatelessWidget {
+  const _PlaceMarkers({
+    required this.groups,
+    required this.open,
+    required this.onTap,
+  });
+
+  final List<PlaceGroup> groups;
+
+  /// The place whose card is open.
+  final String? open;
+  final void Function(PlaceGroup group, BuildContext marker) onTap;
+
+  @override
+  Widget build(BuildContext context) => MarkerLayer(
+    markers: [
+      for (final group in groups)
+        Marker(
+          key: ValueKey(group.places.first.id),
+          point: group.places.first.coordinates.latLng,
+          width: 112,
+          height: 64,
+          child: _PlaceButton(
+            group: group,
+            selected: group.places.any((place) => place.id == open),
+            onTap: onTap,
+          ),
+        ),
+    ],
+  );
+}
+
+/// The marker of a place of a layer: a square with the icon of its kind, in
+/// neutral colours so that the stops stand out; for several places close to
+/// each other, how many and the icon of their layer if they share it. Its
+/// touch area is at least 48 by 48.
+class _PlaceButton extends ConsumerWidget {
+  const _PlaceButton({
+    required this.group,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final PlaceGroup group;
+  final bool selected;
+  final void Function(PlaceGroup group, BuildContext marker) onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final places = group.places;
+    final first = places.first;
+    final alone = places.length == 1;
+    final layer = group.layer;
+    final icon = alone
+        ? placeIcon(first.kind.tag)
+        : layer == null
+        ? null
+        : layerIcon(layer);
+    final color = selected ? colors.onPrimary : colors.onSurfaceVariant;
+    return Center(
+      child: Semantics(
+        container: true,
+        button: true,
+        selected: selected,
+        label: alone
+            ? switch (placeDetail(ref, l10n, first)) {
+                final detail? => l10n.mapPlaceLabel(
+                  placeName(l10n, first),
+                  detail,
+                ),
+                null => placeName(l10n, first),
+              }
+            : l10n.mapPlaceGroupLabel(
+                places.length,
+                {
+                  for (final place in places)
+                    l10n.mapLayer(place.kind.layer.name),
+                }.join(', '),
+              ),
+        onTap: () => onTap(group, context),
+        excludeSemantics: true,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            key: Key(alone ? 'mapPlace-${first.id}' : 'mapPlaces-${first.id}'),
+            customBorder: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+            ),
+            onTap: () => onTap(group, context),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: selected ? colors.primary : colors.surface,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                    border: Border.all(color: colors.outline),
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        spacing: 3,
+                        children: [
+                          if (icon != null) Icon(icon, size: 18, color: color),
+                          if (!alone)
+                            Text(
+                              '${places.length}',
+                              style: Theme.of(context).textTheme.labelMedium
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: color,
+                                  ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -1141,7 +1615,7 @@ class _EditRouteMapState extends ConsumerState<EditRouteMap>
                       _size.width < 480 ? 12 : 72,
                       0,
                       72,
-                      28,
+                      _aboveCredits(context),
                     ),
                     child: _Floating(
                       child: widget.canAdd
@@ -1169,7 +1643,10 @@ class _EditRouteMapState extends ConsumerState<EditRouteMap>
                 Align(
                   alignment: Alignment.bottomRight,
                   child: Padding(
-                    padding: const EdgeInsets.only(right: 12, bottom: 36),
+                    padding: EdgeInsets.only(
+                      right: 12,
+                      bottom: _aboveCredits(context) + 8,
+                    ),
                     child: _buttons(
                       frameLabel: l10n.mapFrameRoute,
                       frame: () => _moveTo(_fit().fit(_controller.camera)),
@@ -1559,7 +2036,7 @@ class _Badge extends StatelessWidget {
 
 /// A control floating on the map: a surface with a light shadow.
 class _Floating extends StatelessWidget {
-  const _Floating({required this.child});
+  const _Floating({required this.child, super.key});
 
   final Widget child;
 
@@ -1586,7 +2063,13 @@ class _StraightLegend extends StatelessWidget {
   );
 }
 
-/// Who to credit for the base map, in a corner of the map (PRD 5.5).
+/// How far from the bottom of a map its labels and buttons stay, clear of the
+/// [_Credits] at any size of the text.
+double _aboveCredits(BuildContext context) =>
+    12 + MediaQuery.textScalerOf(context).scale(16);
+
+/// Who to credit for the base map, in a corner of the map (PRD 5.5): always
+/// in full, on one line.
 class _Credits extends StatelessWidget {
   const _Credits(this.text);
 
@@ -1598,7 +2081,10 @@ class _Credits extends StatelessWidget {
     return SimpleAttributionLayer(
       backgroundColor: theme.colorScheme.surface,
       foregroundColor: theme.colorScheme.onSurfaceVariant,
-      builder: (context) => Text(text, style: theme.textTheme.labelSmall),
+      builder: (context) => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(text, style: theme.textTheme.labelSmall),
+      ),
     );
   }
 }
