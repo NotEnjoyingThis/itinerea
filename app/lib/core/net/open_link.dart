@@ -112,6 +112,10 @@ final _ranges = [
   // of 6 digits in a row or 7 in groups.
   RegExp('\\d{6}\\s*$_dash\\d'),
   RegExp('(?:\\d[^\\d$_dashes]*){7}$_dash\\d'),
+  // "055-294-883-885": the end of a range, after a number with dashes.
+  RegExp('\\d[^$_dashes]*(?:[$_dashes][^$_dashes]*){2}$_dash\\d{3}\\s*\$'),
+  // "055 294883 (85)": only an area code goes between brackets.
+  RegExp(r'\d[^(]*\('),
   // "055 1234 055 1235": too long for one.
   RegExp(r'(?:\d\D*){13}'),
 ];
