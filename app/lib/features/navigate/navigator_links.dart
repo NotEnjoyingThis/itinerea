@@ -322,6 +322,15 @@ WaySection? legToOpen(DayLeg leg, LegMode? mode) {
   final from = _pointOf(leg.from);
   final to = _pointOf(leg.to);
   if (from == null || to == null || mode == LegMode.plane) return null;
+  return _wayOf(leg, mode, from: from, to: to);
+}
+
+WaySection _wayOf(
+  DayLeg leg,
+  LegMode? mode, {
+  required RoutePoint from,
+  required RoutePoint to,
+}) {
   final route = leg.route;
   final edited =
       route != null &&
@@ -410,15 +419,20 @@ DayToOpen dayToOpen(List<ScheduledStop> schedule, {required bool isToday}) {
           scheduled.legBefore!,
       ];
       final modes = {for (final leg in legs) leg.mode};
+      // From the stops, not from the leg: a stop that just got its position
+      // comes before its leg is read again.
+      final from = _pointOf(stops[last])!;
       sections.add(
         modes.contains(LegMode.plane)
             ? const FlightSection()
             : legs.length == 1
-            ? legToOpen(legs.single.leg, legs.single.mode)!
+            ? _wayOf(legs.single.leg, legs.single.mode, from: from, to: to)
             : WaySection(
-                from: _pointOf(stops[last])!,
+                from: from,
                 to: to,
-                mode: modes.length == 1 ? modes.single : null,
+                mode: modes.length > 1 || _tooFarToSuppose(legs, from, to)
+                    ? null
+                    : modes.single,
                 alone: modes.length > 1,
               ),
       );
@@ -436,6 +450,23 @@ DayToOpen dayToOpen(List<ScheduledStop> schedule, {required bool isToday}) {
         : null,
   );
 }
+
+/// True if [legs] are walked only because a stop between [from] and [to] has
+/// no position and nobody chose the means, and it is too far to walk: as for
+/// a leg between the two, the means is to be chosen (F1.4).
+bool _tooFarToSuppose(
+  List<ScheduledLeg> legs,
+  RoutePoint from,
+  RoutePoint to,
+) =>
+    from.at.distanceTo(to.at) > DayLeg.walkLimitM &&
+    legs.any(
+      (scheduled) =>
+          scheduled.mode == LegMode.walk &&
+          scheduled.leg.chosenMode == null &&
+          (scheduled.leg.from.place?.coordinates == null ||
+              scheduled.leg.to.place?.coordinates == null),
+    );
 
 /// [sections] as [app] opens them: in as few parts as it accepts.
 ///
@@ -500,23 +531,19 @@ List<RouteStep> routeSteps(NavigatorApp app, List<RouteSection> sections) {
 
 /// How one goes to the stop at [index] of [schedule], for "Navigate": the
 /// means of its leg. Over the skipped stops before it, their means if it is
-/// the same all the way. To the first stop, the vehicle of a roadtrip in
-/// [segment]. Null: not known.
+/// the same all the way. To the first stop, skipped or not, the vehicle of a
+/// roadtrip in [segment]. Null: not known.
 LegMode? modeTo(List<ScheduledStop> schedule, int index, SegmentInfo? segment) {
-  if (index == 0) {
-    return segment?.type != SegmentType.roadtrip
-        ? null
-        : segment?.vehicleKind == VehicleKind.motorbike
-        ? LegMode.motorbike
-        : LegMode.car;
-  }
-  final modes = {schedule[index].legBefore!.mode};
-  for (
-    var i = index - 1;
-    i > 0 && schedule[i].stop.status == StopStatus.skipped;
-    i--
-  ) {
-    modes.add(schedule[i].legBefore!.mode);
-  }
+  final toFirst = segment?.type != SegmentType.roadtrip
+      ? null
+      : segment?.vehicleKind == VehicleKind.motorbike
+      ? LegMode.motorbike
+      : LegMode.car;
+  final modes = <LegMode?>{};
+  var i = index;
+  do {
+    modes.add(i == 0 ? toFirst : schedule[i].legBefore!.mode);
+    i--;
+  } while (i >= 0 && schedule[i].stop.status == StopStatus.skipped);
   return modes.length == 1 ? modes.single : null;
 }

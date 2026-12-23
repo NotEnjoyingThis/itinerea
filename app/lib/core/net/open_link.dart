@@ -77,12 +77,29 @@ final _phoneNumber = RegExp(r'^\+?[0-9]{3,15}$');
 /// OpenStreetMap: "+39 055 294883; +39 055 23885" has two.
 ///
 /// What cannot be read for sure gives no number, rather than a wrong one:
-/// letters (an extension), "/" (another number, or an area code) and "(0)"
-/// after a prefix, to be dialled in some countries only.
+/// letters (an extension), "/" (another number, or an area code) and what is
+/// in [_doubts].
 List<String> parsePhoneNumbers(String text) => [
   for (final part in text.split(RegExp('[;,\n]')))
-    if (!RegExp(r'\+.*\(0\)').hasMatch(part))
-      if (part.replaceAll(RegExp(r'[\s().\-\u2010-\u2015]'), '')
-          case final number when _phoneNumber.hasMatch(number))
+    if (!_doubts.any((doubt) => doubt.hasMatch(part)))
+      if (part.replaceAll(RegExp('[\\s().$_dashes]'), '') case final number
+          when _phoneNumber.hasMatch(number))
         number,
+];
+
+const _dashes = r'\-\u2010-\u2015';
+
+/// Texts that may hold more than one number, or digits not always dialled.
+/// "-0" at the end is neither: the switchboard of a firm, in Germany.
+final _doubts = [
+  // "+44 (0)20": the 0 is dialled in some countries only.
+  RegExp(r'\(\s*0\s*\)'),
+  // "294883-85": up to 294885. As the only dash, or after 4 digits or more:
+  // in "1-23-45-67-89" the dashes divide one number.
+  RegExp('^[^$_dashes]*[$_dashes]\\s*(?!0\\s*\$)\\d{1,2}\\s*\$'),
+  RegExp('\\d{4}\\s*[$_dashes]\\s*(?!0\\s*\$)\\d{1,2}\\s*\$'),
+  // "0551234-0551235": a whole number before the dash.
+  RegExp('\\d{6}\\s*[$_dashes]\\s*(?!0\\s*\$)\\d'),
+  // "055 1234 - 055 1235": the same, in groups; "055 - 294883" is one number.
+  RegExp('(?:\\d\\D*){7}\\s[$_dashes]\\s'),
 ];

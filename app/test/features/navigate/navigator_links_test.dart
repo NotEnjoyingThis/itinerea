@@ -394,12 +394,6 @@ void main() {
 
     test('a leg to be chosen: not known', () {
       // More than 3 km apart in an itinerary, nobody chose the means.
-      final far = _schedule([
-        _stop('A', by: null),
-        _stop('B', by: null, placed: false),
-      ]);
-      expect(far.last.legBefore!.mode, LegMode.walk);
-
       final stops = [_dayStop(_stop('A'), 0), _dayStop(_stop('B'), 50)];
       final day = scheduleDay(stops: stops, date: null, segment: _itinerary);
       expect(modeTo(day, 1, _itinerary), isNull);
@@ -423,6 +417,22 @@ void main() {
       expect(toLast([LegMode.walk, LegMode.car]), isNull);
       expect(toLast([LegMode.car, LegMode.car, LegMode.car]), LegMode.car);
       expect(toLast([LegMode.walk, LegMode.car, LegMode.car]), isNull);
+      expect(
+        TravelKind.of(toLast([LegMode.plane, LegMode.car])),
+        TravelKind.unknown,
+      );
+    });
+
+    test('over a skipped first stop, how one gets there counts too', () {
+      List<ScheduledStop> day(LegMode mode) => _schedule([
+        _stop('Car park', status: _skipped),
+        _stop('Duomo', by: mode),
+      ]);
+
+      // By car to the car park: it may be too far to walk.
+      expect(modeTo(day(LegMode.walk), 1, _byCar), isNull);
+      expect(modeTo(day(LegMode.car), 1, _byCar), LegMode.car);
+      expect(modeTo(day(LegMode.walk), 1, _itinerary), isNull);
     });
   });
 
@@ -488,6 +498,61 @@ void main() {
         ]),
         ['A-E road'],
       );
+    });
+
+    test('3. a walk only supposed, and too far: not known', () {
+      List<String> parts(int last, {LegMode? chosen}) {
+        final stops = [
+          _dayStop(_stop('A'), 0),
+          _dayStop(_stop('B', placed: false), 1),
+          _dayStop(_stop('C'), last),
+        ];
+        final day = scheduleDay(
+          stops: stops,
+          date: null,
+          segment: _itinerary,
+          legs: [
+            _legBetween(stops[0], stops[1], chosen),
+            _legBetween(stops[1], stops[2], chosen),
+          ],
+        );
+        // On foot, because nobody knows how far B is.
+        expect(day.last.legBefore!.mode, LegMode.walk);
+        return [
+          for (final step in routeSteps(
+            NavigatorApp.googleMaps,
+            dayToOpen(day, isToday: false).sections,
+          ))
+            (step as RoutePart).kind.name,
+        ];
+      }
+
+      expect(parts(2), ['walk']);
+      expect(parts(50), ['unknown']);
+      // Who chose to walk walks.
+      expect(parts(50, chosen: LegMode.walk), ['walk']);
+    });
+
+    test('a stop that just got its position, before its legs are read', () {
+      for (final late in [0, 1]) {
+        final now = [_dayStop(_stop('A'), 0), _dayStop(_stop('B'), 1)];
+        final before = [...now]
+          ..[late] = _dayStop(_stop('AB'[late], placed: false), late);
+        final day = dayToOpen(
+          scheduleDay(
+            stops: now,
+            date: null,
+            segment: _itinerary,
+            legs: [_legBetween(before[0], before[1], LegMode.car)],
+          ),
+          isToday: false,
+        );
+
+        final way = day.sections.single as WaySection;
+        expect(way.from.at.lat, _point(0).lat);
+        expect(way.to.at.lat, _point(1).lat);
+        expect(way.mode, LegMode.car);
+      }
     });
 
     test('3. over stops left out: different means, a part of its own', () {

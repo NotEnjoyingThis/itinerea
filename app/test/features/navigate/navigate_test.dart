@@ -4,17 +4,21 @@
 // a stop, a leg and a day: the whole app on a database in memory, with a
 // fake system that opens the links.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
+import 'package:itinerea/core/database/database_providers.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/theme/app_theme.dart';
+import 'package:itinerea/features/day/schedule_text.dart' show WarningLine;
 import 'package:itinerea/features/navigate/navigator_choice.dart';
 import 'package:itinerea/features/navigate/navigator_links.dart';
 import 'package:itinerea/features/navigate/navigator_sheet.dart';
@@ -32,6 +36,28 @@ const _visited = StopStatus.visited;
 
 final _onAndroid = TargetPlatformVariant.only(TargetPlatform.android);
 final _onWindows = TargetPlatformVariant.only(TargetPlatform.windows);
+
+/// The choices on the database of the app, as a failing disk leaves them.
+Override _failingChoice(NavigatorChoice Function(DataDatabase) choice) =>
+    navigatorChoiceProvider.overrideWith(
+      (ref) async => choice(await ref.watch(dataDatabaseProvider.future)),
+    );
+
+class _NotSaved extends NavigatorChoice {
+  const _NotSaved(super.database);
+
+  @override
+  Future<void> remember(TravelKind kind, NavigatorApp app) =>
+      Future.error(Exception('The disk is full'));
+}
+
+class _NotRead extends NavigatorChoice {
+  const _NotRead(super.database);
+
+  @override
+  Future<NavigatorApp?> appFor(TravelKind kind) =>
+      Future.error(Exception('The disk cannot be read'));
+}
 
 void main() {
   late DataDatabase database;
@@ -149,6 +175,23 @@ void main() {
       ]);
     }, variant: _onWindows);
 
+    testWidgets('by bicycle', (tester) async {
+      final trip = await create([
+        planStop('Uffizi', status: _visited),
+        planStop('Cascine', by: LegMode.bike),
+      ]);
+      await trip.openApp(tester);
+      await tapNavigate(tester, await trip.slot('Cascine'));
+
+      expect(find.text('For cycling, on this device'), findsOneWidget);
+      expect(appsShown(tester), [
+        'Apple Maps: Gets only the destination',
+        'Google Maps: Gets only the destination',
+        'OpenStreetMap: Gets only the destination: you enter the start',
+        '(off) Waze: Only routes by car or motorbike',
+      ]);
+    }, variant: _onWindows);
+
     testWidgets('by motorbike, who shows the way by car says so', (
       tester,
     ) async {
@@ -231,6 +274,59 @@ void main() {
       expect(find.byType(NavigatorSheet), findsOneWidget);
       expect(trip.links.opened, isEmpty);
     }, variant: _onWindows);
+
+    testWidgets('a choice that cannot be saved: the app says so, and asks '
+        'again', (tester) async {
+      final trip = await create([planStop('Uffizi')]);
+      await trip.openApp(tester, overrides: [_failingChoice(_NotSaved.new)]);
+      final uffizi = await trip.slot('Uffizi');
+      await tapNavigate(tester, uffizi);
+      await tapKey(tester, 'navigator-waze');
+
+      expect(trip.links.opened, hasLength(1));
+      expect(
+        tester
+            .widget<WarningLine>(find.byKey(const Key('navigatorMessage')))
+            .text,
+        'The change could not be saved. Try again.',
+      );
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      await tapNavigate(tester, uffizi);
+      expect(find.byType(NavigatorSheet), findsOneWidget);
+    });
+
+    testWidgets('a choice that cannot be read: it asks', (tester) async {
+      final trip = await create([planStop('Uffizi')]);
+      await trip.openApp(tester, overrides: [_failingChoice(_NotRead.new)]);
+      await tapNavigate(tester, await trip.slot('Uffizi'));
+
+      expect(find.byType(NavigatorSheet), findsOneWidget);
+      expect(find.byKey(const Key('navigatorMessage')), findsNothing);
+      expect(trip.links.opened, isEmpty);
+    });
+
+    testWidgets('two quick taps open one app', (tester) async {
+      final trip = await create([planStop('Uffizi')]);
+      await trip.openApp(tester);
+      final uffizi = await trip.slot('Uffizi');
+      final waits = trip.links.waits = Completer<void>();
+      // In the sheet, then with the app already chosen.
+      await tapNavigate(tester, uffizi);
+      await tapKey(tester, 'navigator-waze');
+      await tapKey(tester, 'navigator-googleMaps');
+      expect(trip.links.opened, hasLength(1));
+      waits.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigatorSheet), findsNothing);
+
+      final again = trip.links.waits = Completer<void>();
+      await tapNavigate(tester, uffizi);
+      await tapNavigate(tester, uffizi);
+      again.complete();
+      await tester.pumpAndSettle();
+      expect(trip.links.opened, hasLength(2));
+    });
 
     test('is kept on this device: no operation to sync', () async {
       await create([planStop('Uffizi')]);
@@ -549,6 +645,9 @@ void main() {
         ),
         findsOneWidget,
       );
+      // What does not apply is not said.
+      expect(find.textContaining('waypoints as stops'), findsNothing);
+      expect(find.textContaining('departure time'), findsNothing);
       await tapKey(tester, 'navigator-openStreetMap');
 
       expect(find.byType(NavigatorSheet), findsNothing);
@@ -585,6 +684,27 @@ void main() {
         findsOneWidget,
       );
     }, variant: _onAndroid);
+
+    for (final (what, waypoints, variant) in [
+      ('3 waypoints on Android', 3, _onAndroid),
+      ('4 waypoints on a computer', 4, _onWindows),
+    ]) {
+      testWidgets('$what: the browser shows them all', (tester) async {
+        final trip = await create([
+          planStop('Uffizi'),
+          planStop('Siena', by: _car, waypoints: waypoints),
+        ]);
+        await openLeg(tester, trip, 'Uffizi', 'Siena');
+        await tapKey(tester, 'legOpenInNavigator');
+
+        expect(
+          appsShown(tester),
+          contains(
+            'Google Maps: Gets the start, the stops and the destination',
+          ),
+        );
+      }, variant: variant);
+    }
 
     testWidgets('by public transport: the departure is not passed on', (
       tester,
@@ -633,6 +753,12 @@ void main() {
   });
 
   group('a whole day', () {
+    bool menuItemOn(WidgetTester tester) => tester
+        .widget<PopupMenuItem<VoidCallback>>(
+          find.byKey(const Key('dayOpenInNavigator')),
+        )
+        .enabled;
+
     Future<void> openMenu(WidgetTester tester, NavigateTrip trip) async {
       await trip.openDay(tester);
       await tapKey(tester, 'dayMenu');
@@ -661,6 +787,42 @@ void main() {
       expect(find.byType(NavigatorSheet), findsNothing);
       expect(trip.links.opened, [
         'https://www.google.com/maps/dir/?api=1&origin=43.70400%2C11.25000&waypoints=43.71600%2C11.25000&destination=43.72000%2C11.25000&travelmode=walking',
+      ]);
+    });
+
+    testWidgets('on another day the visited stops count', (tester) async {
+      final trip = await create([
+        planStop('Uffizi', status: _visited),
+        planStop('Pranzo', by: _walk),
+      ]);
+      await trip.openDay(tester, today: LocalDate(2026, 3, 9));
+      await tester.tap(find.text('Day 2'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'dayMenu');
+      await tapKey(tester, 'dayOpenInNavigator');
+
+      expect(find.textContaining('already visited'), findsNothing);
+      await tapKey(tester, 'navigator-openStreetMap');
+      expect(
+        trip.links.opened.single,
+        endsWith('route=43.70000,11.25000;43.70400,11.25000'),
+      );
+    });
+
+    testWidgets('a flight and one part: the sheet shows both', (tester) async {
+      final trip = await create([
+        planStop('Peretola'),
+        planStop('Catania', by: LegMode.plane),
+        planStop('Hotel', by: _car),
+      ]);
+      await openMenu(tester, trip);
+      await tapKey(tester, 'dayOpenInNavigator');
+      await tapKey(tester, 'navigator-googleMaps');
+
+      expect(trip.links.opened, isEmpty);
+      expect(appsShown(tester), [
+        '(off) Flight: it does not open in a navigation app',
+        '1. Catania → Hotel: Car',
       ]);
     });
 
@@ -753,6 +915,37 @@ void main() {
       await tapKey(tester, 'dayMenu');
 
       expect(find.text('The legs cannot be read'), findsOneWidget);
+      expect(menuItemOn(tester), isFalse);
+    });
+
+    testWidgets('the legs are not read yet: off, and no wrong reason', (
+      tester,
+    ) async {
+      final trip = await create([
+        planStop('Uffizi'),
+        planStop('Pranzo', by: _walk),
+      ]);
+      final read = Completer<void>();
+      await trip.openDay(
+        tester,
+        today: LocalDate(2026, 3, 9),
+        overrides: [
+          lateLegs((dayId) => dayId == trip.dayId ? read.future : null),
+        ],
+      );
+      await tester.tap(find.text('Day 2'));
+      // Never settles: the day waits for its legs.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.byKey(const Key('dayMenu')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(menuItemOn(tester), isFalse);
+      expect(find.text('The legs cannot be read'), findsNothing);
+      expect(find.textContaining('two stops'), findsNothing);
+      read.complete();
+      await tester.pumpAndSettle();
     });
 
     for (final (what, stops, reason) in [

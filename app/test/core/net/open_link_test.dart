@@ -99,6 +99,19 @@ void main() {
       '05523885',
     ]);
     expect(parsePhoneNumbers('112'), ['112']);
+    // Dashes inside one number.
+    for (final (text, number) in [
+      ('0438-12345', '043812345'),
+      ('055 - 294883', '055294883'),
+      ('06-12345678', '0612345678'),
+      ('+1 212-555-1234', '+12125551234'),
+      ('+33 1-23-45-67-89', '+33123456789'),
+      ('03-1234-5678', '0312345678'),
+      // The switchboard of a firm, in Germany.
+      ('+49 89 123456-0', '+49891234560'),
+    ]) {
+      expect(parsePhoneNumbers(text), [number], reason: text);
+    }
     // Codes, extensions, "or" and prefixes: a wrong number is worse than none.
     for (final text in [
       '*#06#',
@@ -106,6 +119,15 @@ void main() {
       '055 294883 int. 5',
       '055 294883/4',
       '+44 (0)20 7946 0958',
+      '0044 (0)20 7946 0958',
+      // From one number to another, or two numbers.
+      '055 294883-85',
+      '+39 055 294883-4',
+      '055 29 48 83-85',
+      '055-2948-83 - 85',
+      '055 294883 \u2013 294885',
+      '0551234-0551235',
+      '055 1234 - 055 1235',
       '055+294883',
       '12',
       '1234567890123456',

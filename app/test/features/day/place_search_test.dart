@@ -4,7 +4,10 @@
 // hours and contacts of its place in the details of the stop. The whole app
 // on a database in memory; Photon and Nominatim are answered by a fake.
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
@@ -18,6 +21,7 @@ import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/failing_legs.dart';
 import '../../support/fake_transport.dart';
 import '../../support/osm_samples.dart';
 import '../../support/test_app.dart';
@@ -67,6 +71,7 @@ void main() {
     WidgetTester tester,
     EntityId trip, {
     Locale locale = const Locale('en'),
+    List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -76,6 +81,7 @@ void main() {
       database: database,
       transport: transport,
       systemLocale: locale,
+      overrides: overrides,
     );
     await tapKey(tester, 'trip-${trip.value}');
   }
@@ -494,6 +500,44 @@ void main() {
       expect(field(tester, 'stopOpeningHours'), _hours);
       expect(find.byKey(const Key('stopFindPlace')), findsNothing);
       expect(transport.requests.map((uri) => uri.path), ['/api/', '/lookup']);
+    });
+
+    testWidgets('the day stays in view while its legs are read again', (
+      tester,
+    ) async {
+      final trip = await createTrip(
+        at: const [
+          PlaceSnapshot(
+            name: 'Duomo',
+            coordinates: Coordinates(lat: 43.7731, lon: 11.256),
+          ),
+        ],
+      );
+      await (await stops()).addStop(
+        tripId: trip.trip,
+        dayId: trip.day.id,
+        name: 'Uffizi',
+      );
+      Completer<void>? reading;
+      await openTrip(
+        tester,
+        trip.trip,
+        overrides: [lateLegs((_) => reading?.future)],
+      );
+      await openDetails(tester, 'Uffizi');
+      await tapKey(tester, 'stopFindPlace');
+
+      // The stop has its position before the leg to it is read again.
+      reading = Completer();
+      await tapKey(tester, 'placeSuggestion-0');
+      await tester.pumpAndSettle();
+      expect(field(tester, 'stopOpeningHours'), _hours);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
+
+      reading.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('offline, the stop stays free', (tester) async {

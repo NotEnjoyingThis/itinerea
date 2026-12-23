@@ -20,6 +20,26 @@ Override failingLegs({bool reads = false, int saves = 0}) =>
       ),
     );
 
+/// The legs on the database of the app; those of a day are read only after
+/// what [ready] gives for it, if anything.
+Override lateLegs(Future<void>? Function(EntityId dayId) ready) =>
+    legRepositoryProvider.overrideWith(
+      (ref) async =>
+          _LateLegs(await ref.watch(entityStoreProvider.future), ready),
+    );
+
+class _LateLegs extends LegRepository {
+  _LateLegs(super.store, this._ready);
+
+  final Future<void>? Function(EntityId dayId) _ready;
+
+  @override
+  Future<List<DayLeg>> legsOfDay(EntityId dayId, List<DayStop> stops) async {
+    await _ready(dayId);
+    return super.legsOfDay(dayId, stops);
+  }
+}
+
 class _FailingLegs extends LegRepository {
   _FailingLegs(super.store, {required this.reads, required this.saves});
 

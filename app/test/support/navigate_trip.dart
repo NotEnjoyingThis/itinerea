@@ -135,9 +135,10 @@ class NavigateTrip {
           .firstWhere((stop) => stop.name == name)
           .slotId;
 
-  /// Starts the app at [now] of day 2.
+  /// Starts the app at [now] of [today], day 2 when it is not given.
   Future<void> openApp(
     WidgetTester tester, {
+    LocalDate? today,
     LocalTime now = const LocalTime(8, 30),
     Locale locale = const Locale('en'),
     Size size = const Size(390, 844),
@@ -152,21 +153,30 @@ class NavigateTrip {
       tester,
       database: _database,
       systemLocale: locale,
-      today: LocalDate(2026, 3, 10),
+      today: today ?? LocalDate(2026, 3, 10),
       now: now,
       overrides: [links.override, ...overrides],
     );
   }
 
-  /// Starts the app and opens day 2.
+  /// Starts the app and opens [today], day 2 when it is not given.
   Future<void> openDay(
     WidgetTester tester, {
+    LocalDate? today,
     Locale locale = const Locale('en'),
     Size size = const Size(390, 844),
     List<Override> overrides = const [],
   }) async {
-    await openApp(tester, locale: locale, size: size, overrides: overrides);
-    await tester.tap(find.byKey(Key('today-${id.value}')));
+    await openApp(
+      tester,
+      today: today,
+      locale: locale,
+      size: size,
+      overrides: overrides,
+    );
+    // Its corner: "Navigate" may be in the middle.
+    final card = find.byKey(Key('today-${id.value}'));
+    await tester.tapAt(tester.getTopLeft(card) + const Offset(24, 24));
     await tester.pumpAndSettle();
   }
 

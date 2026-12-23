@@ -478,9 +478,11 @@ class DayViewState extends ConsumerState<DayView> {
       legsRead ? schedule : const [],
       isToday: widget.day.date == ref.watch(todayProvider)(),
     );
-    final whyNotOpen = !legsRead
+    final whyNotOpen = legsFailed
         ? l10n.dayOpenLegsUnread
         : switch (toOpen.problem) {
+            // Off while they are read, with nothing to explain.
+            _ when !legsRead => null,
             null => null,
             DayProblem.onlyFlights => l10n.dayOpenOnlyFlights,
             DayProblem.fewStops when toOpen.visited > 0 =>
@@ -596,7 +598,7 @@ class DayViewState extends ConsumerState<DayView> {
             itemBuilder: (context) => [
               PopupMenuItem(
                 key: const Key('dayOpenInNavigator'),
-                enabled: whyNotOpen == null,
+                enabled: legsRead && whyNotOpen == null,
                 value: () => showNavigatorSheet(
                   this.context,
                   RouteTarget(
