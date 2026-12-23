@@ -262,7 +262,7 @@ Ogni decisione presa durante lo sviluppo si scrive qui e nella sezione pertinent
 
 **Come fare le prove rimaste di "Apri nel navigatore" (passo 9 di M4).** L'installazione vale per ogni prova sul telefono:
 
-1. Si compila l'APK sul PC di sviluppo, dalla cartella `app`, con `flutter build apk --release`. Quello della CI ha un'altra firma e non aggiorna l'app già installata.
+1. Si compila l'APK sul PC di sviluppo, dalla cartella `app`, con `flutter build apk --release`. Deve essere sempre lo stesso PC: un APK compilato altrove ha un'altra firma e non aggiorna l'app già installata. La CI compila solo un APK di debug, per controllarlo, e non lo pubblica.
 2. Con il telefono collegato e il debug USB attivo, dalla cartella principale del repository:
 
 ```powershell
