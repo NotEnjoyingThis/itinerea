@@ -79,6 +79,17 @@ jobs:
       # Debug build: there is no release signing key yet (M6/M7).
       - run: dart run tool/generate.dart || (sleep 30 && dart run tool/generate.dart)
       - run: flutter build apk --debug || (sleep 30 && flutter build apk --debug)
+      # A package can change the manifest, or add rules for one Android version
+      # only, so read the APK: Android must not back the trips up (PRD 4.3).
+      - name: The APK stays out of Android's backup
+        run: |
+          aapt2="$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)"
+          apk=build/app/outputs/flutter-apk/app-debug.apk
+          manifest="$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
+          grep -E 'android:allowBackup\(0x[0-9a-f]+\)=false$' <<< "$manifest"
+          grep -E 'android:dataExtractionRules\(0x[0-9a-f]+\)=@0x[0-9a-f]+$' <<< "$manifest"
+          rules="$("$aapt2" dump resources "$apk" | grep -A 2 ' xml/data_extraction_rules$')"
+          test "$(grep -c '(file)' <<< "$rules")" = 1
 
   build-linux:
     name: Build Linux

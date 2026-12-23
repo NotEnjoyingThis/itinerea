@@ -2,10 +2,15 @@
     <!-- Place search and details (PRD 5.2): only the services the user can
          see in the app, never telemetry (PRD 1.4). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Trips stay on this device (PRD 4.3): Android must not copy them to
+         Google's backup or to another phone. From Android 12 on, on some phones
+         only the rules stop the copy to another phone. -->
     <application
         android:label="Itinerea"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"
