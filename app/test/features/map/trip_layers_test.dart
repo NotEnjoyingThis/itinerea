@@ -28,6 +28,7 @@ import 'package:itinerea/l10n/generated/app_localizations.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/fake_links.dart';
 import '../../support/fake_places.dart';
 import '../../support/fake_transport.dart';
 import '../../support/test_app.dart';
@@ -110,6 +111,7 @@ void main() {
   late List<EntityId> dayIds;
   late FakePlaces places;
   late FakeTransport transport;
+  late FakeLinks links;
 
   /// What Nominatim says of each place: its tags. It has the others without
   /// any.
@@ -118,6 +120,7 @@ void main() {
   setUp(() {
     database = DataDatabase(NativeDatabase.memory());
     places = FakePlaces([_toilet, _hotel, _church]);
+    links = FakeLinks();
     tags = {
       'N1': {'access': 'customers', 'fee': 'yes', 'charge': '1 EUR'},
       'N2': {
@@ -201,6 +204,7 @@ void main() {
       places: places,
       transport: transport,
       baseMap: baseMap,
+      overrides: [links.override],
     );
     await tapKey(tester, 'trip-${trip.value}');
     if (size.width < 600) await tapKey(tester, 'tripTabMap');
@@ -672,6 +676,21 @@ void main() {
       expect(onCard('24/7'), findsOneWidget);
       await waitForDetails(tester);
       expect(asked(), ['N2']);
+    });
+
+    testWidgets('its phone and its website open outside the app (F1.12)', (
+      tester,
+    ) async {
+      await createTrip();
+      await openMap(tester);
+      await toggleLayers(tester, [PoiLayer.hotels]);
+      await open(tester, _hotel);
+      expect(find.byKey(const Key('openPhone')), findsNothing);
+      await waitForDetails(tester);
+      await tapKey(tester, 'openPhone');
+      await tapKey(tester, 'openWeb-https://hotel.example');
+
+      expect(links.opened, ['tel:+390551234', 'https://hotel.example']);
     });
 
     testWidgets('of places passed over quickly, asks nothing', (tester) async {

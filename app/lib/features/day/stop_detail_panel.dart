@@ -17,7 +17,10 @@ import '../../core/models/web_address.dart';
 import '../../core/net/http_transport.dart';
 import '../../core/providers/service_providers.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/open_link_buttons.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../navigate/navigator_links.dart';
+import '../navigate/navigator_sheet.dart';
 import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import 'add_stop_sheet.dart';
@@ -36,10 +39,10 @@ String formatDuration(AppLocalizations l10n, int minutes) {
   return l10n.durationHoursMinutes(hours, rest);
 }
 
-/// Details of a stop (S04): its warnings, name, duration, time and the lock
-/// that fixes it, status, opening hours and contacts of its place,
-/// estimated cost, note and links, each saved as soon as it changes; and the
-/// actions on the stop.
+/// Details of a stop (S04): its warnings, "Navigate here" (F1.12), name,
+/// duration, time and the lock that fixes it, status, opening hours and
+/// contacts of its place, estimated cost, note and links, each saved as soon
+/// as it changes; and the actions on the stop.
 ///
 /// Shown as a panel from the bottom on phones and beside the day on wide
 /// screens (PRD 7.1).
@@ -100,13 +103,17 @@ class StopDetailPanel extends ConsumerWidget {
     final segment = segments.isEmpty || day == null
         ? null
         : Segments.ofDay(segments, day.index);
-    final scheduled = scheduleDay(
+    final schedule = scheduleDay(
       stops: dayStops,
       date: day?.date,
       dayStart: day?.startTime,
       legs: segment == null ? const [] : legs.value ?? const [],
       segment: segment,
-    ).firstWhere((candidate) => candidate.stop.slotId == slotId);
+    );
+    final index = schedule.indexWhere(
+      (candidate) => candidate.stop.slotId == slotId,
+    );
+    final scheduled = schedule[index];
     final start = scheduled.start;
 
     // Taken now, not when the change is saved: a field also saves when it
@@ -217,6 +224,15 @@ class StopDetailPanel extends ConsumerWidget {
           for (final warning in scheduled.warnings)
             WarningLine.of(context, warning),
           const SizedBox(height: 8),
+          NavigateButton(
+            stop: stop,
+            // Without the legs the means is not known.
+            mode: legs.hasValue && legs is! AsyncError
+                ? modeTo(schedule, index, segment)
+                : null,
+            label: l10n.navigateHere,
+          ),
+          const SizedBox(height: 16),
           _CommitField(
             key: const Key('stopName'),
             label: l10n.stopNameLabel,
@@ -438,15 +454,21 @@ class StopDetailPanel extends ConsumerWidget {
               dense: true,
               leading: const Icon(Icons.link_rounded),
               title: SelectableText(link.toString()),
-              trailing: IconButton(
-                tooltip: l10n.stopLinkRemove,
-                onPressed: () => change(
-                  (stops) => stops.setLinks(stop.stopId, [
-                    for (final other in stop.links)
-                      if (other != link) other,
-                  ]),
-                ),
-                icon: const Icon(Icons.close_rounded),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OpenWebButton(link.toString()),
+                  IconButton(
+                    tooltip: l10n.stopLinkRemove,
+                    onPressed: () => change(
+                      (stops) => stops.setLinks(stop.stopId, [
+                        for (final other in stop.links)
+                          if (other != link) other,
+                      ]),
+                    ),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
               ),
             ),
           const SizedBox(height: 4),
@@ -608,6 +630,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
           value: place.phone ?? '',
           keyboard: TextInputType.phone,
           formatters: limit,
+          action: OpenPhoneButton.forText,
           onCommit: (text) =>
               widget.change((stops) => stops.setPhone(stop.stopId, text)),
         ),
@@ -618,6 +641,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
           value: place.website ?? '',
           keyboard: TextInputType.url,
           formatters: limit,
+          action: OpenWebButton.forText,
           validate: (text) =>
               text.trim().isEmpty || parseWebAddress(text) != null
               ? null
@@ -685,6 +709,7 @@ class _CommitField extends StatefulWidget {
     this.formatters,
     this.capitalization = TextCapitalization.none,
     this.clearOnCommit = false,
+    this.action,
     super.key,
   });
 
@@ -699,6 +724,10 @@ class _CommitField extends StatefulWidget {
   final List<TextInputFormatter>? formatters;
   final TextCapitalization capitalization;
   final bool clearOnCommit;
+
+  /// A button at the end of the field for the text in it now, saved or not;
+  /// null for none.
+  final Widget? Function(String text)? action;
 
   @override
   State<_CommitField> createState() => _CommitFieldState();
@@ -776,7 +805,15 @@ class _CommitFieldState extends State<_CommitField> {
   }
 
   @override
-  Widget build(BuildContext context) => TextField(
+  Widget build(BuildContext context) => switch (widget.action) {
+    null => _field(null),
+    final action => ValueListenableBuilder(
+      valueListenable: _controller,
+      builder: (context, value, _) => _field(action(value.text)),
+    ),
+  };
+
+  Widget _field(Widget? action) => TextField(
     controller: _controller,
     focusNode: _focus,
     minLines: widget.lines,
@@ -792,6 +829,7 @@ class _CommitFieldState extends State<_CommitField> {
       helperText: widget.helper,
       helperMaxLines: 2,
       suffixText: widget.suffix,
+      suffixIcon: action,
       errorText: _error,
       border: const OutlineInputBorder(),
     ),

@@ -21,6 +21,8 @@ import '../../core/net/http_transport.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/time/timezones.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../navigate/navigator_links.dart';
+import '../navigate/navigator_sheet.dart';
 import '../routes/day_routes.dart';
 import '../routes/edit_route_screen.dart';
 import '../routes/leg_plans_sheet.dart';
@@ -470,6 +472,21 @@ class DayViewState extends ConsumerState<DayView> {
       segment: segment,
     );
     final withoutDuration = legsRead ? legsWithoutDuration(schedule) : 0;
+    // The whole day in a navigation app (F1.12). Without its legs the means
+    // are not known, and a flight would look like a way to drive.
+    final toOpen = dayToOpen(
+      legsRead ? schedule : const [],
+      isToday: widget.day.date == ref.watch(todayProvider)(),
+    );
+    final whyNotOpen = !legsRead
+        ? l10n.dayOpenLegsUnread
+        : switch (toOpen.problem) {
+            null => null,
+            DayProblem.onlyFlights => l10n.dayOpenOnlyFlights,
+            DayProblem.fewStops when toOpen.visited > 0 =>
+              l10n.dayOpenFewStopsToday,
+            DayProblem.fewStops => l10n.dayOpenFewStops,
+          };
     // Watched while the day is shown: its routes are calculated meanwhile.
     final routesOf = dayRoutesProvider((tripId: widget.tripId, dayId: _dayId));
     final routes = ref.watch(routesOf);
@@ -577,6 +594,34 @@ class DayViewState extends ConsumerState<DayView> {
             icon: const Icon(Icons.more_horiz_rounded),
             onSelected: (action) => action(),
             itemBuilder: (context) => [
+              PopupMenuItem(
+                key: const Key('dayOpenInNavigator'),
+                enabled: whyNotOpen == null,
+                value: () => showNavigatorSheet(
+                  this.context,
+                  RouteTarget(
+                    title: dayTitle(this.context, widget.day),
+                    sections: toOpen.sections,
+                    withoutPosition: toOpen.withoutPosition,
+                    visited: toOpen.visited,
+                  ),
+                ),
+                child: whyNotOpen == null
+                    ? Text(l10n.openInNavigator)
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(l10n.openInNavigator),
+                          Text(
+                            whyNotOpen,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
               PopupMenuItem(
                 key: const Key('dayChangeKind'),
                 value: () => _changeKind(

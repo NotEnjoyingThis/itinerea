@@ -17,6 +17,8 @@ import '../day/leg_repository.dart';
 import '../day/leg_row.dart';
 import '../day/schedule_text.dart';
 import '../day/stop_detail_panel.dart' show formatDuration;
+import '../navigate/navigator_links.dart';
+import '../navigate/navigator_sheet.dart';
 import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import 'day_routes.dart';
@@ -24,13 +26,12 @@ import 'edit_route_screen.dart';
 import 'leg_plans_sheet.dart';
 import 'route_preferences.dart';
 
-/// Details of a leg (S05): its means, its calculated route (F1.5), its
-/// duration and, for a means with a timetable, its departure, each saved as
-/// soon as it changes (F1.4).
+/// Details of a leg (S05): its means, its calculated route (F1.5), "Open in a
+/// navigation app" (F1.12), its duration and, for a means with a timetable,
+/// its departure, each saved as soon as it changes (F1.4).
 ///
 /// Shown as a panel from the bottom on phones and beside the day on wide
 /// screens, like the details of a stop (PRD 7.1).
-// TODO(M4 F1.12): "Open in…" (step 7).
 class LegPanel extends ConsumerWidget {
   /// Creates the details of the leg from [fromSlotId] to [toSlotId] of
   /// [dayId], a day of [segment].
@@ -233,6 +234,8 @@ class LegPanel extends ConsumerWidget {
               ),
             ),
           ],
+          const SizedBox(height: 12),
+          _OpenInNavigator(leg: leg, mode: mode),
           if (mode == LegMode.car || mode == LegMode.motorbike) ...[
             const SizedBox(height: 20),
             LegRoutePreferences(
@@ -345,6 +348,49 @@ class LegPanel extends ConsumerWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// "Open in a navigation app" for a leg travelled by [mode] (F1.12); when it
+/// cannot be opened, the button is off and the reason is under it.
+class _OpenInNavigator extends StatelessWidget {
+  const _OpenInNavigator({required this.leg, required this.mode});
+
+  final DayLeg leg;
+  final LegMode? mode;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final way = legToOpen(leg, mode);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        OutlinedButton.icon(
+          key: const Key('legOpenInNavigator'),
+          onPressed: way == null
+              ? null
+              : () => showNavigatorSheet(
+                  context,
+                  RouteTarget(
+                    title: l10n.legPanelTitle(leg.from.name, leg.to.name),
+                    sections: [way],
+                  ),
+                ),
+          icon: const Icon(Icons.navigation_outlined),
+          label: Text(l10n.openInNavigator),
+        ),
+        if (way == null)
+          Text(
+            mode == LegMode.plane ? l10n.navigatorFlight : l10n.legOpenNoPlaces,
+            key: const Key('legOpenWhyNot'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+      ],
     );
   }
 }

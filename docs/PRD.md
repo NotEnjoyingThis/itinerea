@@ -86,7 +86,7 @@ Queste esclusioni sono decisioni prese, non dimenticanze:
 - **Nessuna pubblicità, nessun pagamento, nessuna affiliazione.**
 - **Nessuna prenotazione interna.** Hotel e alloggi si vedono nell'app e si prenotano su Booking tramite un link semplice. La conferma poi entra nell'app.
 - **Nessuna community online centralizzata.** Gli itinerari si condividono come file (F4.3).
-- **Nessun navigatore integrato curva per curva.** Per guidare, l'app passa il percorso completo, tappe intermedie comprese, a Google Maps, Waze, Sygic o altre app installate.
+- **Nessun navigatore integrato curva per curva.** Per guidare, l'app apre la destinazione o il percorso in un'app esterna scelta dall'utente (Apple Maps, Google Maps, OpenStreetMap, Waze o un'altra app installata). Le tappe intermedie passano solo alle app che le accettano: F1.12 dice quali.
 - **Nessuna integrazione con Apple Wallet o Google Wallet.**
 - **Nessun archivio di documenti personali** (passaporto, patente, assicurazione).
 - **Nessun movimento di denaro reale.** L'app registra chi deve cosa a chi, non fa pagamenti.
@@ -234,7 +234,7 @@ L'architettura è **interamente locale, senza server centrale** (decisione dell'
 | Fusi orari | **timezone** (elenco dei fusi IANA, incluso nell'app) e **flutter_timezone** (fuso del dispositivo) | Nessuna richiesta di rete. Il fuso si salva con la sua origine (8.3) |
 | Mappa | **flutter_map** + **vector_map_tiles** (BSD-3) | Tile vettoriali su Android, iOS, Linux, macOS e Windows, con stili in formato JSON (lo stile deve corrispondere allo schema delle tile, 4.6). **Esito M1 (13/11/2026): funziona con limiti** (R14). Versioni provate: `flutter_map` 8.3.2 e `vector_map_tiles` **9.0.0-beta.13** (la stabile 8.0.0 è di due anni fa e richiede `flutter_map` 7; la 10 beta richiede il canale *main* di Flutter ed è esclusa). Si usa **solo la modalità `raster`** del livello (tile vettoriali disegnate in immagini sul dispositivo): la modalità `vector` è troppo lenta. Ogni stile deve ricevere un identificativo proprio, perché gli stili OpenFreeMap non hanno il campo `id`. La versione va fissata esatta nel `pubspec`. Il pacchetto `maplibre` per Flutter è stato valutato ed escluso il 06/12/2026 (R14). **In M4 (18/12/2026):** `flutter_map` 8.4.0, `vector_map_tiles` 9.0.0-beta.13 e `vector_tile_renderer` 6.1.0, versioni fissate. Su pub.dev i due pacchetti vettoriali risultano dismessi (*discontinued*): se un Flutter futuro li rompe, si copiano nel repository (BSD-3-Clause, R14). Li usano solo `core/providers/openfreemap_map.dart` e `features/map/trip_map.dart`. |
 | Mappe offline | **pmtiles** (BSD-2, lettura di archivi PMTiles locali o remoti) + **vector_map_tiles_pmtiles** (MIT) | Vedi 4.6 e sezione 9 |
-| Navigazione | Link diretti alle app esterne (Google Maps, Waze, Apple Maps, Sygic, OsmAnd, Organic Maps…) con le tappe intermedie | Il navigatore interno è un non-obiettivo (1.5) |
+| Navigazione | Link diretti alle app esterne con `url_launcher`: Apple Maps, Google Maps, OpenStreetMap e Waze con un link web, le altre app Android (OsmAnd, Organic Maps…) con un link `geo:` (F1.12) | Il navigatore interno è un non-obiettivo (1.5). Nessuna chiave e nessuna richiesta fatta dall'app |
 | Lingue | Sistema di localizzazione ufficiale Flutter (file ARB) | Italiano e inglese al lancio |
 | Notifiche | flutter_local_notifications | **Solo notifiche locali**, calcolate sul dispositivo. Niente notifiche push: richiederebbero un server. |
 | Sincronizzazione | Client REST per Google Drive, Microsoft Graph (OneDrive) e Dropbox, client WebDAV, accesso a cartella locale, client WebSocket per il Sync Server | Login OAuth con PKCE nel browser di sistema. Google Drive: solo sincronizzazione personale e backup, solo su desktop (16.3). iCloud Drive escluso (l'app non è distribuita sugli store Apple). |
@@ -565,6 +565,32 @@ Your terms of 19 December 2026 set limits for offline downloads, but I could not
 Thank you for running OpenFreeMap.
 ```
 
+**Link alle app di navigazione (F1.12).** L'app non chiede nulla a questi servizi: apre un link quando l'utente lo tocca. Pagine lette il 23/12/2026 (riassunti):
+
+| App | Pagina | Che cosa dice |
+|---|---|---|
+| Google Maps | https://developers.google.com/maps/documentation/urls/get-started | Nessuna chiave e nessun permesso per un link. Al massimo 9 tappe intermedie, 3 nei browser dei telefoni; alcuni prodotti le ignorano. Senza partenza vale la posizione del dispositivo. `dir_action=navigate` avvia la guida solo se la partenza manca o è vicina all'utente |
+| Apple Maps | https://developer.apple.com/documentation/mapkit/unified-map-urls | Destinazione, partenza, più tappe intermedie e mezzo. Non dice quante tappe, né che cosa succede fuori dai dispositivi Apple |
+| Waze | https://developers.google.com/waze/deeplinks | Solo la destinazione. Senza l'app si apre il sito. `utm_source` serve a Waze per associare l'uso a un partner: Itinerea non lo mette |
+| OpenStreetMap | codice del sito, `directions.js` (https://github.com/openstreetmap/openstreetmap-website) | Due soli punti: un terzo è ignorato. Auto, bici e a piedi; né moto né mezzi pubblici. Il wiki avverte che i parametri dei link possono cambiare |
+| Altre app Android (`geo:`) | https://developer.android.com/guide/components/intents-common | Un solo punto. Se più app lo aprono, il sistema fa scegliere |
+| Sygic | https://enterprise.sygic.com/developers/professional-navigation-sdk/android/api-examples/custom-url | L'uso dei link è limitato all'uso personale; per quello commerciale vanno contattati. **Fuori per ora:** punto aperto in DECISIONS |
+
+**Che cosa fanno davvero i link: prova del 23/12/2026** nel browser su Windows, dalla stazione di Firenze a Ponte Vecchio (Apple Maps con i mezzi pubblici: da Firenze a Siena).
+
+| | Auto | A piedi | Bici | Mezzi pubblici |
+|---|---|---|---|---|
+| **Apple Maps** | sì (10 min, 1,9 km) | sì (17 min, 1,2 km) | sì (7 min, 1,4 km) | **no:** mostra il percorso in auto |
+| **Google Maps** | sì (30 min, 6,4 km) | sì (18 min, 1,3 km) | sì (7 min, 1,4 km) | sì (bus 6, 16 min) |
+| **OpenStreetMap** | sì (17 min, 5,8 km) | sì (17 min, 1,4 km) | sì (6 min, 1,5 km) | non li ha |
+| **Apple Maps con tappe intermedie** | sì, provato con 9 | **no:** errore già con una | **no:** errore già con una | — |
+| **Google Maps con tappe intermedie** | sì, fino a 9 (documentazione) | sì, provato con 2 | sì, provato con 2 | **no:** nessun percorso |
+
+- **Senza il mezzo nel link:** Apple Maps e OpenStreetMap mostrano l'auto; Google Maps sceglie da solo, anche con una tappa intermedia.
+- **Apple Maps con 9 tappe in auto:** il percorso c'è tra Scandicci e Torrita di Siena (2 h 57 min, 152 km, "9 soste"); con 9 tappe nel centro di Firenze il sito ha risposto "Indicazioni stradali non disponibili". Il massimo di 9 è quello provato: la documentazione non ne dà uno.
+- **Google Maps in moto** (`two-wheeler`): in Italia non calcola nulla. Itinerea usa l'auto, e lo dice.
+- **Non provato:** Apple Maps su macOS e, fino alle prove a mano sul telefono, tutte le app su Android.
+
 **Obblighi che ne derivano per Itinerea verso Nominatim (M3):** solo la richiesta `lookup` dei dettagli di un luogo che l'utente ha appena scelto, o aperto su un livello della mappa (dal passo 6 di M4; mai per i luoghi soltanto visibili), mai mentre scrive e mai in automatico; una richiesta alla volta, almeno 1,1 s tra due; risposte nella cache 30 giorni, la stessa richiesta mai due volte nello stesso giorno; User-Agent dell'app; "© OpenStreetMap contributors" accanto ai dati. **Restano aperti** (R17): il limite vale per la somma di tutti gli utenti, e il servizio deve potersi cambiare senza aggiornare l'app. L'uso dell'istanza pubblica è una **scelta dello sviluppatore**, che ne risponde: **confermata dall'utente il 16/11/2026** per Nominatim e Photon, con quattro vincoli (DECISIONS): nessuna richiesta periodica o automatica a Nominatim (i dettagli di un luogo già salvato si ricaricano solo se lo chiede l'utente); indirizzi dei due servizi configurabili nelle Impostazioni (F1.15) e tappa sempre modificabile, senza errori, se un servizio rifiuta o blocca; R17 risolto prima della beta senza server centrale; attribuzione a OpenStreetMap visibile nei risultati.
 
 **Google:** le righe segnate "riassunto" vanno rilette e citate alla lettera prima di registrare il client definitivo (R10). Non è stato letto che cosa chiede Google per passare da "Testing" a "In produzione" con il solo ambito `drive.file` (verifica del marchio, pagina della privacy, dominio).
@@ -635,6 +661,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - Se il luogo è nelle fonti dati, la tappa si compila da sola con indirizzo, coordinate, orari di apertura, telefono e sito web.
 - **Come funziona la ricerca (M3, 16/11/2026):** mentre si scrive compaiono fino a 6 luoghi (Photon, 5.2), preferendo quelli vicini all'ultima tappa del giorno; un tocco aggiunge il luogo con nome, indirizzo e coordinate. Subito dopo **una sola richiesta** scarica orari, telefono e sito (Nominatim, 5.6): arrivano un attimo dopo, e la tappa è completa anche senza. **"Aggiungi solo il nome"** crea una tappa libera, anche offline; il tasto della tastiera cerca e non aggiunge. Senza rete, con il servizio occupato o senza risultati il foglio lo dice con una frase e offre di aggiungere solo il nome. Orari, telefono e sito restano modificabili; **"Aggiorna da OpenStreetMap"** li riscarica (non due volte nello stesso giorno) e tiene quello che l'utente ha scritto. Gli orari si mostrano come testo, con la fonte e la data del download (T4); leggerli per gli avvisi di chiusura è F1.3. Se un servizio rifiuta o blocca, la tappa resta modificabile e senza errori: libera se manca la ricerca, con il suo luogo e i campi vuoti se mancano i dettagli. Toccare il luogo sulla mappa arriva con la mappa (M4). **"Cerca il luogo"** nel dettaglio di una tappa senza luogo la collega a un luogo con la stessa ricerca (approvato il 16/11/2026, fatto il 02/12/2026): il foglio si apre con il nome della tappa già cercato e offre solo luoghi; la tappa tiene il suo nome, riceve indirizzo e coordinate e poi orari e contatti con una sola richiesta, come quando si aggiunge un luogo.
 - Campi della tappa: orario di inizio, durata, note, costo stimato, link, allegati, stato (da visitare / visitata / saltata). Durata predefinita: 1 ora, sempre modificabile.
+- **Aprire i contatti (M4, passo 7):** accanto a telefono, sito e link di una tappa un'icona li apre fuori dall'app, con le regole di F1.12.
 - Le tappe si riordinano trascinandole e si spostano in un altro giorno.
   - **Come funziona (M3, 16/11/2026; M4, 18/12/2026):** si riordina trascinando la maniglia a destra della riga. Per spostare una tappa in un altro giorno si tiene premuta la riga, oppure si apre il suo dettaglio, e si sceglie "Sposta a…" (FL9). **Sul desktop**, dove i giorni stanno nella colonna a sinistra, si può anche trascinare **con il mouse** la riga della tappa su un giorno della colonna, che si evidenzia sotto il puntatore. Al rilascio la tappa va **in fondo** a quel giorno, come con "Sposta a…"; se era aperto il suo dettaglio, o quello di una tratta che arriva o parte da lei, si chiude. In generale, su tablet e desktop il dettaglio di una tappa resta aperto finché la tappa è nel giorno, e quello di una tratta finché le sue due tappe sono vicine (18/12/2026). Si chiude con la × o con Esc, e quello che si sta scrivendo in un campo si salva anche così, se è valido (22/12/2026). Il giorno aperto non accetta la tappa. Un dito o una penna scorrono l'elenco come prima: per loro resta "Sposta a…".
 - Ogni giorno può avere l'**alloggio della notte**: hotel, campeggio, area sosta o notte in auto (di solito l'ultimo giorno non ce l'ha). **Arriva con M5**, insieme alle prenotazioni, con queste regole (decise il 15/11/2026):
@@ -825,7 +852,8 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - **aggiungere una tappa:** "Aggiungi al giorno 2" (il giorno aperto) o "Altro giorno…", che apre l'elenco dei giorni di "Sposta a…". La tappa va in fondo al giorno e la mappa resta ferma, per poterne aggiungere altre. Il messaggio "Hotel Spagna aggiunto al giorno 2", con "Annulla", sparisce dopo 10 secondi perché copre i crediti della mappa; con uno screen reader resta finché non lo si chiude;
   - **scorrimento, misura del 23/12/2026:** sul PC di sviluppo (Windows, build *profile*, finestra da 1280 × 720 px a 60 Hz), trascinando la mappa nel centro di Firenze con le tile già salvate, nessun fotogramma ha chiesto più di 16,7 ms di lavoro, né con i livelli spenti né con tutti e sei accesi. Con 145 segnaposti sullo schermo (zoom 15) il disegno di un fotogramma passa da 1,6 a 3,9 ms (mediana; il più lento 5,8 ms). Sul telefono si prova alla fine di M4 (passo 9);
   - **limite noto:** su uno schermo da 320 × 640 px con il testo al 200%, il segnaposto del luogo aperto può restare coperto dal pulsante "Livelli";
-  - **non ancora:** aprire il telefono e il sito della scheda arriva con F1.12 (passo 7); accesso e costo di un bagno si vedono solo nella scheda sulla mappa, non nel dettaglio di una tappa già aggiunta; i filtri sui bagni arrivano con F2.7.
+  - **telefono e sito della scheda** si aprono fuori dall'app con un'icona (F1.12, passo 7);
+  - **non ancora:** accesso e costo di un bagno si vedono solo nella scheda sulla mappa, non nel dettaglio di una tappa già aggiunta; i filtri sui bagni arrivano con F2.7.
 
 **Che cosa c'è nelle tile (verifica del 22/12/2026).** Confronto dei codici OpenStreetMap, uno per uno, in 29 tile di quattro zone. Ogni casella dice quanti luoghi si vedono nel livello, su quanti ce ne sono in OpenStreetMap.
 
@@ -900,10 +928,38 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 
 #### F1.12 Apri nel navigatore
 **Requisiti**
-- Da una tratta o da un giorno intero: "Apri in…" Google Maps, Waze, Apple Maps, Sygic o un'altra app installata, con destinazione e tappe intermedie.
+- Da una tratta o da un giorno intero: "Apri in…" Apple Maps, Google Maps, OpenStreetMap, Waze o un'altra app installata, con destinazione e, se l'app le accetta, tappe intermedie. **Sygic è fuori per ora** (decisione dell'utente, 23/12/2026; punto aperto in DECISIONS).
 - Se l'app di destinazione accetta un numero limitato di tappe intermedie, il percorso viene diviso in più parti e l'utente viene avvisato.
 - **Deciso il 05/12/2026:** tra le scelte c'è anche **OpenStreetMap**, anche su desktop. Non c'è un navigatore predefinito: la prima volta sceglie l'utente. Se un'app accetta solo la destinazione (per esempio Waze), l'app lo dice.
-- **Pacchetto approvato il 05/12/2026:** `url_launcher` (DECISIONS). Si aggiunge nel passo 7 di M4 e serve anche ad aprire il telefono e il sito nella scheda di un luogo sulla mappa (F1.7).
+- **Pacchetto approvato il 05/12/2026:** `url_launcher` (DECISIONS), aggiunto nel passo 7 di M4. Serve anche ad aprire telefono, sito e link di una tappa e i contatti di un luogo sulla mappa (F1.7).
+- **Come funziona in M4, passo 7 (23/12/2026):**
+  - **dove:** "Naviga: Uffizi" nella card "Oggi" (7.4), "Naviga fin qui" nel dettaglio di una tappa (S04), "Apri nel navigatore" nel dettaglio di una tratta (S05) e nel menu "⋯" del giorno;
+  - **le app,** in ordine alfabetico, nessuna preselezionata o consigliata, senza loghi. Apple Maps non c'è su Android; "Un'altra app" c'è solo su Android, che mostra quelle installate:
+
+| App | "Naviga" riceve | "Apri nel navigatore" riceve | Tappe intermedie |
+|---|---|---|---|
+| **Apple Maps** (desktop) | l'arrivo | partenza, tappe, arrivo | 9 in auto, 0 a piedi e in bici |
+| **Google Maps** | l'arrivo, e chiede di avviare la guida | partenza, tappe, arrivo | 9; 0 con i mezzi pubblici |
+| **OpenStreetMap** (sito) | l'arrivo; la partenza la scrive l'utente | partenza e arrivo | 0 |
+| **Waze** | l'arrivo, e chiede di avviare la guida | solo l'arrivo | 0 |
+| **Un'altra app** (Android) | l'arrivo | solo l'arrivo | 0 |
+
+  - **la scelta vale per tipo di mezzo e solo su questo dispositivo:** auto e moto (anche taxi), a piedi, bici, mezzi pubblici (bus, treno, metro, tram, traghetto), mezzo non noto (altro, da scegliere, prima tappa di un itinerario). La prima volta "Naviga" chiede l'app, poi basta un tocco, anche dopo un riavvio; la freccia ▾ accanto la cambia. Si salva solo se l'app si è aperta. "Apri nel navigatore" mostra sempre l'elenco e non cambia la scelta;
+  - **un'app che non rispetta il mezzo è spenta,** con il motivo: Waze a piedi, in bici e con i mezzi pubblici; Apple Maps e OpenStreetMap con i mezzi pubblici. Dove l'app mostra l'auto per un altro mezzo (moto, mezzo non noto) c'è scritto "Percorso in auto". In un giorno con più parti sono spente solo quelle che l'app non sa aprire;
+  - **il mezzo di "Naviga"** è quello della tratta che porta alla tappa. Per la prima tappa: il veicolo in un roadtrip, "non noto" in un itinerario. Dopo una o più tappe saltate: il mezzo delle loro tratte se è sempre lo stesso, altrimenti "non noto". Verso la tappa dopo un volo "Naviga" resta attivo, con il mezzo non noto;
+  - **tratta:** i punti di passaggio di un percorso modificato a mano (F1.5) passano come tappe intermedie, finché quel percorso vale per la tratta. Un volo o una tappa senza posizione spengono il pulsante, con il motivo;
+  - **giorno intero, sei regole:**
+    1. restano fuori le tappe saltate e quelle senza posizione; il foglio dice quante sono queste ultime;
+    2. se il giorno è oggi restano fuori anche le visitate, e il foglio dice quante; se non c'è più nessuna tappa da visitare entra il giorno intero;
+    3. sopra le tappe escluse, una o più di fila, vale il mezzo delle loro tratte se è sempre lo stesso; altrimenti quel tratto è una parte a sé, con il mezzo non noto. I loro punti di passaggio non contano;
+    4. ogni parte comincia dove finisce la precedente;
+    5. un volo divide il giorno: nell'elenco è una riga senza link, e la parte dopo comincia dalla tappa di arrivo o, se è esclusa, dalla prima utilizzabile dopo;
+    6. con meno di due tappe utilizzabili, o con soli voli, la voce del menu è spenta, con il motivo;
+  - **divisione in parti:** quando cambia il tipo di mezzo, quando si supera il massimo dell'app, e per ogni tratta con i mezzi pubblici. Si divide su una tappa; solo una tratta che da sola supera il massimo si divide su un suo punto, chiamato "Punto di passaggio 10". Il foglio elenca le parti, resta aperto e segna quelle già aperte;
+  - **che cosa dice il foglio (T4):** sotto ogni app che cosa riceve, in quante parti e quanti punti di passaggio si perdono. Sotto l'elenco, solo quando serve: i punti di passaggio possono essere annunciati come arrivi; l'orario di partenza non viene passato (mezzi pubblici); su Android con più di 3 tappe intermedie, senza l'app Google Maps il browser ne mostra solo 3. Sempre: "L'app scelta calcola il suo percorso: può essere diverso da quello sulla mappa";
+  - **che cosa c'è nel link:** solo coordinate con 5 decimali e mezzo. Mai il nome di una tappa o del viaggio, mai codici per le statistiche (`utm_*`). "Naviga" non mette mai la partenza;
+  - **telefono, sito e link:** un'icona li apre fuori dall'app. Si aprono solo `http`, `https` e `tel`, più `geo` per i navigatori; ogni altro tipo di link è rifiutato con un messaggio, perché può arrivare da un file importato (13). Il telefono si apre con il numero, senza chiamare; un testo che non è di sicuro un numero non ha l'icona, più numeri si scelgono da un elenco. Se niente si apre, un messaggio offre "Copia";
+  - **limite:** se un'app non è installata il suo link può aprire il sito, e il sistema risponde che è andata bene. Itinerea non può saperlo e non promette un messaggio: "Scegli un'altra app" compare solo quando l'apertura fallisce davvero.
 
 **CA**
 - Su Android si apre l'app scelta con il percorso. Su desktop si apre la versione web, quando esiste.
@@ -1208,7 +1264,7 @@ TELEFONO (una colonna)          DESKTOP / TABLET (affiancati)
 | S01 | **Home – Viaggi** | Card "In viaggio oggi" se un viaggio è in corso (7.4); poi prossimi viaggi e viaggi passati; pulsante "Nuovo viaggio" | 1 |
 | S02 | **Nuovo viaggio** | Procedura in 3 passi: 1) Itinerario o Roadtrip; 2) destinazione e date; 3) partenza, ritorno e (facoltativo) volo o treno di andata e ritorno. Alla fine si apre il Giorno 1. | 1 |
 | S03 | **Giorno** | Meteo, alloggio della notte (da M5; facoltativo: se manca l'intestazione mostra "Alloggio da decidere" con un tocco per aggiungerlo, senza avvisi), elenco cronologico di tappe e tratte, avvisi (orari, chiusure), pulsante "+" | 1 |
-| S04 | **Dettaglio tappa** (pannello) | Info del luogo (orari, contatti, sito), orario e durata, costo, note, allegati, piani A–D, "Segna come visitata", "Naviga fin qui" | 1 |
+| S04 | **Dettaglio tappa** (pannello) | Info del luogo (orari, contatti, sito), orario e durata, costo, note, allegati, piani A–D, "Segna come visitata", "Naviga fin qui" con la freccia per cambiare app (F1.12) | 1 |
 | S05 | **Dettaglio tratta** (pannello) | Mezzo, durata, distanza, profilo di percorso, piani A–D (F1.6), "Modifica percorso", "Apri nel navigatore"; costi carburante e pedaggi (F2/F3); soluzioni dei mezzi pubblici (F2) | 1 |
 | S06 | **Mappa** | Tappe e percorsi; selettore giorno; livelli (bagni, distributori, colonnine, campeggi, hotel, attrazioni); tocco su un luogo → scheda con orari e contatti, "Aggiungi al giorno 3" e "Altro giorno…" (F1.7) | 1 |
 | S07 | **Modifica percorso** | Percorso sulla mappa con punti di passaggio e maniglie da trascinare, "Passa da qui" e mirino per chi non trascina, preferenze di percorso, "Annulla ultima modifica", "Ripristina il percorso proposto", percorsi degli altri piani in grigio, "Salva" e "Salva come alternativa" (F1.6) | 1 |
@@ -1237,7 +1293,19 @@ Quando un viaggio è in corso, la home (S01) apre la card **"Oggi"** in cima:
 
 Così le cose che servono in viaggio sono a **1 tocco** dall'apertura dell'app.
 
-**Deciso il 16/11/2026:** la card "Oggi" entra nel passo 5 di M3. **Fatta il 04/12/2026:** per ogni viaggio in corso, in cima alla home, mostra il giorno di oggi, la prossima tappa con l'orario e "tra X min" (oppure la tappa in corso), la nota "Gli orari non contano gli spostamenti" e gli avvisi del giorno; un tocco apre il giorno di oggi. "Naviga" arriva con M4 (F1.12), biglietto e meteo con M5 (F1.8, F1.11).
+**Deciso il 16/11/2026:** la card "Oggi" entra nel passo 5 di M3. **Fatta il 04/12/2026:** per ogni viaggio in corso, in cima alla home, mostra il giorno di oggi, la prossima tappa con l'orario e "tra X min" (oppure la tappa in corso), la nota "Gli orari non contano gli spostamenti" e gli avvisi del giorno; un tocco apre il giorno di oggi. Biglietto e meteo arrivano con M5 (F1.8, F1.11).
+
+**"Naviga" nella card (F1.12, 23/12/2026).** Vale la stessa regola del testo della card: la prima tappa "da visitare" la cui fine non è ancora passata.
+
+| Situazione | Che cosa si vede |
+|---|---|
+| Nessuna tappa in corso | "Naviga" verso la prossima |
+| Una tappa in corso e una dopo | "Naviga: Uffizi" e "Naviga: Pranzo", con la riga "Poi: Pranzo alle 12:10" |
+| La tappa in corso è già segnata visitata | solo quello verso la prossima |
+| La tappa in corso è l'ultima | solo il suo |
+| La tappa dopo è saltata | quello verso la prima dopo di lei né saltata né visitata |
+| Nessuna tappa rimasta | nessun pulsante |
+| Una tappa senza posizione | al posto del suo pulsante, la frase che dice perché |
 
 ### 7.5 Flussi principali e numero di tocchi
 
@@ -1249,12 +1317,12 @@ Il conteggio parte dalla schermata del Giorno (S03), salvo dove indicato. La dig
 | FL2 | **Attivare il piano B** | Tocco "+2⇄" sulla tappa, o "+1" sulla tratta → tocco "Piano B" | 2 |
 | FL3 | **Registrare una spesa** | "+" → "Spesa" → importo → "Salva" (categoria e giorno precompilati, modificabili) | 3 |
 | FL4 | **Aprire il biglietto in viaggio** | Da Home: tocco il biglietto nella card "Oggi" | 1 |
-| FL5 | **Navigare verso la prossima tappa** | Da Home: "Naviga" nella card "Oggi" → app di navigazione scelta dall'utente (la prima volta la sceglie, F1.12) | 1 |
+| FL5 | **Navigare verso la prossima tappa** | Da Home: "Naviga" nella card "Oggi" → app di navigazione. La prima volta per ogni tipo di mezzo l'utente sceglie quale (F1.12) | 1 (2 la prima volta) |
 | FL6 | **Importare una prenotazione** (F2) | Dall'email: "Condividi" → Itinerea → "Conferma" | 3 |
 | FL7 | **Cambiare percorso a una tratta** | Tocco la tratta → "Modifica percorso" → trascino → "Salva". In auto, in moto e in bici anche: "Percorso" sulla riga → trascino → "Salva" | 3 + trascinamento (2 con "Percorso") |
 | FL8 | **Da un giorno in poi: Roadtrip** | Menu del giorno "⋯" → "Da qui: Roadtrip" → scelgo auto o moto (dalla Fase 2: il veicolo salvato, F2.5) | 3 |
 | FL9 | **Spostare una tappa in un altro giorno** | Tengo premuto sulla tappa → "Sposta a…" → scelgo il giorno (su desktop: trascino con il mouse la riga sul giorno nella colonna a sinistra, nessun tocco) | 2–3 |
-**Verificati con test automatici (M3, 16/11/2026):** FL8 in 3 tocchi e FL9 in 3 tocchi su telefono. **FL2** in 2 tocchi (05/12/2026), per le tratte dal 22/12/2026 (`app/test/features/routes/leg_plans_test.dart`). **FL1 in M3** è "+" → scrivo il nome → tocco il luogo trovato (2 tocchi più la digitazione; una tappa libera: "+" → nome → "Aggiungi solo il nome", sempre 2). Manca il menu a tre scelte del "+", che arriva con spese e prenotazioni (M5); a quel punto FL1 torna ai 3 tocchi previsti. **Chiusura di M3 (05/12/2026):** i conteggi di FL1, FL2, FL8 e FL9 sono verificati insieme da `app/test/acceptance/flows_test.dart`, che segna anche i flussi delle milestone successive. **FL9 su desktop (M4, 18/12/2026):** un trascinamento con il mouse della riga sul giorno nella colonna a sinistra, nessun tocco, verificato da `flows_test.dart`. "Sposta a…" resta anche su desktop, in 3 tocchi. **FL7 (M4, 22/12/2026):** 3 tocchi e un trascinamento dal dettaglio della tratta, 2 tocchi e un trascinamento con "Percorso" sulla riga, verificati da `flows_test.dart`.
+**Verificati con test automatici (M3, 16/11/2026):** FL8 in 3 tocchi e FL9 in 3 tocchi su telefono. **FL2** in 2 tocchi (05/12/2026), per le tratte dal 22/12/2026 (`app/test/features/routes/leg_plans_test.dart`). **FL1 in M3** è "+" → scrivo il nome → tocco il luogo trovato (2 tocchi più la digitazione; una tappa libera: "+" → nome → "Aggiungi solo il nome", sempre 2). Manca il menu a tre scelte del "+", che arriva con spese e prenotazioni (M5); a quel punto FL1 torna ai 3 tocchi previsti. **Chiusura di M3 (05/12/2026):** i conteggi di FL1, FL2, FL8 e FL9 sono verificati insieme da `app/test/acceptance/flows_test.dart`, che segna anche i flussi delle milestone successive. **FL9 su desktop (M4, 18/12/2026):** un trascinamento con il mouse della riga sul giorno nella colonna a sinistra, nessun tocco, verificato da `flows_test.dart`. "Sposta a…" resta anche su desktop, in 3 tocchi. **FL7 (M4, 22/12/2026):** 3 tocchi e un trascinamento dal dettaglio della tratta, 2 tocchi e un trascinamento con "Percorso" sulla riga, verificati da `flows_test.dart`. **FL5 (M4, 23/12/2026):** 2 tocchi la prima volta, poi 1, anche dopo un riavvio dell'app, verificati da `flows_test.dart`.
 
 ### 7.6 Prima apertura
 
@@ -1320,7 +1388,7 @@ Biglietti, QR e allegati **non stanno mai nella cache**: il sistema operativo pu
 | Entità | **Una sola tabella per tutte le entità** di 8.3 e 8.4: tipo, ID, viaggio, entità genitore, i campi come oggetto JSON, l'HLC dell'ultima eliminazione (tombstone) e quello dell'ultimo ripristino: l'entità è eliminata se è stata eliminata dopo l'ultimo ripristino. Indici su tipo e viaggio e su tipo e genitore |
 | HLC per campo | Per ogni campo di ogni entità, l'HLC dell'ultima modifica (8.1) |
 | Log delle operazioni | Ogni modifica locale e ogni modifica ricevuta, nel formato di 8.6, con lo spazio a cui appartiene (il viaggio, oppure i dati personali) e se è già stata inviata |
-| Dati di servizio | L'ID di questo dispositivo e l'ultimo valore del suo HLC, così l'orologio non torna indietro dopo un riavvio |
+| Dati di servizio | Valori che appartengono a questo dispositivo: il suo ID, l'ultimo valore del suo HLC, così l'orologio non torna indietro dopo un riavvio, e l'app di navigazione scelta per ogni tipo di mezzo (F1.12). Non si sincronizzano e non entrano né nei backup di Itinerea né nei file `.itinerea`. Le Impostazioni (M6) mostreranno la stessa scelta dell'app |
 
 Una modifica locale scrive entità, HLC dei campi e operazione **in un'unica transazione**: o tutte e tre, o nessuna. I campi che una versione dell'app non conosce restano nell'oggetto JSON e non vengono mai cancellati (9.5). Le tabelle di 8.3–8.5 descrivono quindi i **campi** di ogni entità, non tabelle del database.
 
@@ -1571,7 +1639,7 @@ Tipi di operazione: `create` (tutti i campi), `set` (campi modificati), `restore
 | Prezzi carburante | ⚠️ Ultimi scaricati | Con data |
 | Import prenotazioni | ✅ | Avviene sul dispositivo |
 | Visite verificate e badge | ✅ | Il GPS funziona senza rete |
-| Apri nel navigatore | Dipende dall'app esterna | |
+| Apri nel navigatore | Dipende dall'app esterna | Itinerea la apre lo stesso: il link non chiede la rete. Un'app con le mappe scaricate funziona, un sito no |
 
 ### 9.2 Cosa si scarica per un viaggio
 
@@ -1789,7 +1857,9 @@ Il progetto non raccoglie nulla. Alcune funzioni però inviano dati a servizi es
 | Altitudine (Valhalla o Open-Meteo) | Coordinate dei percorsi | Percorso panoramico |
 | Wikidata, Wikipedia, Wikivoyage | Luoghi o aree richiesti | Dettagli dei luoghi e consigli |
 | Open Charge Map | Area | Colonnine (con chiave personale) |
-| Booking.com, app di navigazione | Destinazione, date, tappe | Solo quando l'utente apre il link o il navigatore |
+| App di navigazione (Apple Maps, Google Maps, OpenStreetMap, Waze o quella scelta su Android) | Coordinate con 5 decimali di destinazione, partenza e punti intermedi, e il mezzo. Mai nomi di tappe o viaggi, né codici per le statistiche | Solo quando l'utente tocca "Naviga" o sceglie un'app (F1.12) |
+| Sito o link di una tappa o di un luogo | L'indirizzo aperto nel browser | Solo quando l'utente lo tocca |
+| Booking.com | Destinazione e date | Solo quando l'utente apre il link |
 | GitHub | Richiesta di release e pacchetti dati | Aggiornamenti |
 | Spazio di sincronizzazione | Dati del viaggio (cifrati, se attivato) | Sincronizzazione |
 

@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../models/web_address.dart';
+
+/// What happened to a link given to the system.
+enum OpenOutcome {
+  /// The system took the link. An app that is not installed cannot be told
+  /// apart: its https link opens its web site, and that counts as opened.
+  opened,
+
+  /// No app took the link.
+  failed,
+
+  /// The app does not open links of this kind (PRD 13).
+  refused,
+}
+
+/// Gives a link to the system: `launchUrl`, except in tests.
+typedef LinkLauncher = Future<bool> Function(Uri link, {LaunchMode mode});
+
+/// How links are given to the system. Tests override it.
+final linkLauncherProvider = Provider<LinkLauncher>((ref) => launchUrl);
+
+/// Opens links outside the app (F1.12).
+final linkOpenerProvider = Provider<LinkOpener>(
+  (ref) => LinkOpener(ref.watch(linkLauncherProvider)),
+);
+
+/// Opens web pages, phone numbers and navigation apps, always outside the
+/// app. The only place that uses `url_launcher`: links come from files and
+/// other devices too, so each kind accepts its own schemes and no other
+/// (PRD 13).
+class LinkOpener {
+  /// Creates the opener on [_launch].
+  const LinkOpener(this._launch);
+
+  final LinkLauncher _launch;
+
+  /// Opens a web page: http and https only ([parseWebAddress]).
+  Future<OpenOutcome> openWeb(String address) async {
+    final link = parseWebAddress(address);
+    return link == null ? OpenOutcome.refused : _open(link);
+  }
+
+  /// Opens the phone app with [number] ready to call; it does not call.
+  Future<OpenOutcome> openPhone(String number) async =>
+      _phoneNumber.hasMatch(number)
+      ? _open(Uri(scheme: 'tel', path: number))
+      : OpenOutcome.refused;
+
+  /// Opens a link to a navigation app, made by navigator_links.dart.
+  Future<OpenOutcome> openNavigator(Uri link) async =>
+      link.isScheme('https') || link.isScheme('geo')
+      ? _open(link)
+      : OpenOutcome.refused;
+
+  Future<OpenOutcome> _open(Uri link) async {
+    try {
+      // The default mode shows web pages inside the app on Android.
+      final opened = await _launch(link, mode: LaunchMode.externalApplication);
+      return opened ? OpenOutcome.opened : OpenOutcome.failed;
+    } on Exception {
+      // Some platforms throw where the others return false.
+      return OpenOutcome.failed;
+    }
+  }
+}
+
+/// Digits, with a "+" before them at most: never the codes with "*" and "#"
+/// that change the settings of a phone.
+final _phoneNumber = RegExp(r'^\+?[0-9]{3,15}$');
+
+/// The numbers to call in the phone of a place, as written by a person or in
+/// OpenStreetMap: "+39 055 294883; +39 055 23885" has two.
+///
+/// What cannot be read for sure gives no number, rather than a wrong one:
+/// letters (an extension), "/" (another number, or an area code) and "(0)"
+/// after a prefix, to be dialled in some countries only.
+List<String> parsePhoneNumbers(String text) => [
+  for (final part in text.split(RegExp('[;,\n]')))
+    if (!RegExp(r'\+.*\(0\)').hasMatch(part))
+      if (part.replaceAll(RegExp(r'[\s().\-\u2010-\u2015]'), '')
+          case final number when _phoneNumber.hasMatch(number))
+        number,
+];

@@ -11,14 +11,16 @@ import '../../l10n/generated/app_localizations.dart';
 import '../day/day_schedule.dart';
 import '../day/schedule_text.dart';
 import '../day/stop_detail_panel.dart';
+import '../navigate/navigator_links.dart';
+import '../navigate/navigator_sheet.dart';
 import 'trip_plan.dart';
 import 'trip_providers.dart';
 import 'trip_repository.dart';
 
 /// The card "Today" of a trip in progress, at the top of the home screen
-/// (PRD 7.4): the next stop of today, when it starts and the warnings of the
-/// day. A tap opens today's day.
-// TODO(M4 F1.12): "Navigate" to the next stop.
+/// (PRD 7.4): the next stop of today, when it starts, "Navigate" to it and
+/// the warnings of the day. While a stop is in progress, also the one after
+/// it. A tap opens today's day.
 // TODO(M5 F1.8): the ticket of the moment. TODO(M5 F1.11): the weather.
 class TodayCard extends ConsumerWidget {
   /// Creates the card of [trip] on [today].
@@ -64,25 +66,32 @@ class TodayCard extends ConsumerWidget {
             (!legsFailed && (!legs.hasValue || !segments.hasValue)))) {
       return const SizedBox.shrink();
     }
+    final segment = legsFailed
+        ? null
+        : Segments.ofDay(segments.requireValue, day.index);
     final schedule = scheduleDay(
       stops: stopsFailed ? const [] : stops.requireValue,
       date: day.date,
       dayStart: day.startTime,
       legs: legsFailed ? const [] : legs.value ?? const [],
-      segment: legsFailed
-          ? null
-          : Segments.ofDay(segments.requireValue, day.index),
+      segment: segment,
     );
     final withoutDuration = legsFailed ? 0 : legsWithoutDuration(schedule);
     final now = ref.watch(timeNowProvider)(day.timezone).minuteOfDay;
-    final next = schedule
+    final coming = schedule
         .where(
           (stop) =>
               stop.stop.status == StopStatus.planned &&
               stop.start != null &&
               stop.end! > now,
         )
-        .firstOrNull;
+        .toList();
+    final next = coming.firstOrNull;
+    // The user may still be on the way to a stop in progress, or about to
+    // leave for the one after it: the card offers both.
+    final after = next != null && next.start! <= now
+        ? coming.elementAtOrNull(1)
+        : null;
     String nextLine(String Function(int minutes) clock) => switch (next) {
       _ when stopsFailed => l10n.dataOpenError,
       null when schedule.isEmpty => l10n.todayNoStops,
@@ -128,6 +137,32 @@ class TodayCard extends ConsumerWidget {
                 key: const Key('todayNext'),
                 style: theme.textTheme.bodyLarge,
               ),
+              if (after case ScheduledStop(:final stop, start: final start?))
+                timesText(
+                  context,
+                  (clock) => l10n.todayThen(stop.name, clock(start)),
+                  key: const Key('todayThen'),
+                  style: theme.textTheme.bodyLarge,
+                ),
+              if (next != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final target in [next, ?after])
+                        NavigateButton(
+                          stop: target.stop,
+                          mode: modeTo(
+                            schedule,
+                            schedule.indexOf(target),
+                            segment,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               // Legs without a duration, or that cannot be read, count 0 in
               // the times (T4): also in "no more stops" and in the warnings.
               if (withoutDuration > 0)

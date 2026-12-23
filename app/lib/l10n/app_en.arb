@@ -2071,5 +2071,290 @@
         "type": "int"
       }
     }
+  },
+  "actionCopy": "Copy",
+  "@actionCopy": {
+    "description": "Button that copies a text shown just before it, such as a phone number."
+  },
+  "todayThen": "Then: {stop} at {time}",
+  "@todayThen": {
+    "description": "Card of today, under the stop in progress: the next one and when it starts.",
+    "placeholders": {
+      "stop": {
+        "type": "String",
+        "example": "Lunch"
+      },
+      "time": {
+        "type": "String",
+        "example": "12:10 PM"
+      }
+    }
+  },
+  "navigateTo": "Navigate: {stop}",
+  "@navigateTo": {
+    "description": "Button that opens a navigation app towards a stop. A long name is cut at the end of the button: keep the verb first, or it would be cut too.",
+    "placeholders": {
+      "stop": {
+        "type": "String",
+        "example": "Uffizi"
+      }
+    }
+  },
+  "navigateHere": "Navigate here",
+  "@navigateHere": {
+    "description": "Button in the details of a stop: opens a navigation app towards it."
+  },
+  "navigateChooseApp": "Choose the app to navigate to {stop}",
+  "@navigateChooseApp": {
+    "description": "Label of the small arrow beside a \"Navigate\" button: shows the navigation apps, also after one was chosen.",
+    "placeholders": {
+      "stop": {
+        "type": "String",
+        "example": "Uffizi"
+      }
+    }
+  },
+  "navigateNoPosition": "{stop} has no position: you cannot navigate there",
+  "@navigateNoPosition": {
+    "description": "In place of a \"Navigate\" button, for a stop without a place on the map.",
+    "placeholders": {
+      "stop": {
+        "type": "String",
+        "example": "Lunch"
+      }
+    }
+  },
+  "openInNavigator": "Open in a navigation app",
+  "@openInNavigator": {
+    "description": "Opens a leg, or a whole day, in a navigation app. A button in the details of a leg and an item in the menu of a day."
+  },
+  "navigatorTitle": "Open in…",
+  "@navigatorTitle": {
+    "description": "Title of the list of navigation apps."
+  },
+  "navigatorScope": "{kind, select, road{For car and motorbike, on this device} walk{For going on foot, on this device} bike{For cycling, on this device} transit{For public transport, on this device} other{When the means is not known, on this device}}",
+  "@navigatorScope": {
+    "description": "Under the title of the list of navigation apps: what the choice is remembered for.",
+    "placeholders": {
+      "kind": {
+        "type": "String",
+        "example": "road"
+      }
+    }
+  },
+  "navigatorAppName": "{app, select, appleMaps{Apple Maps} googleMaps{Google Maps} openStreetMap{OpenStreetMap} waze{Waze} other{Another app}}",
+  "@navigatorAppName": {
+    "description": "Name of a navigation app in the list to choose from: a name to keep as it is, except \"Another app\", with which Android shows the ones installed.",
+    "placeholders": {
+      "app": {
+        "type": "String",
+        "example": "waze"
+      }
+    }
+  },
+  "navigatorFailed": "{app, select, appleMaps{Apple Maps did not open. Choose another app.} googleMaps{Google Maps did not open. Choose another app.} openStreetMap{OpenStreetMap did not open. Choose another app.} waze{Waze did not open. Choose another app.} other{No app opened. Choose another one.}}",
+  "@navigatorFailed": {
+    "description": "Above the list of navigation apps, after one of them did not open.",
+    "placeholders": {
+      "app": {
+        "type": "String",
+        "example": "waze"
+      }
+    }
+  },
+  "navigatorDestinationOnly": "Gets only the destination",
+  "@navigatorDestinationOnly": {
+    "description": "Under a navigation app: what the app passes on to it."
+  },
+  "navigatorWriteStart": "Gets only the destination: you enter the start",
+  "@navigatorWriteStart": {
+    "description": "Under OpenStreetMap: its web site does not start from where the user is."
+  },
+  "navigatorOtherApp": "Gets only the destination: you choose the app on Android",
+  "@navigatorOtherApp": {
+    "description": "Under \"Another app\": Android then shows the installed apps that can open a position."
+  },
+  "navigatorStartAndEnd": "Gets the start and the destination",
+  "@navigatorStartAndEnd": {
+    "description": "Under a navigation app: what the app passes on to it, for a route without stops between."
+  },
+  "navigatorAllStops": "Gets the start, the stops and the destination",
+  "@navigatorAllStops": {
+    "description": "Under a navigation app: what the app passes on to it, for a route with stops between."
+  },
+  "navigatorByCar": "Route by car",
+  "@navigatorByCar": {
+    "description": "Under a navigation app that shows the way by car also by motorbike, or when the means is not known."
+  },
+  "navigatorParts": "{count, plural, =1{In 1 part} other{In {count} parts}}",
+  "@navigatorParts": {
+    "description": "Under a navigation app: how many parts the route is divided into, each opened on its own.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "navigatorWaypointsLost": "{count, plural, =1{1 waypoint is lost} other{{count} waypoints are lost}}",
+  "@navigatorWaypointsLost": {
+    "description": "Under a navigation app that does not accept the waypoints the user added to a route.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "navigatorNoTransit": "Its links do not open public transport",
+  "@navigatorNoTransit": {
+    "description": "Why a navigation app cannot be chosen for public transport."
+  },
+  "navigatorOnlyByCar": "Only routes by car or motorbike",
+  "@navigatorOnlyByCar": {
+    "description": "Why a navigation app cannot be chosen on foot, by bicycle or by public transport."
+  },
+  "navigatorBrowserLimit": "Without the app installed, the browser shows only 3 stops between",
+  "@navigatorBrowserLimit": {
+    "description": "Under Google Maps on Android, for a route with more than 3 stops between the start and the destination."
+  },
+  "navigatorWaypointsAsStops": "The navigation app treats waypoints as stops: it may announce the arrival at each one.",
+  "@navigatorWaypointsAsStops": {
+    "description": "Note under the list of navigation apps, for a route edited by hand."
+  },
+  "navigatorNoDeparture": "The departure time is not passed on.",
+  "@navigatorNoDeparture": {
+    "description": "Note under the list of navigation apps, for a leg by public transport."
+  },
+  "navigatorOwnRoute": "The app you choose calculates its own route: it can differ from the one on the map.",
+  "@navigatorOwnRoute": {
+    "description": "Note under the list of navigation apps, for a leg or a whole day."
+  },
+  "navigatorWithoutPosition": "{count, plural, =1{1 stop without a position is left out} other{{count} stops without a position are left out}}",
+  "@navigatorWithoutPosition": {
+    "description": "Above the list of navigation apps, when a whole day is opened.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "navigatorVisited": "{count, plural, =1{1 stop already visited is left out} other{{count} stops already visited are left out}}",
+  "@navigatorVisited": {
+    "description": "Above the list of navigation apps, when today is opened.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "navigatorPart": "{number}. {from} → {to}",
+  "@navigatorPart": {
+    "description": "A part of a route in a navigation app: its number, where it starts and where it ends.",
+    "placeholders": {
+      "number": {
+        "type": "int",
+        "example": "2"
+      },
+      "from": {
+        "type": "String",
+        "example": "Uffizi"
+      },
+      "to": {
+        "type": "String",
+        "example": "Lunch"
+      }
+    }
+  },
+  "navigatorWaypoint": "Waypoint {number}",
+  "@navigatorWaypoint": {
+    "description": "Name of a point the user added to a route, where a part of the route ends or starts.",
+    "placeholders": {
+      "number": {
+        "type": "int",
+        "example": "10"
+      }
+    }
+  },
+  "navigatorStopsBetween": "{count, plural, =1{1 stop between} other{{count} stops between}}",
+  "@navigatorStopsBetween": {
+    "description": "A part of a route in a navigation app: how many points there are between its start and its end.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "navigatorUnknownMeans": "Means not known",
+  "@navigatorUnknownMeans": {
+    "description": "A part of a route in a navigation app whose means of transport is to be chosen or changes on the way."
+  },
+  "navigatorFlight": "Flight: it does not open in a navigation app",
+  "@navigatorFlight": {
+    "description": "In place of a part of a route, and why a leg by plane cannot be opened."
+  },
+  "navigatorOpened": "Opened",
+  "@navigatorOpened": {
+    "description": "Mark of a part of a route already opened in the navigation app."
+  },
+  "navigatorBack": "All the apps",
+  "@navigatorBack": {
+    "description": "Goes back from the parts of a route in one navigation app to the list of apps."
+  },
+  "dayOpenFewStops": "At least two stops with a position are needed",
+  "@dayOpenFewStops": {
+    "description": "Why a day cannot be opened in a navigation app: under the disabled item of its menu."
+  },
+  "dayOpenFewStopsToday": "At least two stops still to visit, with a position, are needed",
+  "@dayOpenFewStopsToday": {
+    "description": "Why today cannot be opened in a navigation app, when some stops were already visited: under the disabled item of its menu."
+  },
+  "dayOpenOnlyFlights": "There are only flights between the stops",
+  "@dayOpenOnlyFlights": {
+    "description": "Why a day cannot be opened in a navigation app: under the disabled item of its menu."
+  },
+  "dayOpenLegsUnread": "The legs cannot be read",
+  "@dayOpenLegsUnread": {
+    "description": "Why a day cannot be opened in a navigation app: under the disabled item of its menu."
+  },
+  "legOpenNoPlaces": "Both stops need a position",
+  "@legOpenNoPlaces": {
+    "description": "Why a leg cannot be opened in a navigation app: under the disabled button."
+  },
+  "phoneOpen": "Open in the phone app: {number}",
+  "@phoneOpen": {
+    "description": "Button beside the phone of a place: opens the phone app with the number, without calling.",
+    "placeholders": {
+      "number": {
+        "type": "String",
+        "example": "+39055294883"
+      }
+    }
+  },
+  "phoneChoose": "Open a number in the phone app",
+  "@phoneChoose": {
+    "description": "Button beside the phone of a place with more than one number: shows them."
+  },
+  "linkOpen": "Open {address}",
+  "@linkOpen": {
+    "description": "Button beside a website or a link: opens it in the browser.",
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "https://www.uffizi.it"
+      }
+    }
+  },
+  "linkFailed": "No app opened {address}",
+  "@linkFailed": {
+    "description": "After a phone number, a website or a link did not open. A \"Copy\" button follows.",
+    "placeholders": {
+      "address": {
+        "type": "String",
+        "example": "https://www.uffizi.it"
+      }
+    }
+  },
+  "linkRefused": "This link does not open: only web pages (http and https) do.",
+  "@linkRefused": {
+    "description": "After a tap on a link of another kind, which could be dangerous."
   }
 }
