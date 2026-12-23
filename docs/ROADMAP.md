@@ -1,11 +1,11 @@
 # Itinerea — Avanzamento
 
 > Questo documento dice **a che punto siamo**. Che cosa va costruito e perché sta in [`PRD.md`](PRD.md); le decisioni prese e i punti aperti stanno in [`DECISIONS.md`](DECISIONS.md).
-> Si aggiorna alla fine di ogni milestone. Ultimo aggiornamento: **05/12/2026**.
+> Si aggiorna alla fine di ogni milestone e di ogni passo di quella in corso. Ultimo aggiornamento: **23/12/2026**.
 
 ## Dove siamo
 
-**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto.
+**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 6, fino ai livelli della mappa; il prossimo è il passo 7 ([M4 passo per passo](#m4-passo-per-passo)).
 
 Con M3 l'app pianifica un viaggio senza mappa: viaggi e giorni, tappe trovate con la ricerca dei luoghi, orari automatici con avvisi, orari fissi, piani A–D delle tappe e la card "Oggi".
 
@@ -33,6 +33,30 @@ Si procede in ordine: le funzioni di una milestone successiva non si iniziano pr
 | **M5 — Prenotazioni, biglietti, budget, meteo** | Da fare | F1.8, F1.9, F1.10, F1.11, alloggio della notte (da F1.2) | S08–S12 | Un viaggio completo da usare davvero |
 | **M6 — Sync personale, backup, PDF, impostazioni** | Da fare | F1.13, F1.14, F1.15 | S20, S21 | **v0.1 beta** su GitHub Releases |
 | **M7 — Rilascio 1.0** | Da fare | Correzioni dalla beta, accessibilità, prestazioni, privacy policy, schede degli store | — | **v1.0** |
+
+### M4 passo per passo
+
+Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DECISIONS.md)). I requisiti stanno nelle funzionalità del PRD.
+
+| Passo | Contenuto | Stato |
+|---|---|---|
+| 1 | Misura della mappa sul telefono (PRD 16.3, Prova 1 bis) | **Concluso** il 18/12/2026 (PR n. 36) |
+| 2 | Tratte nel giorno (F1.4) | **Concluso** il 17/12/2026 (PR n. 28) |
+| 3 | Percorsi con Valhalla, pannello della tratta, preferenze (F1.4, F1.5) | **Concluso** il 18/12/2026 (PR n. 32 e 33) |
+| 4 | Mappa nel viaggio (F1.7); su desktop, tappa trascinata su un altro giorno (FL9) | **Concluso** il 18/12/2026 (PR n. 34 e 35), con la prova a mano dell'utente superata lo stesso giorno |
+| 5 | Modifica del percorso (S07, F1.5) e piani A–D delle tratte (F1.6) | **Concluso** il 22/12/2026 (PR n. 37 e 38) |
+| 6 | Livelli della mappa e "Aggiungi al giorno…" (F1.7) | **Concluso** il 23/12/2026 (PR n. 39) |
+| 7 | "Apri nel navigatore" (F1.12), con "Naviga" nella card "Oggi" (FL5) e "Naviga fin qui" nel dettaglio di una tappa (S04); telefono e sito nella scheda di un luogo sulla mappa (F1.7) | Da fare |
+| 8 | Destinazioni del viaggio scelte con la ricerca dei luoghi (F1.1) | Da fare |
+| 9 | Chiusura di M4 | Da fare |
+
+**Che cosa comprende il passo 9:**
+
+- accessibilità e testo al 200% sulle schermate nuove di M4;
+- tocchi contati nei flussi FL5, FL7 e FL9 su desktop (PRD 7.5);
+- **due bug da correggere, ognuno con un test che lo riproduce:** l'orario di due o più giorni dopo che mostra "(+1)", e "Ricalcola" dimenticato senza connessione (punti aperti di [`DECISIONS.md`](DECISIONS.md));
+- prova a mano dell'utente su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri (stesso elenco);
+- documenti: PRD, ROADMAP, README e DECISIONS.
 
 ### Esiti di M1 in breve
 
@@ -111,7 +135,7 @@ L'elenco completo, con il motivo di ognuna, è nei **punti aperti** di [`DECISIO
 | Milestone che introduce le notifiche | Scrivere in CONTRIBUTING il requisito C++ ATL per compilare su Windows; risolvere il clic sulla notifica |
 | M6 (F1.13) | Provare Google Drive tra due dispositivi dello stesso account; registrare il client OAuth definitivo; verificare con un test che un dettaglio aperto si chiuda quando una modifica sincronizzata ne sposta o elimina la tappa |
 | M6 (F1.15) | Quando le impostazioni si salvano, valutare se ricordare i livelli della mappa accesi |
-| Beta (M6) | Email di contatto pubblica del progetto; avviso su GitHub Discussions di Valhalla; chiedere a OpenFreeMap se un'app può tenere le tile già viste (30 giorni, 100 MB); misurare la mappa su un PC Linux con scheda grafica (un tester lancia la misura automatica del prototipo 1) |
+| Beta (M6) | Email di contatto pubblica del progetto; avviso su GitHub Discussions di Valhalla; chiedere a OpenFreeMap se un'app può tenere le tile già viste (30 giorni, 100 MB; il testo è pronto in PRD 5.6); misurare la mappa su un PC Linux con scheda grafica (un tester lancia la misura automatica del prototipo 1) |
 | 1.0 (M7) | Contatto privato per il codice di condotta |
 | Inizio della Fase 2 | Provare OneDrive e Dropbox con due account; scegliere la tecnologia del Sync Server; scegliere il formato delle mappe offline; confermare che i luoghi arrivano con le mappe offline, senza un pacchetto a parte; chiedere a OpenFreeMap degli estratti regionali |
 | Inizio di F2.8 | Riconsiderare `maplibre` solo se: User-Agent impostabile, riserva per i PC senza Vulkan, compilazione dal sorgente provata; provare `flutter_map_vector_tiles` come la Prova 1 (telefono, stili OpenFreeMap online e offline); ricontrollare Mapigrade |

@@ -539,7 +539,24 @@ Le altre funzioni che lo nominavano (F3.4, R17) useranno un'altra fonte, da sceg
 
 **Come i livelli della mappa rispettano le condizioni di OpenFreeMap (M4, passo 6):** l'app legge i luoghi solo dalle tile dell'area che l'utente sta guardando, le stesse che la mappa scarica per disegnarla. Nessuna tile in più, mai in anticipo né in sottofondo.
 
-**Punto aperto prima della beta: la cache delle tile già viste.** Itinerea le tiene fino a 30 giorni, al massimo 100 MB (4.6), e le condizioni di OpenFreeMap non dicono se è ammesso. Il server permette di tenerle 10 anni (`Cache-Control`), ma è un'indicazione tecnica, non una regola d'uso. L'utente lo chiede a info@openfreemap.org e la risposta si riporta qui. Se servono limiti più bassi, si cambiano due valori in `openfreemap_map.dart`.
+**Punto aperto prima della beta: la cache delle tile già viste.** Itinerea le tiene fino a 30 giorni, al massimo 100 MB (4.6), e le condizioni di OpenFreeMap non dicono se è ammesso. Il server permette di tenerle 10 anni (`Cache-Control`), ma è un'indicazione tecnica, non una regola d'uso. L'utente lo chiede a info@openfreemap.org e la risposta si riporta qui. Se servono limiti più bassi, si cambiano due valori in `openfreemap_map.dart`. Il testo della domanda, pronto da inviare (23/12/2026):
+
+```text
+Subject: May an app keep the tiles its user has already seen?
+
+Hello,
+
+I am developing a free, open-source (GPL-3.0-or-later), non-commercial trip planner for Android, Windows, macOS and Linux. It is not released yet. Its map uses your public instance, with the attribution always visible and a User-Agent of its own.
+
+To avoid asking you for the same tiles again, the app keeps on the device the vector tiles of the areas its user has looked at: at most 100 MB, each tile for at most 30 days. Nothing is downloaded in advance or in the background.
+
+Your terms of 19 December 2026 set limits for offline downloads, but I could not find anything about a cache like this one. Your server sends the tiles with "Cache-Control: max-age=315360000", so I assume that keeping them is fine, but I would rather ask:
+
+1. May the app keep the tiles as described above?
+2. If not, which limits should it respect?
+
+Thank you for running OpenFreeMap.
+```
 
 **Obblighi che ne derivano per Itinerea verso Nominatim (M3):** solo la richiesta `lookup` dei dettagli di un luogo che l'utente ha appena scelto, o aperto su un livello della mappa (dal passo 6 di M4; mai per i luoghi soltanto visibili), mai mentre scrive e mai in automatico; una richiesta alla volta, almeno 1,1 s tra due; risposte nella cache 30 giorni, la stessa richiesta mai due volte nello stesso giorno; User-Agent dell'app; "© OpenStreetMap contributors" accanto ai dati. **Restano aperti** (R17): il limite vale per la somma di tutti gli utenti, e il servizio deve potersi cambiare senza aggiornare l'app. L'uso dell'istanza pubblica è una **scelta dello sviluppatore**, che ne risponde: **confermata dall'utente il 16/11/2026** per Nominatim e Photon, con quattro vincoli (DECISIONS): nessuna richiesta periodica o automatica a Nominatim (i dettagli di un luogo già salvato si ricaricano solo se lo chiede l'utente); indirizzi dei due servizi configurabili nelle Impostazioni (F1.15) e tappa sempre modificabile, senza errori, se un servizio rifiuta o blocca; R17 risolto prima della beta senza server centrale; attribuzione a OpenStreetMap visibile nei risultati.
 
@@ -649,7 +666,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - fine della tappa + durata della tratta = inizio della tappa successiva. Una tratta senza durata conta 0 e si conta nella nota del giorno e della card "Oggi", che sparisce quando tutte le tratte hanno una durata;
   - una tratta con l'**orario di partenza** (mezzi con orario, F1.4) funziona come una tappa fissata: la partenza non si sposta. Se si arriva prima, il tempo che avanza è "tempo libero" sopra la tratta; se la tappa prima finisce dopo, avviso "Rischi di perdere la partenza delle 10:30";
   - una tappa **saltata** non occupa tempo, ma le tratte ai suoi lati contano: di solito si passa di lì, e gli orari restano prudenti. Anche se è la prima, il giorno parte da lì: la tappa dopo non conta come prima, e se ha l'orario fissato può avere l'avviso di ritardo (17/12/2026);
-  - un orario fissato, di una tappa o di una partenza, **più di 12 ore prima** del momento in cui ci si arriva vale per **dopo mezzanotte**: una partenza alle 0:30 dopo una tappa che finisce alle 23:50 è la notte stessa, senza avviso; un treno alle 23:30 dopo la stessa tappa è perso, con l'avviso. Non vale per la prima tappa, da cui parte il giorno. Gli orari del giorno dopo si mostrano con "(+1)", e gli screen reader leggono "del giorno dopo" (17/12/2026).
+  - un orario fissato, di una tappa o di una partenza, **più di 12 ore prima** del momento in cui ci si arriva vale per **dopo mezzanotte**: una partenza alle 0:30 dopo una tappa che finisce alle 23:50 è la notte stessa, senza avviso; un treno alle 23:30 dopo la stessa tappa è perso, con l'avviso. Non vale per la prima tappa, da cui parte il giorno. Gli orari del giorno dopo si mostrano con "(+1)", e gli screen reader leggono "del giorno dopo" (17/12/2026). **Bug da correggere nel passo 9 di M4:** anche un orario di due o più giorni dopo mostra "(+1)" (DECISIONS, punti aperti).
 
 **CA**
 - Aumentando di 30 minuti la durata della tappa 2, le tappe 3 e 4 (non prenotate) slittano di 30 minuti, mentre la tappa 5 (prenotata alle 15:00) resta ferma e, se serve, compare l'avviso di ritardo.
@@ -708,6 +725,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - **dettaglio della tratta (S05):** per a piedi, auto, moto e bici una sezione "Percorso" con distanza, durata calcolata, sterrato, "Stima di Valhalla (FOSSGIS), calcolata il …" e "© OpenStreetMap contributors". Gli errori hanno "Riprova"; "Ricalcola" c'è per un percorso vecchio o modificato a mano; con una durata a mano, "Usa quella calcolata" la toglie. Senza il luogo di entrambe le tappe: "Senza il luogo di entrambe le tappe il percorso non si calcola: inserisci la durata a mano";
   - la durata a mano vince sempre; il percorso si calcola lo stesso, per la distanza e, dal passo 4, per la mappa;
   - **percorso modificato a mano** (`editedByUser`; si modifica dal passo 5): non si ricalcola da solo, nemmeno se cambiano mezzo o tappe; lo sostituisce solo "Ricalcola" (CA 2);
+  - **bug da correggere nel passo 9 di M4:** se "Ricalcola" si ferma perché manca la connessione o il servizio è occupato, la richiesta si perde, e "Riprova" non la rifà (DECISIONS, punti aperti);
   - il salvataggio non scrive su una tratta cambiata nel frattempo (mezzo, luoghi, tappe non più vicine): la tratta si ricalcola con i dati nuovi;
   - il link a `fixthemap` in "Fonti dei dati" arriva in M6 (F1.15).
 - **Come funziona in M4, passo 3, seconda parte (18/12/2026), preferenze e "Con curve":**
@@ -789,7 +807,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - **comandi:** "Ingrandisci", "Riduci" e "Inquadra il giorno" (o "Inquadra il viaggio"), per chi non trascina e non pizzica (WCAG 2.2, criterio 2.5.7); sul desktop anche le frecce e i tasti +/−. La mappa non ruota. Con "riduci animazioni" gli spostamenti sono immediati;
   - **offline ed errori:** "Offline: si vedono solo le zone già viste". Se lo stile non è mai stato scaricato, "Mappa non disponibile offline: aprila una volta con la connessione"; se il servizio non risponde, "Mappa non disponibile: il servizio non risponde". In entrambi i casi c'è "Riprova" e nessun nuovo tentativo parte da solo (5.4). Attribuzione "OpenFreeMap © OpenMapTiles Data from OpenStreetMap" sempre visibile (5.6). Come la mappa usa OpenFreeMap: 4.6;
   - **screen reader:** "Mappa del giorno 3, 5 tappe", "Tappa 2: Duomo", "2 tappe qui: …".
-- **Come funzionano i livelli in M4, passo 6 (23/12/2026):**
+- **Come funzionano i livelli in M4, passo 6 (concluso il 23/12/2026, PR n. 39):**
   - **pulsante "Livelli",** accanto a "Giorno | Viaggio", con il numero di quelli accesi. Apre un menu con sei caselle, che resta aperto mentre si sceglie. In fondo dice: "Luoghi di OpenStreetMap. Mancano quasi tutti gli appartamenti e alcuni siti archeologici. I dati possono avere circa un mese." I livelli sono spenti a ogni apertura del viaggio e restano accesi cambiando giorno, vista o scheda;
   - **quando si leggono i luoghi:** solo con un livello acceso, da zoom 14 in su e per le tile visibili (al massimo 100, circa 17 × 17 km). La lettura parte 300 ms dopo la fine dello spostamento, mai durante. Una tile si legge una volta per tutti e sei i livelli, fuori dal thread dell'interfaccia: accendere un altro livello non rilegge nulla. Nessuna richiesta in più: vale la tile che la mappa ha già salvato o sta scaricando (4.6);
   - **messaggi sotto il pulsante:** "Ingrandisci per vedere i luoghi" sotto zoom 14 o con un'area troppo grande (al tocco la mappa si avvicina quanto serve); "Cerco i luoghi…" dopo mezzo secondo; "Nessun luogo in quest'area"; "Alcuni luoghi non sono stati caricati", con "Riprova". Offline basta l'etichetta della mappa;
@@ -799,6 +817,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - **bagni:** "Accesso non verificato" nell'elenco, nella scheda e per gli screen reader, finché non arriva la risposta e anche dopo se OpenStreetMap non lo dice. Poi "Aperto a tutti" (`access=yes`, `public` o `permissive`), "Riservato ai clienti" (`customers`) o "Non aperto a tutti" (`permit`, `private` o `no`). Il costo: "A pagamento: 1 EUR" quando c'è il prezzo (`charge`), anche senza `fee`; "A pagamento" con `fee=yes` o con un prezzo scritto in `fee`; "Gratuito" solo con `fee=no`. Con `fee=unknown` o `donation` la scheda non dice nulla;
   - **aggiungere una tappa:** "Aggiungi al giorno 2" (il giorno aperto) o "Altro giorno…", che apre l'elenco dei giorni di "Sposta a…". La tappa va in fondo al giorno e la mappa resta ferma, per poterne aggiungere altre. Il messaggio "Hotel Spagna aggiunto al giorno 2", con "Annulla", sparisce dopo 10 secondi perché copre i crediti della mappa; con uno screen reader resta finché non lo si chiude;
   - **scorrimento, misura del 23/12/2026:** sul PC di sviluppo (Windows, build *profile*, finestra da 1280 × 720 px a 60 Hz), trascinando la mappa nel centro di Firenze con le tile già salvate, nessun fotogramma ha chiesto più di 16,7 ms di lavoro, né con i livelli spenti né con tutti e sei accesi. Con 145 segnaposti sullo schermo (zoom 15) il disegno di un fotogramma passa da 1,6 a 3,9 ms (mediana; il più lento 5,8 ms). Sul telefono si prova alla fine di M4 (passo 9);
+  - **limite noto:** su uno schermo da 320 × 640 px con il testo al 200%, il segnaposto del luogo aperto può restare coperto dal pulsante "Livelli";
   - **non ancora:** aprire il telefono e il sito della scheda arriva con F1.12 (passo 7); accesso e costo di un bagno si vedono solo nella scheda sulla mappa, non nel dettaglio di una tappa già aggiunta; i filtri sui bagni arrivano con F2.7.
 
 **Che cosa c'è nelle tile (verifica del 22/12/2026).** Confronto dei codici OpenStreetMap, uno per uno, in 29 tile di quattro zone. Ogni casella dice quanti luoghi si vedono nel livello, su quanti ce ne sono in OpenStreetMap.
@@ -877,6 +896,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - Da una tratta o da un giorno intero: "Apri in…" Google Maps, Waze, Apple Maps, Sygic o un'altra app installata, con destinazione e tappe intermedie.
 - Se l'app di destinazione accetta un numero limitato di tappe intermedie, il percorso viene diviso in più parti e l'utente viene avvisato.
 - **Deciso il 05/12/2026:** tra le scelte c'è anche **OpenStreetMap**, anche su desktop. Non c'è un navigatore predefinito: la prima volta sceglie l'utente. Se un'app accetta solo la destinazione (per esempio Waze), l'app lo dice.
+- **Pacchetto approvato il 05/12/2026:** `url_launcher` (DECISIONS). Si aggiunge nel passo 7 di M4 e serve anche ad aprire il telefono e il sito nella scheda di un luogo sulla mappa (F1.7).
 
 **CA**
 - Su Android si apre l'app scelta con il percorso. Su desktop si apre la versione web, quando esiste.
@@ -901,7 +921,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - Il PDF è leggibile su telefono e stampabile in A4.
 
 #### F1.15 Impostazioni di base
-- Lingua (italiano/inglese), tema, unità di misura (km/miglia, litri/galloni), valuta predefinita, formato di data e ora, orario di inizio della giornata (default 9:00), durata predefinita delle tappe (default 1 ora), profilo locale (nome), spazi di sincronizzazione e backup, **fornitori dei servizi** (indirizzi dei server alternativi, chiavi personali facoltative come Tankerkönig). Tra gli indirizzi configurabili ci sono **Photon e Nominatim** (vincolo dell'utente del 16/11/2026, 5.6).
+- Lingua (italiano/inglese), tema, unità di misura (km/miglia, litri/galloni), valuta predefinita, formato di data e ora, orario di inizio della giornata (default 9:00), durata predefinita delle tappe (default 1 ora), profilo locale (nome), spazi di sincronizzazione e backup, **fornitori dei servizi** (indirizzi dei server alternativi, chiavi personali facoltative come Tankerkönig). Tra gli indirizzi configurabili ci sono **Photon e Nominatim** (vincolo dell'utente del 16/11/2026, 5.6), **Valhalla** (5.6) e **OpenFreeMap** (4.6).
 
 ---
 
@@ -1845,7 +1865,7 @@ Il progetto **non tratta dati personali** degli utenti: non ha server e non rice
 | **M1 — Prototipi di rischio** | Prove isolate dei punti incerti (16.1): mappa vettoriale OpenFreeMap con `vector_map_tiles` su Linux e Windows; download regionale dal PMTiles di OpenFreeMap e lettura offline; percorsi Valhalla con opzioni e alternative; altitudine; sync in modalità file su Google Drive tra 2 dispositivi (con registrazione del client OAuth); notifiche programmate su desktop | Per ogni prova: funziona / funziona con limiti / non funziona, e PRD aggiornato. **Le cinque prove sono state eseguite (13–14/11/2026)**: esiti in 16.3 |
 | **M2 — Nucleo dei dati** | Modello dati (8), database drift, log delle operazioni e regole CRDT con test | Test che simulano modifiche concorrenti e offline. **Completata il 14/11/2026** (PR n. 14, 15 e 16): ID, orologio logico, indici frazionari, due database, unione delle modifiche e controllo di coerenza, con test su 2 e 5 dispositivi simulati |
 | **M3 — Viaggio, giorni e tappe** | F1.1, F1.2, F1.3, F1.6 (tappe), schermate S01–S04 | Si pianifica un viaggio senza mappa. **Completata il 05/12/2026** (PR n. 17–21 e 24–27): viaggio in tre passi, giorni e tappe con la ricerca dei luoghi, orari di apertura e contatti, orari automatici con avvisi e orari fissi, piani A–D delle tappe, card "Oggi"; provata a mano su Windows e su un telefono Android, anche senza rete. Criteri di accettazione in `DECISIONS.md` (05/12/2026) |
-| **M4 — Mappa e percorsi** | F1.4, F1.5, F1.6 (tratte), F1.7, F1.12, S05–S07; F1.1: destinazioni del viaggio scelte con la ricerca dei luoghi (deciso il 16/11/2026) | Si pianifica un roadtrip con percorsi e alternative |
+| **M4 — Mappa e percorsi** | F1.4, F1.5, F1.6 (tratte), F1.7, F1.12, S05–S07; F1.1: destinazioni del viaggio scelte con la ricerca dei luoghi (deciso il 16/11/2026) | Si pianifica un roadtrip con percorsi e alternative. **In corso:** conclusi i passi 1–6 di 9, fino ai livelli della mappa (23/12/2026, PR n. 28 e 32–39). Stato di ogni passo in `ROADMAP.md` |
 | **M5 — Prenotazioni, biglietti, budget, meteo** | F1.8, F1.9, F1.10, F1.11, alloggio della notte (F1.2), S08–S12 | Un viaggio completo da usare davvero |
 | **M6 — Sync personale, backup, PDF, impostazioni** | F1.13, F1.14, F1.15, S20–S21 | **v0.1 beta** su GitHub Releases |
 | **M7 — Rilascio 1.0** | Correzioni dalla beta, accessibilità, prestazioni (T2), privacy policy, schede degli store, test chiuso Google Play (12 tester per 14 giorni), F-Droid e Flathub | **v1.0** |
