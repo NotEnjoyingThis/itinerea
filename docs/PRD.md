@@ -1855,6 +1855,7 @@ Il progetto **non tratta dati personali** degli utenti: non ha server e non rice
 - Sviluppo da solo con Claude Code: le milestone si definiscono per **risultato**, non per data.
 - Ogni milestone termina con: criteri di accettazione superati, test automatici verdi in CI, build funzionanti su Android, Windows, macOS e Linux, PRD aggiornato se qualcosa è cambiato.
 - **Si procede in ordine.** Le funzioni di una fase successiva non si iniziano prima della fine della fase in corso.
+- **Ogni passo di milestone si fa in una chat nuova (decisione presa, 23/12/2026):** quello che serve al passo dopo sta nei documenti, non nella chat.
 - **Impalcatura (decisione presa, 12/11/2026):** **dopo M1**, usando i risultati dei prototipi, si prepara la struttura di **tutto il progetto**: milestone M2–M7 della Fase 1 **e** funzioni delle Fasi 2–4. Comprende cartelle, modelli senza logica, interfacce astratte, schermate segnaposto, test segnaposto con i CA e lo scheletro di `/sync-server` e `/data-packs`. **Nessuna logica.** Serve a dare a tutto il progetto una forma coerente fin dall'inizio.
 - Le schermate segnaposto delle Fasi 2–4 sono raggiungibili **solo nelle build di debug** e dicono chiaramente "Fase X – non ancora disponibile": non devono mai comparire agli utenti nelle versioni pubblicate.
 

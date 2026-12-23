@@ -11,6 +11,9 @@ desktop.ini
 *.iml
 *.swp
 
+# Claude Code: copies made by `isolation: worktree`. The agents in .claude/agents/ are committed.
+.claude/worktrees/
+
 # Dart / Flutter (anywhere in the monorepo)
 .dart_tool/
 .pub-cache/
