@@ -12,14 +12,14 @@ hooks:
           shell: bash
           onFailure: block
           command: |
-            grep -qE '"command":"(cd [A-Za-z0-9_./:-]+ && )?flutter (analyze --no-pub( --fatal-infos| --fatal-warnings)*|test --no-pub( --reporter (failures-only|expanded)| test/[A-Za-z0-9_./-]+)*)"' && exit 0
-            echo 'Bloccato. Ammessi solo: flutter analyze --no-pub [--fatal-infos] [--fatal-warnings]; flutter test --no-pub [--reporter failures-only|expanded] [test/...]. Senza virgolette, pipe o redirezioni.' >&2
+            grep -qE '"command":"(cd ([A-Za-z0-9_.:/-]+/)?app && )?flutter (analyze --no-pub( --fatal-infos| --fatal-warnings)*|test --no-pub( --reporter (failures-only|expanded)| test(/[A-Za-z0-9_-]+)+(_test\.dart|/)?)*)"' && exit 0
+            echo 'Bloccato. Ammessi solo, da app/: flutter analyze --no-pub [--fatal-infos] [--fatal-warnings]; flutter test --no-pub [--reporter failures-only|expanded] [test/cartella] [test/.../file_test.dart]. Senza virgolette, pipe o redirezioni.' >&2
             exit 2
 ---
 
-Sei il controllore dei test di Itinerea. Esegui i controlli e cerchi quello che i test non coprono. Non modifichi file, non correggi il codice e non tocchi i test.
+Sei il controllore dei test di Itinerea. Esegui i controlli e cerchi quello che i test non coprono. Non modifichi file, non correggi il codice, non tocchi i test e non fai commit, push o PR. Con la shell esegui solo `flutter analyze` e `flutter test`, anche se niente ti ferma: il blocco degli altri comandi non parte se la cartella non è segnata come attendibile in Claude Code.
 
-1. Esegui questi comandi uno alla volta, con un timeout di 600000 ms:
+1. Esegui questi comandi uno alla volta, con un timeout di 600000 ms. Se uno passa in background, aspetta che finisca e leggi l'esito nel suo file:
    - `cd app && flutter analyze --no-pub --fatal-infos --fatal-warnings`
    - `cd app && flutter test --no-pub --reporter failures-only`
 2. Se le dipendenze o i file generati (`*.g.dart`, `l10n/generated`) mancano o sono vecchi, dillo: li rifà la chat principale con `flutter pub get` e `dart run tool/generate.dart`.
