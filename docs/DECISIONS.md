@@ -201,12 +201,13 @@ Ogni decisione presa durante lo sviluppo si scrive qui e nella sezione pertinent
 | 23/12/2026 | **M4 — Card "Oggi": due pulsanti "Naviga"** quando una tappa è in corso, uno per lei e uno per la successiva. | Decisione dell'utente. L'app non sa se si è già arrivati: chi è in ritardo va verso la prima, chi sta per ripartire verso la seconda. | PRD 7.4; DESIGN §6 |
 | 23/12/2026 | **DESIGN — I pulsanti "Naviga: …" possono accorciare il nome della tappa.** È l'unica eccezione a "niente viene tagliato". | Decisione dell'utente. Il nome intero è nella riga sopra il pulsante e lo leggono gli screen reader. | DESIGN §4, §6 |
 | 23/12/2026 | **M4 — Giorno intero nel navigatore: sei regole** su tappe saltate, visitate, senza posizione e voli, e divisione in parti (PRD F1.12). Un volo non si apre mai come percorso in auto. | Correzioni dell'utente al piano del passo 7: senza una regola scritta un giorno con un volo o con tappe escluse aprirebbe un percorso inventato. | PRD F1.12 |
+| 23/12/2026 | **M4 — Un "a piedi" solo supposto non vale oltre 3 km in linea d'aria:** se nessuno ha scelto il mezzo e una tappa in mezzo non ha posizione, il mezzo è "non noto", sia per "Naviga" sia per il giorno intero. Un "a piedi" scelto dall'utente resta. | Proposta di Claude Code, confermata dall'utente. Senza la posizione l'app non vede la distanza e suppone "a piedi": aprirebbe un percorso a piedi anche di 50 km (T4). È lo stesso limite del mezzo predefinito di una tratta. | PRD F1.12, F1.4 |
 | 23/12/2026 | **M4 — Nei link solo coordinate con 5 decimali e il mezzo:** nessun nome di tappa o di viaggio e nessun codice `utm_*`. | Waze scrive che `utm_source` gli serve ad associare l'uso a un partner: sarebbe un modo di tracciare da dove arriva l'utente (PRD 1.4). | PRD F1.12, 13.1 |
 | 23/12/2026 | **M4 — Solo quattro tipi di link si aprono fuori dall'app:** `http`, `https`, `tel` e, per i navigatori, `geo`. Un solo file usa `url_launcher` (`open_link.dart`) e chiede sempre l'apertura in un'altra app. | Siti e link possono arrivare da file importati o da OpenStreetMap: `file:`, `intent:` o `javascript:` potrebbero fare danni. Senza la richiesta esplicita, su Android i siti si aprirebbero dentro Itinerea. | PRD F1.12, 13 |
 | 23/12/2026 | **M4 — `url_launcher` 6.3.3 aggiunto.** È ancora l'ultima versione (02/10/2026, BSD-3-Clause). Su Android porta solo librerie AndroidX (`core`, `annotation`, `browser`), nessuna di Google Play Services. | Ricontrollo chiesto dall'utente prima di aggiungerlo. | PRD 4.2 |
 | 23/12/2026 | **M4 — Le prove a mano di "Apri nel navigatore" si fanno sull'emulatore Android** invece che sul telefono, con l'APK di release e un viaggio di prova. Riuscite 10 su 13: Waze non installato, OpenStreetMap (dopo la correzione qui sotto), tratta, giorno con 4 tappe intermedie, punti di passaggio, telefono, sito e link, modalità aereo, scelta ricordata dopo un riavvio, testo al 200%. | Richiesta dell'utente, che per ora non può usare il telefono. | PRD 5.6 |
 | 23/12/2026 | **M4 — "Naviga" con OpenStreetMap centra la mappa sull'arrivo** (`#map=16/…` nel link). | Difetto trovato in quelle prove: con il solo arrivo il sito lasciava la mappa dov'era, e sul telefono l'arrivo si vedeva solo aprendo il menu ☰. Sembrava che il comando non avesse funzionato. | PRD F1.12, 5.6 |
-| 23/12/2026 | **M4 — Passo 7 concluso: "Apri nel navigatore" (PR n. 44).** Dei 9 passi di M4 sono conclusi i primi 7; restano le destinazioni con la ricerca (8) e la chiusura (9). Le 3 prove a mano non complete passano al passo 9. | Decisione dell'utente. Il passo 9 raccoglie già le prove su dispositivi veri. | PRD 15.2, F1.12; ROADMAP |
+| 23/12/2026 | **M4 — Passo 7 concluso: "Apri nel navigatore" (PR n. 44 e 45).** Dei 9 passi di M4 sono conclusi i primi 7; restano le destinazioni con la ricerca (8) e la chiusura (9). Le 3 prove a mano non complete passano al passo 9. | Decisione dell'utente. Il passo 9 raccoglie già le prove su dispositivi veri. | PRD 15.2, F1.12; ROADMAP |
 
 ## Punti aperti
 
@@ -254,7 +255,27 @@ Ogni decisione presa durante lo sviluppo si scrive qui e nella sezione pertinent
 | 23/12/2026 | **Passaggio diretto dei dati tra telefoni Android:** oggi è spento insieme al backup di sistema (decisione del 23/12/2026). Con i backup di Itinerea pronti si valuta se riammetterlo, generando un nuovo ID del dispositivo sul telefono nuovo: due telefoni con lo stesso ID creerebbero modifiche indistinguibili (PRD 8.1). | M6 (F1.13) |
 | 23/12/2026 | **Controllo del backup di Android sull'APK di release:** oggi la CI compila e controlla solo quello di debug. Quando comincia a compilare la release firmata, lo stesso controllo va fatto su quell'APK. Provato a mano il 23/12/2026 su una release per `arm64`: passa. | Beta (M6) |
 | 23/12/2026 | **Sygic tra le app di navigazione:** i suoi link sono limitati all'uso personale. Va chiesto a Sygic se Itinerea ci rientra, con il testo sotto, che invia l'utente ai contatti indicati su https://enterprise.sygic.com. Con un sì scritto va poi provato su un telefono Android, dove il link per l'app consumer non è documentato. | Quando l'utente vuole; non blocca nulla |
-| 23/12/2026 | **Prove di "Apri nel navigatore" non complete sull'emulatore:** la guida di Google Maps dopo l'avviso con le condizioni d'uso (l'avviso compare, le condizioni non sono state accettate); Waze installato; "Un'altra app" con più app che aprono `geo:`. Vanno fatte sul telefono. | M4, passo 9 |
+| 23/12/2026 | **Prove di "Apri nel navigatore" non complete sull'emulatore:** la guida di Google Maps dopo l'avviso con le condizioni d'uso (l'avviso compare, le condizioni non sono state accettate); Waze installato; "Un'altra app" con più app che aprono `geo:`. Vanno fatte sul telefono, con le istruzioni qui sotto. **Su Windows** resta da vedere che cosa compare toccando l'icona del telefono di una tappa. | M4, passo 9 |
+| 23/12/2026 | **L'avviso "modifica non salvata" può coprire il campo dei minuti** nel dettaglio di una tratta, su uno schermo da telefono (390 × 844 nel test), finché non sparisce da solo. Succede da quando il pulsante "Apri nel navigatore" ha spostato in basso quel campo. Nel passo 7 è stato adattato solo il test (`day_legs_test.dart`), non l'app. | M4, passo 9 |
+| 23/12/2026 | **OpenStreetMap sul telefono: il foglio non dice dove si scrive la partenza.** Dice "la partenza la scrivi tu", ma sul telefono il campo è nel menu ☰ del sito (PRD F1.12). Da decidere se aggiungerlo al testo. | M4, passo 9 |
+| 23/12/2026 | **Due casi rari di "Apri nel navigatore" senza test:** aprire un telefono o un sito appena scritto e non ancora salvato, che deve usare il testo di adesso; chiudere il foglio mentre l'app si sta aprendo. | M4, passo 9 |
+
+**Come fare le prove rimaste di "Apri nel navigatore" (passo 9 di M4).** L'installazione vale per ogni prova sul telefono:
+
+1. Si compila l'APK sul PC di sviluppo, dalla cartella `app`, con `flutter build apk --release`. Quello della CI ha un'altra firma e non aggiorna l'app già installata.
+2. Con il telefono collegato e il debug USB attivo, dalla cartella principale del repository:
+
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r app\build\app\outputs\flutter-apk\app-release.apk
+```
+
+3. **Mai `flutter install`:** disinstalla prima la versione vecchia e cancella i viaggi, che fino a M6 non hanno un backup. Se `adb` risponde `INSTALL_FAILED_UPDATE_INCOMPATIBLE` ci si ferma, senza disinstallare.
+
+| Prova | Che cosa si fa | Che cosa deve succedere |
+|---|---|---|
+| Guida di Google Maps | "Naviga" con Google Maps installato; le condizioni d'uso le accetta l'utente | Parte la guida, non solo l'anteprima |
+| Waze installato | "Naviga" con Waze | Si apre l'app, non il sito, verso la tappa giusta |
+| "Un'altra app" | "Naviga" con almeno due app che aprono `geo:`, per esempio Google Maps e Organic Maps | Android fa scegliere, e la destinazione è giusta |
 
 **Testo per Sygic, pronto da inviare (23/12/2026):**
 
