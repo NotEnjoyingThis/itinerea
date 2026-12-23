@@ -134,6 +134,7 @@ L'elenco completo, con il motivo di ognuna, è nei **punti aperti** di [`DECISIO
 | Prime issue | Creare nel repository le etichette usate dai modelli di issue |
 | Milestone che introduce le notifiche | Scrivere in CONTRIBUTING il requisito C++ ATL per compilare su Windows; risolvere il clic sulla notifica |
 | M6 (F1.13) | Provare Google Drive tra due dispositivi dello stesso account; registrare il client OAuth definitivo; verificare con un test che un dettaglio aperto si chiuda quando una modifica sincronizzata ne sposta o elimina la tappa |
+| M6 (F1.13) | Con i backup di Itinerea pronti, valutare se riammettere il passaggio diretto dei dati tra telefoni Android, con un nuovo ID del dispositivo (PRD 4.3) |
 | M6 (F1.15) | Quando le impostazioni si salvano, valutare se ricordare i livelli della mappa accesi |
 | Beta (M6) | Email di contatto pubblica del progetto; avviso su GitHub Discussions di Valhalla; chiedere a OpenFreeMap se un'app può tenere le tile già viste (30 giorni, 100 MB; il testo è pronto in PRD 5.6); misurare la mappa su un PC Linux con scheda grafica (un tester lancia la misura automatica del prototipo 1) |
 | 1.0 (M7) | Contatto privato per il codice di condotta |

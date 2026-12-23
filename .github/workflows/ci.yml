@@ -79,6 +79,14 @@ jobs:
       # Debug build: there is no release signing key yet (M6/M7).
       - run: dart run tool/generate.dart || (sleep 30 && dart run tool/generate.dart)
       - run: flutter build apk --debug || (sleep 30 && flutter build apk --debug)
+      # A package can change the manifest while it is merged, so read the one
+      # inside the APK: Android must not back the trips up (PRD 4.3).
+      - name: The APK stays out of Android's backup
+        run: |
+          aapt2="$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)"
+          manifest="$("$aapt2" dump xmltree --file AndroidManifest.xml build/app/outputs/flutter-apk/app-debug.apk)"
+          grep -E 'android:allowBackup\(0x[0-9a-f]+\)=false$' <<< "$manifest"
+          grep -E 'android:dataExtractionRules\(0x[0-9a-f]+\)=@0x[0-9a-f]+$' <<< "$manifest"
 
   build-linux:
     name: Build Linux
