@@ -610,6 +610,10 @@
   "@actionRestore": {
     "description": "Button that brings back what was just deleted."
   },
+  "actionUndo": "Undo",
+  "@actionUndo": {
+    "description": "Button in a message at the bottom: takes back what was just done, for example a place added to a day."
+  },
   "stopDeleted": "\"{name}\" deleted",
   "@stopDeleted": {
     "description": "Confirmation shown after a stop is deleted, next to the Restore button.",
@@ -1699,6 +1703,153 @@
     "description": "Screen readers: the map, showing every day of the trip and how many stops are on it.",
     "placeholders": {
       "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mapLayers": "Layers",
+  "@mapLayers": {
+    "description": "Button on the map that opens the list of its layers: toilets, fuel stations, hotels… Next to \"Day | Trip\", so keep it short."
+  },
+  "mapLayersLabel": "Layers of the map: {count, plural, =0{none on} =1{1 on} other{{count} on}}",
+  "@mapLayersLabel": {
+    "description": "Screen readers: the button \"Layers\", with how many layers are on.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mapLayer": "{layer, select, toilets{Toilets} fuel{Fuel stations} charging{Charging stations} camping{Campsites and camper areas} hotels{Hotels and B&Bs} other{Attractions}}",
+  "@mapLayer": {
+    "description": "Name of a layer of the map, in the list where the user turns them on and in the label of several places close to each other. \"other\" is the layer of the attractions: museums, viewpoints, castles, famous churches…",
+    "placeholders": {
+      "layer": {
+        "type": "String"
+      }
+    }
+  },
+  "mapLayersSource": "Places from OpenStreetMap. Nearly all holiday apartments and some archaeological sites are missing. The data may be about a month old.",
+  "@mapLayersSource": {
+    "description": "Under the list of the layers of the map: where the places come from and what is missing."
+  },
+  "mapLayersZoomIn": "Zoom in to see the places",
+  "@mapLayersZoomIn": {
+    "description": "On the map, with a layer on, when it shows too large an area. A tap zooms in as much as needed."
+  },
+  "mapLayersSearching": "Looking for places…",
+  "@mapLayersSearching": {
+    "description": "On the map, with a layer on, while its places are on their way."
+  },
+  "mapLayersNone": "No places in this area",
+  "@mapLayersNone": {
+    "description": "On the map, with a layer on, when the area shown has none of its places."
+  },
+  "mapLayersIncomplete": "Some places were not loaded",
+  "@mapLayersIncomplete": {
+    "description": "On the map, with a layer on, when the service did not answer for part of the area. Next to it the button \"Try again\"."
+  },
+  "mapPlaceLabel": "{name}, {detail}",
+  "@mapPlaceLabel": {
+    "description": "Screen readers, on the marker of a place of a layer: its name, then what it is, or for a toilet whether everyone may use it.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Hotel Spagna"
+      },
+      "detail": {
+        "type": "String",
+        "example": "Hotel"
+      }
+    }
+  },
+  "mapPlaceGroupLabel": "{count, plural, =1{1 place here} other{{count} places here}}: {layers}",
+  "@mapPlaceGroupLabel": {
+    "description": "Screen readers, on a marker that stands for places close to each other: how many, then the names of their layers separated by commas. Tapping it asks which one, or zooms in.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "layers": {
+        "type": "String",
+        "example": "Toilets, Hotels and B&Bs"
+      }
+    }
+  },
+  "mapChoosePlace": "Which place?",
+  "@mapChoosePlace": {
+    "description": "Title of the list shown after tapping a marker that stands for places close to each other."
+  },
+  "placeKind": "{kind, select, toilets{Public toilet} fuel{Fuel station} charging{Charging station} campSite{Campsite} caravanSite{Camper area} hotel{Hotel} bedAndBreakfast{B&B} guestHouse{Guest house} hostel{Hostel} motel{Motel} alpineHut{Mountain hut} chalet{Chalet} attraction{Attraction} viewpoint{Viewpoint} museum{Museum} gallery{Art gallery} castle{Castle} ruins{Ruins} monument{Monument} zoo{Zoo} aquarium{Aquarium} themePark{Theme park} church{Church} mosque{Mosque} synagogue{Synagogue} placeOfWorship{Place of worship} townHall{Town hall} library{Library} theatre{Theatre} park{Park} garden{Garden} cemetery{Cemetery} stadium{Stadium} artwork{Work of art} market{Market} other{Place}}",
+  "@placeKind": {
+    "description": "What a place of the map is. It is also the name of a place that has none, as most toilets.",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "toiletAccess": "{access, select, everyone{Open to everyone} customers{Customers only} restricted{Not open to everyone} other{Access not verified}}",
+  "@toiletAccess": {
+    "description": "Who may use a public toilet of the map, as OpenStreetMap says. \"other\" when it does not say, or before the user opens the toilet: it is asked only then.",
+    "placeholders": {
+      "access": {
+        "type": "String"
+      }
+    }
+  },
+  "placeFree": "Free",
+  "@placeFree": {
+    "description": "A public toilet that costs nothing."
+  },
+  "placePaid": "Paid",
+  "@placePaid": {
+    "description": "A public toilet one pays for, when OpenStreetMap does not say how much."
+  },
+  "placePaidCharge": "Paid: {charge}",
+  "@placePaidCharge": {
+    "description": "A public toilet one pays for, with the price as written in OpenStreetMap.",
+    "placeholders": {
+      "charge": {
+        "type": "String",
+        "example": "1 EUR"
+      }
+    }
+  },
+  "placeDetailsSearching": "Looking for hours and contacts…",
+  "@placeDetailsSearching": {
+    "description": "In the card of a place of the map, while its opening hours and contacts are on their way."
+  },
+  "placeDetailsNone": "OpenStreetMap has no hours or contacts for this place",
+  "@placeDetailsNone": {
+    "description": "In the card of a place of the map, when OpenStreetMap knows neither its opening hours nor its phone nor its website."
+  },
+  "mapAddToDay": "Add to day {day}",
+  "@mapAddToDay": {
+    "description": "Button in the card of a place of the map: adds it at the end of the day open in the list.",
+    "placeholders": {
+      "day": {
+        "type": "int"
+      }
+    }
+  },
+  "mapAddToOtherDay": "Another day…",
+  "@mapAddToOtherDay": {
+    "description": "Button in the card of a place of the map, next to \"Add to day 2\": asks which day to add it to."
+  },
+  "mapAddToTitle": "Add to…",
+  "@mapAddToTitle": {
+    "description": "Title of the list of days to add a place of the map to."
+  },
+  "mapPlaceAdded": "{name} added to day {day}",
+  "@mapPlaceAdded": {
+    "description": "Message after a place of the map was added to a day. Next to it the button \"Undo\".",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Hotel Spagna"
+      },
+      "day": {
         "type": "int"
       }
     }

@@ -8,7 +8,8 @@ import 'providers.dart';
 import 'service_provider.dart';
 
 /// Opening hours and contacts of a place from Nominatim, the OpenStreetMap
-/// search (PRD 5.2): one lookup request when the user chooses a place.
+/// search (PRD 5.2): one lookup request when the user chooses a place, or
+/// opens one of a layer of the map (F1.7).
 ///
 /// Its usage policy (PRD 5.6) allows "an absolute maximum of 1 request per
 /// second", forbids search as you type and periodic requests from apps, and
@@ -77,6 +78,13 @@ class NominatimPlaceDetails implements PlaceDetailsProvider {
       [{'extratags': final Map<String, Object?> tags}, ...] => tags,
       _ => const <String, Object?>{},
     };
+    final position = switch (json) {
+      [{'lat': final String lat, 'lon': final String lon}, ...] => (
+        double.tryParse(lat),
+        double.tryParse(lon),
+      ),
+      _ => null,
+    };
     String? tag(List<String> keys, {int max = 500}) {
       for (final key in keys) {
         if (tags[key] case final String value when value.trim().isNotEmpty) {
@@ -97,6 +105,13 @@ class NominatimPlaceDetails implements PlaceDetailsProvider {
       website: site == null ? null : parseWebAddress(site)?.toString(),
       wikidataId: switch (tag(['wikidata'], max: 20)) {
         final String id when RegExp(r'^Q[1-9][0-9]*$').hasMatch(id) => id,
+        _ => null,
+      },
+      access: tag(['access'], max: 50),
+      fee: tag(['fee'], max: 50),
+      charge: tag(['charge'], max: 50),
+      coordinates: switch (position) {
+        (final double lat, final double lon) => Coordinates(lat: lat, lon: lon),
         _ => null,
       },
     );

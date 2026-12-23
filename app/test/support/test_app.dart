@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/database_providers.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/net/http_transport.dart';
+import 'package:itinerea/core/providers/map_places.dart';
 import 'package:itinerea/core/providers/service_providers.dart';
 import 'package:itinerea/core/time/timezones.dart';
 import 'package:itinerea/features/map/trip_map.dart';
@@ -17,6 +19,7 @@ import 'package:itinerea/features/scaffold/scaffold_catalog_screen.dart';
 import 'package:itinerea/features/trips/trip_list.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_places.dart';
 import 'fake_transport.dart';
 
 /// Starts the whole app for a widget test.
@@ -28,7 +31,7 @@ import 'fake_transport.dart';
 /// External services answer through [transport]; without it the app is
 /// offline. The cache is a database in memory: never the network, never
 /// the disk. The map of a trip draws on [baseMap], by default a plain
-/// background.
+/// background, and its layers show the [places], by default none.
 Future<void> pumpItinerea(
   WidgetTester tester, {
   Locale systemLocale = const Locale('en'),
@@ -42,6 +45,7 @@ Future<void> pumpItinerea(
   String deviceTimezone = 'Europe/Rome',
   bool scaffoldCatalog = false,
   Future<BaseMap> Function(bool dark)? baseMap,
+  FakePlaces? places,
   List<Override> overrides = const [],
 }) async {
   tester.platformDispatcher.localesTestValue = [systemLocale];
@@ -69,6 +73,7 @@ Future<void> pumpItinerea(
         baseMapProvider.overrideWith(
           (ref, dark) => baseMap?.call(dark) ?? Future.value(plainBaseMap()),
         ),
+        poiProvider.overrideWith((ref) async => places ?? FakePlaces()),
         ...overrides,
       ],
       child: const ItinereaApp(),
@@ -95,5 +100,25 @@ Future<void> tapKey(WidgetTester tester, String key) async {
   await tester.ensureVisible(find.byKey(Key(key)));
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(Key(key)));
+  await tester.pumpAndSettle();
+}
+
+/// Taps [layers] in the open menu of the layers of the map (F1.7).
+Future<void> tapLayers(WidgetTester tester, List<PoiLayer> layers) async {
+  for (final layer in layers) {
+    // The package gives the key of a menu button to what it contains too.
+    final button = find.byKey(Key('mapLayer-${layer.name}')).first;
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
+}
+
+/// Turns [layers] of the map on or off, then closes their menu.
+Future<void> toggleLayers(WidgetTester tester, List<PoiLayer> layers) async {
+  await tapKey(tester, 'mapLayers');
+  await tapLayers(tester, layers);
+  await tester.sendKeyEvent(LogicalKeyboardKey.escape);
   await tester.pumpAndSettle();
 }

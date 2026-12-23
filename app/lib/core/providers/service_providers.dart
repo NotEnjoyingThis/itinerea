@@ -54,6 +54,11 @@ final openFreeMapProvider = FutureProvider<OpenFreeMap>((ref) async {
   return map;
 });
 
+/// The places of the layers of the map (F1.7), from the tiles that draw it.
+final poiProvider = FutureProvider<PoiProvider>(
+  (ref) async => OpenFreeMapPlaces(await ref.watch(openFreeMapProvider.future)),
+);
+
 /// Opening hours and contacts, from the cache or from the service.
 final placeDetailsLookupProvider = FutureProvider<PlaceDetailsLookup>(
   (ref) async => PlaceDetailsLookup(

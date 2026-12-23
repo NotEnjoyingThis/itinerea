@@ -9,28 +9,8 @@ import '../models/place.dart';
 import '../models/route.dart';
 import '../models/stop.dart';
 import '../models/time.dart';
+import 'map_places.dart';
 import 'service_provider.dart';
-
-/// Layers of places that can be shown on the map (PRD F1.7, F2.7).
-enum PoiLayer {
-  /// Public toilets.
-  toilets,
-
-  /// Fuel stations.
-  fuel,
-
-  /// Charging stations.
-  charging,
-
-  /// Campsites and camper areas.
-  camping,
-
-  /// Hotels.
-  hotels,
-
-  /// Attractions.
-  attractions,
-}
 
 /// Online base map (default: OpenFreeMap, openfreemap_map.dart).
 abstract interface class MapTileProvider implements ServiceProvider {
@@ -121,7 +101,8 @@ abstract interface class PlaceSearchProvider implements ServiceProvider {
 }
 
 /// Opening hours and contacts of one place, asked once when the user chooses
-/// it (default: Nominatim, see nominatim_details.dart).
+/// it or opens it on the map (default: Nominatim, see
+/// nominatim_details.dart).
 abstract interface class PlaceDetailsProvider implements ServiceProvider {
   /// Returns the details of the place with the OpenStreetMap identifier
   /// [osmId], for example W477279033.
@@ -130,11 +111,24 @@ abstract interface class PlaceDetailsProvider implements ServiceProvider {
   Future<PlaceDetails> details(String osmId, {required String language});
 }
 
-/// Places for the layers of the map (default: Overpass API).
-// TODO(M4 F1.7): map layers. TODO(Fase 2 F2.8): offline places.
+/// Places for the layers of the map (default: the tiles of the map itself,
+/// see openfreemap_map.dart). Never Overpass: its public service is not for
+/// apps like this one (PRD 5.6).
+// TODO(Fase 2 F2.8): the places come with the offline maps.
 abstract interface class PoiProvider implements ServiceProvider {
-  /// Returns the places of one layer inside an area.
-  Future<List<PlaceSnapshot>> places(BoundingBox area, PoiLayer layer);
+  /// Lowest zoom of the map with places.
+  int get minimumZoom;
+
+  /// Whether [area] is small enough to read its places at once.
+  bool covers(BoundingBox area);
+
+  /// The places of every layer inside [area], or a little outside, named in
+  /// [language] when they can. Not `complete` when some are missing: without
+  /// network, or with the service busy.
+  Future<({List<MapPlace> places, bool complete})> places(
+    BoundingBox area, {
+    required String language,
+  });
 }
 
 /// Public transport (default: Transitous).

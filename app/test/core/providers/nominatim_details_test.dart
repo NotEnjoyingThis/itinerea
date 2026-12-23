@@ -39,6 +39,11 @@ void main() {
     expect(details.phone, '+39 055 294883');
     expect(details.website, 'https://www.uffizi.it');
     expect(details.wikidataId, 'Q51252');
+    expect(details.fee, 'yes');
+    expect(details.coordinates?.toJson(), {
+      'lat': 43.7683129,
+      'lon': 11.2558009,
+    });
     expect(details.fetchedAt, now);
   });
 
@@ -146,14 +151,38 @@ void main() {
       }
     });
 
+    test('who may enter and how much it costs', () {
+      final details = parse({
+        'access': 'yes',
+        'fee': 'yes',
+        'charge': ' 1 EUR ',
+      });
+
+      expect(details.access, 'yes');
+      expect(details.fee, 'yes');
+      expect(details.charge, '1 EUR');
+    });
+
     test('values too long are dropped', () {
       final details = parse({
         'opening_hours': 'Mo 09:00-10:00; ' * 40,
         'phone': '1' * 101,
+        'charge': '1' * 51,
       });
 
       expect(details.openingHours, isNull);
       expect(details.phone, isNull);
+      expect(details.charge, isNull);
+    });
+
+    test('a position that is not one is dropped', () {
+      for (final (lat, lon) in [('x', '11.2'), (null, '11.2'), (43.7, 11.2)]) {
+        final details = NominatimPlaceDetails.parse([
+          {'lat': lat, 'lon': lon},
+        ], fetchedAt: now);
+
+        expect(details.coordinates, isNull, reason: '$lat, $lon');
+      }
     });
 
     test('an answer that is not a list is a bad answer', () {

@@ -20,6 +20,7 @@ import 'package:itinerea/core/models/route.dart' hide Route;
 import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/net/http_transport.dart';
+import 'package:itinerea/core/widgets/honesty_label.dart';
 import 'package:itinerea/features/day/day_view.dart';
 import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
@@ -291,9 +292,17 @@ void main() {
         await tester.tap(grouped('Uffizi'));
         await tester.pumpAndSettle();
         expect(find.text('Which stop?'), findsOneWidget);
-        await tester.tap(
-          find.byKey(Key('mapChoose-${slots['Vasari Corridor']!.value}')),
+        final choice = find.byKey(
+          Key('mapChoose-${slots['Vasari Corridor']!.value}'),
         );
+        // Its number keeps clear of the edge of the list.
+        final number = tester.widget<ListTile>(choice).leading!;
+        final list = find.ancestor(of: choice, matching: find.byType(Material));
+        expect(
+          tester.getRect(find.byWidget(number)).left,
+          greaterThanOrEqualTo(tester.getRect(list.first).left + 8),
+        );
+        await tester.tap(choice);
         await tester.pumpAndSettle();
         expect(openStop(tester), slots['Vasari Corridor']);
       });
@@ -682,6 +691,41 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final (device, size, textScale) in [
+      ('a small phone', const Size(320, 640), 1.0),
+      ('a small phone, with system text at 200%', const Size(320, 640), 2.0),
+      ('a desktop, with system text at 200%', _desktop, 2.0),
+    ]) {
+      testWidgets('the credits of the base map are always in full view, on '
+          '$device', (tester) async {
+        await createTrip();
+        await openTrip(
+          tester,
+          size: size,
+          showMap: size.width < 600,
+          textScale: textScale,
+        );
+
+        final credits = tester.getRect(find.text(plainBaseMap().attribution));
+        expect(
+          tester.getRect(find.byType(TripMap)).expandToInclude(credits),
+          tester.getRect(find.byType(TripMap)),
+        );
+        for (final other in [
+          find.byType(HonestyLabel),
+          find.byKey(const Key('mapUnplaced')),
+          find.byKey(const Key('mapZoomOut')),
+          find.byKey(const Key('mapFrame')),
+        ]) {
+          expect(
+            tester.getRect(other.last).overlaps(credits),
+            isFalse,
+            reason: '$other',
+          );
+        }
       });
     }
   });

@@ -1158,6 +1158,15 @@ void main() {
           );
           await openEditor(tester);
           expect(tester.takeException(), isNull);
+          // The credits of the base map are always in full view.
+          expect(
+            tester
+                .getRect(find.text(plainBaseMap().attribution).last)
+                .overlaps(
+                  tester.getRect(find.byKey(const Key('editRouteAddHere'))),
+                ),
+            isFalse,
+          );
 
           await _tapMap(
             tester,

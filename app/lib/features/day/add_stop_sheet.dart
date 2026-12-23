@@ -40,20 +40,38 @@ IconData placeIcon(String? category) {
   };
   return switch ((key, value)) {
     ('tourism', 'museum' || 'gallery') => Icons.museum_outlined,
-    ('tourism', 'hotel' || 'hostel' || 'guest_house' || 'motel') =>
+    (
+      'tourism',
+      'hotel' || 'hostel' || 'guest_house' || 'motel' || 'bed_and_breakfast',
+    ) =>
       Icons.hotel_outlined,
-    ('tourism', 'camp_site' || 'caravan_site') => Icons.cabin_outlined,
+    ('tourism', 'alpine_hut' || 'chalet') => Icons.chalet_outlined,
+    ('tourism', 'camp_site') => Icons.cabin_outlined,
+    ('tourism', 'caravan_site') => Icons.rv_hookup_outlined,
     ('tourism', 'viewpoint') => Icons.landscape_outlined,
+    ('tourism', 'artwork') => Icons.palette_outlined,
     ('tourism', _) => Icons.attractions_outlined,
     ('amenity', 'restaurant' || 'fast_food' || 'food_court') =>
       Icons.restaurant_outlined,
     ('amenity', 'cafe' || 'bar' || 'pub' || 'ice_cream') =>
       Icons.local_cafe_outlined,
+    ('religion', 'muslim') => Icons.mosque_outlined,
+    ('religion', 'jewish') => Icons.synagogue_outlined,
+    ('religion', 'christian') ||
     ('amenity', 'place_of_worship') => Icons.church_outlined,
+    // Of another religion: not a church.
+    ('religion', _) => Icons.account_balance_outlined,
     ('amenity', 'parking') => Icons.local_parking_outlined,
-    ('amenity', 'fuel' || 'charging_station') =>
-      Icons.local_gas_station_outlined,
-    ('historic', _) => Icons.account_balance_outlined,
+    ('amenity', 'fuel') => Icons.local_gas_station_outlined,
+    ('amenity', 'charging_station') => Icons.ev_station_outlined,
+    ('amenity', 'toilets') => Icons.wc_outlined,
+    ('amenity', 'library') => Icons.local_library_outlined,
+    ('amenity', 'theatre') => Icons.theater_comedy_outlined,
+    ('amenity', 'marketplace') => Icons.storefront_outlined,
+    ('historic', 'castle') => Icons.castle_outlined,
+    ('historic', _) ||
+    ('amenity', 'townhall') => Icons.account_balance_outlined,
+    ('leisure', 'stadium') => Icons.stadium_outlined,
     ('railway' || 'public_transport', _) => Icons.train_outlined,
     ('aeroway', _) => Icons.flight_outlined,
     ('natural' || 'leisure', _) => Icons.park_outlined,

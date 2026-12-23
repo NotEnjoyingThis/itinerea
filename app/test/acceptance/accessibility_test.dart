@@ -7,6 +7,7 @@
 // app on a database in memory.
 
 import 'package:drift/native.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
@@ -16,6 +17,7 @@ import 'package:itinerea/core/models/route.dart' hide Route;
 import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/core/providers/map_places.dart';
 import 'package:itinerea/features/day/add_stop_sheet.dart';
 import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/plans_sheet.dart';
@@ -30,8 +32,10 @@ import 'package:itinerea/features/settings/settings_screen.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/features/trips/trip_screen.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/fake_places.dart';
 import '../support/fake_transport.dart';
 import '../support/osm_samples.dart';
 import '../support/test_app.dart';
@@ -39,6 +43,36 @@ import '../support/test_app.dart';
 // The trip starts today (the date of the tests), so the home shows the
 // card of today.
 final LocalDate _today = LocalDate(2026, 3, 10);
+
+// Places of the layers of the map (F1.7): a toilet, a famous church, and at
+// one point two hotels and a fuel station, which show as one marker.
+const _toilet = Coordinates(lat: 43.77000, lon: 11.25900);
+const _group = Coordinates(lat: 43.76800, lon: 11.25900);
+// Far from the stops: the edge of the map cuts none of their markers.
+const _alone = Coordinates(lat: 43.79000, lon: 11.23000);
+const List<MapPlace> _places = [
+  MapPlace(kind: PlaceKind.toilets, coordinates: _toilet, osmId: 'N1'),
+  MapPlace(kind: PlaceKind.toilets, coordinates: _alone, osmId: 'N6'),
+  MapPlace(
+    kind: PlaceKind.church,
+    coordinates: Coordinates(lat: 43.76900, lon: 11.26300),
+    osmId: 'W2',
+    name: 'Basilica di Santa Croce',
+  ),
+  MapPlace(
+    kind: PlaceKind.hotel,
+    coordinates: _group,
+    osmId: 'N3',
+    name: 'Hotel Spagna',
+  ),
+  MapPlace(
+    kind: PlaceKind.guestHouse,
+    coordinates: _group,
+    osmId: 'N4',
+    name: 'Soggiorno alla Torre dei Rossi',
+  ),
+  MapPlace(kind: PlaceKind.fuel, coordinates: _group, osmId: 'N5'),
+];
 
 void main() {
   late DataDatabase database;
@@ -267,6 +301,27 @@ void main() {
     expect(find.byType(TripMap), findsOneWidget);
   }
 
+  /// The map with every layer on (F1.7), at [zoom] with [place] where the
+  /// labels leave it free.
+  Future<void> showLayers(
+    WidgetTester tester,
+    Coordinates place, {
+    double zoom = 16,
+  }) async {
+    await showMap(tester);
+    await toggleLayers(tester, PoiLayer.values);
+    tester
+        .widget<FlutterMap>(find.byType(FlutterMap))
+        .mapController!
+        .move(
+          LatLng(place.lat, place.lon),
+          zoom,
+          offset: const Offset(120, -40),
+        );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+  }
+
   /// The alternatives of the leg by car (F1.6), from the chip on its row.
   Future<void> openLegPlans(WidgetTester tester) async {
     await openTrip(tester);
@@ -326,6 +381,31 @@ void main() {
       );
       await tester.pumpAndSettle();
     },
+    'layers of the map': (tester) async {
+      // With the message that says to zoom in, under the list.
+      await showLayers(tester, _toilet, zoom: 12);
+      expect(find.byKey(const Key('mapLayersZoomIn')), findsOneWidget);
+      await tapKey(tester, 'mapLayers');
+      expect(find.byType(CheckboxMenuButton), findsNWidgets(6));
+    },
+    'places of the layers': (tester) async {
+      await showLayers(tester, _toilet);
+      expect(find.byKey(const Key('mapPlace-N1')), findsOneWidget);
+    },
+    'places close to each other': (tester) async {
+      await showLayers(tester, _group);
+      await tester.tap(find.byKey(const Key('mapPlaces-N3')));
+      await tester.pumpAndSettle();
+      expect(find.text('Quale luogo?'), findsOneWidget);
+    },
+    'card of a place': (tester) async {
+      await showLayers(tester, _alone);
+      await tester.tap(find.byKey(const Key('mapPlace-N6')));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(find.text('Accesso non verificato'), findsOneWidget);
+      expect(find.byKey(const Key('placeDetailsSource')), findsOneWidget);
+    },
     'leg details, calculated route': (tester) async {
       await openTrip(tester);
       final leg = find.byKey(Key('leg-${sanMarco.value}-${cena.value}'));
@@ -352,8 +432,8 @@ void main() {
       expect(find.byType(EditRouteScreen), findsOneWidget);
       expect(find.byKey(const Key('editRouteWaypoint-0')), findsOneWidget);
       // With "Go through here" open too.
-      final map = tester.getRect(find.byType(EditRouteMap));
-      await tester.tapAt(map.topLeft + const Offset(60, 200));
+      final add = find.byKey(const Key('editRouteAddHere'));
+      await tester.tapAt(tester.getTopLeft(add) + const Offset(30, -30));
       await tester.pumpAndSettle(const Duration(milliseconds: 300));
       expect(find.byKey(const Key('editRoutePassHere')), findsOneWidget);
     },
@@ -425,6 +505,7 @@ void main() {
             ? jsonAnswer({'error': 'busy'}, status: 429)
             : osmServices()(uri),
       ),
+      places: FakePlaces(_places),
       systemLocale: locale,
       systemBrightness: brightness,
       today: _today,

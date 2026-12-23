@@ -210,7 +210,15 @@ class PlaceDetails {
     this.phone,
     this.website,
     this.wikidataId,
+    this.access,
+    this.fee,
+    this.charge,
+    this.coordinates,
   });
+
+  /// How far from a place its details may be, in metres: OpenStreetMap may
+  /// have moved it, or have another point of a large one.
+  static const double maxDistanceM = 5000;
 
   /// Reads details saved in the cache. Missing or wrong values are ignored.
   factory PlaceDetails.fromJson(Map<String, Object?> json) {
@@ -226,6 +234,16 @@ class PlaceDetails {
       phone: text('phone'),
       website: text('website'),
       wikidataId: text('wikidataId'),
+      access: text('access'),
+      fee: text('fee'),
+      charge: text('charge'),
+      coordinates: switch (json['coordinates']) {
+        {'lat': final num lat, 'lon': final num lon} => Coordinates(
+          lat: lat.toDouble(),
+          lon: lon.toDouble(),
+        ),
+        _ => null,
+      },
     );
   }
 
@@ -241,6 +259,20 @@ class PlaceDetails {
   /// Wikidata identifier.
   final String? wikidataId;
 
+  /// Who may enter, as the OpenStreetMap tag "access" says: for example
+  /// customers. Shown for the toilets of the map (F1.7).
+  final String? access;
+
+  /// Whether one pays, as the tag "fee" says: yes, no or something else.
+  final String? fee;
+
+  /// How much one pays, as the tag "charge" says: for example 1 EUR.
+  final String? charge;
+
+  /// Where OpenStreetMap has the place, to tell whether these are the details
+  /// of the right one ([areOf]).
+  final Coordinates? coordinates;
+
   /// When the details were downloaded, in UTC.
   final DateTime fetchedAt;
 
@@ -251,14 +283,29 @@ class PlaceDetails {
     'phone': ?phone,
     'website': ?website,
     'wikidataId': ?wikidataId,
+    'access': ?access,
+    'fee': ?fee,
+    'charge': ?charge,
+    'coordinates': ?coordinates?.toJson(),
   };
 
-  /// Puts these details into [place] without undoing the user's changes.
+  /// False when OpenStreetMap has the place of these details more than
+  /// [maxDistanceM] from [position]: they are of another one. The identifiers
+  /// of the places on the map are read from the tiles (F1.7), and a change in
+  /// how these write them must never give the opening hours of somewhere else.
+  bool areOf(Coordinates? position) =>
+      position == null ||
+      coordinates == null ||
+      coordinates!.distanceTo(position) <= maxDistanceM;
+
+  /// Puts these details into [place] without undoing the user's changes; none
+  /// if they are of another place ([areOf]).
   ///
   /// A value of the place is replaced when it is empty, or when it is still
   /// the one OpenStreetMap gave last time ([previous]): then the user did not
   /// change it, and the newer value is better. A value the user wrote stays.
   PlaceSnapshot applyTo(PlaceSnapshot place, {PlaceDetails? previous}) {
+    if (!areOf(place.coordinates)) return place;
     String? merge(String? current, String? last, String? fresh) =>
         current == null || current.isEmpty || current == last
         ? fresh ?? (current == last ? null : current)

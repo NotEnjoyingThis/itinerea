@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:math' show pow;
 import 'dart:ui' show Offset;
 
 import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
 import '../../core/models/route.dart';
+import '../../core/providers/map_places.dart';
 import '../day/leg_repository.dart';
 import '../day/stop_repository.dart';
 import '../trips/trip_plan.dart';
@@ -178,10 +180,7 @@ List<Coordinates> pointsToFrame(
 /// Stops shown as one marker, because their touch areas overlap on screen
 /// (F1.7): tapping the marker asks which one.
 class MarkerGroup {
-  MarkerGroup._(this.at, this.stops);
-
-  /// Position on screen of the first stop.
-  final Offset at;
+  MarkerGroup._(this.stops);
 
   /// The stops: those of the open day first, in order, then the others by
   /// day.
@@ -219,19 +218,82 @@ List<MarkerGroup> groupMarkers(
           ? a.dayIndex.compareTo(b.dayIndex)
           : a.number.compareTo(b.number),
     );
-  final groups = <MarkerGroup>[];
-  for (final stop in ordered) {
-    final at = toScreen(stop.point);
-    final near = groups.where(
-      (group) =>
-          (group.at.dx - at.dx).abs() < touchSize &&
-          (group.at.dy - at.dy).abs() < touchSize,
-    );
-    if (near.isEmpty) {
-      groups.add(MarkerGroup._(at, [stop]));
+  return [
+    for (final group in _overlapping(
+      ordered,
+      (stop) => toScreen(stop.point),
+      touchSize,
+    ))
+      MarkerGroup._(group),
+  ];
+}
+
+/// Places of the layers shown as one marker, because they are too close to
+/// tap the right one (F1.7): tapping the marker asks which one, or zooms in.
+class PlaceGroup {
+  PlaceGroup._(this.places);
+
+  /// The places; the marker is where the first one is.
+  final List<MapPlace> places;
+
+  /// The layer of the places; null when they are of more than one.
+  PoiLayer? get layer {
+    final layer = places.first.kind.layer;
+    return places.every((place) => place.kind.layer == layer) ? layer : null;
+  }
+}
+
+/// [places] as markers on a map at [zoom], at least [apart] from each other.
+/// The groups depend on the places and on the zoom, not on what the map
+/// shows: they stay the same while it moves, and part when it zooms in.
+List<PlaceGroup> groupPlaces(
+  Iterable<MapPlace> places, {
+  required double zoom,
+  double apart = 56,
+}) {
+  final world = 256 * pow(2, zoom).toDouble();
+  // Each place once, whatever the tiles say, in an order of its own.
+  final ordered = {for (final place in places) place.id: place}.values.toList()
+    ..sort((a, b) => a.id.compareTo(b.id));
+  return [
+    for (final group in _overlapping(ordered, (place) {
+      final (:right, :down) = positionInWorld(place.coordinates);
+      return Offset(right * world, down * world);
+    }, apart))
+      PlaceGroup._(group),
+  ];
+}
+
+/// [items] in groups: each one joins the first group, in order, whose first
+/// item is less than [side] away from it, both sideways and up and down.
+/// [at] gives their positions.
+List<List<T>> _overlapping<T>(
+  Iterable<T> items,
+  Offset Function(T item) at,
+  double side,
+) {
+  final groups = <({Offset at, List<T> items})>[];
+  // The index of the group whose first item is in each square of the map:
+  // one at most, and the others an item may join are in the eight around.
+  final squares = <(int, int), int>{};
+  for (final item in items) {
+    final here = at(item);
+    final (column, row) = ((here.dx / side).floor(), (here.dy / side).floor());
+    int? near;
+    for (var x = column - 1; x <= column + 1; x++) {
+      for (var y = row - 1; y <= row + 1; y++) {
+        final index = squares[(x, y)];
+        if (index == null || (near != null && near < index)) continue;
+        final away = groups[index].at - here;
+        if (away.dx.abs() < side && away.dy.abs() < side) near = index;
+      }
+    }
+    if (near != null) {
+      groups[near].items.add(item);
     } else {
-      near.first.stops.add(stop);
+      squares[(column, row)] = groups.length;
+      groups.add((at: here, items: [item]));
     }
   }
-  return groups;
+  return [for (final group in groups) group.items];
 }

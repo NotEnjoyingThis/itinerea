@@ -19,6 +19,58 @@ String ofmFlorenceTile([String version = ofmTilesVersion]) =>
 /// The bytes of a vector tile with one empty layer.
 final Uint8List ofmTile = Uint8List.fromList([0x1a, 0x00]);
 
+/// A place in a tile for the tests: its identifier in the tile, its position
+/// in 4096ths of the side, and its tags (texts and whole numbers).
+typedef OfmPlace = ({int id, int x, int y, Map<String, Object> tags});
+
+/// The bytes of a vector tile whose layer "poi" holds [places], written by
+/// hand after the specification of the vector tiles (version 2.1).
+Uint8List ofmPlacesTile(List<OfmPlace> places) {
+  List<int> varint(int value) =>
+      value < 128 ? [value] : [value & 127 | 128, ...varint(value >> 7)];
+  List<int> number(int field, int value) => [
+    ...varint(field << 3),
+    ...varint(value),
+  ];
+  List<int> block(int field, List<int> content) => [
+    ...varint(field << 3 | 2),
+    ...varint(content.length),
+    ...content,
+  ];
+  int zigzag(int value) => value < 0 ? -value * 2 - 1 : value * 2;
+  final keys = {for (final place in places) ...place.tags.keys}.toList();
+  final values = {for (final place in places) ...place.tags.values}.toList();
+  return Uint8List.fromList(
+    block(3, [
+      ...block(1, utf8.encode('poi')),
+      for (final place in places)
+        ...block(2, [
+          ...number(1, place.id),
+          ...block(2, [
+            for (final MapEntry(:key, :value) in place.tags.entries) ...[
+              ...varint(keys.indexOf(key)),
+              ...varint(values.indexOf(value)),
+            ],
+          ]),
+          ...number(3, 1),
+          ...block(4, [
+            9,
+            ...varint(zigzag(place.x)),
+            ...varint(zigzag(place.y)),
+          ]),
+        ]),
+      for (final key in keys) ...block(3, utf8.encode(key)),
+      for (final value in values)
+        ...block(4, switch (value) {
+          final int whole => number(4, whole),
+          _ => block(1, utf8.encode('$value')),
+        }),
+      ...number(5, 4096),
+      ...number(15, 2),
+    ]),
+  );
+}
+
 /// A PNG of 2 by 2 transparent pixels.
 final Uint8List ofmPng = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAC0lEQVR4nGNgQAcAABIAAXfx+gAA'

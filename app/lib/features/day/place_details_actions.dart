@@ -2,12 +2,39 @@
 
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/models/ids.dart';
+import '../../core/models/place.dart';
 import '../../core/net/http_transport.dart';
 import '../../core/providers/service_providers.dart';
+import '../../l10n/generated/app_localizations.dart';
 import '../trips/trip_providers.dart';
+
+/// Where [details] come from and when they were downloaded; if [old], also
+/// that they may have changed since (PRD T4).
+String placeDetailsSource(
+  BuildContext context,
+  PlaceDetails details, {
+  required bool old,
+}) {
+  final l10n = AppLocalizations.of(context);
+  final date = DateFormat.yMMMd(Localizations.localeOf(context).toString())
+      .format(details.fetchedAt.toLocal());
+  return old
+      ? l10n.placeDetailsUpdatedOld(date)
+      : l10n.placeDetailsUpdated(date);
+}
+
+/// Why the details of a place could not be downloaded.
+String placeDetailsFailure(AppLocalizations l10n, ServiceFailureKind failure) =>
+    switch (failure) {
+      ServiceFailureKind.noConnection => l10n.placeDetailsOffline,
+      ServiceFailureKind.busy => l10n.placeDetailsBusy,
+      ServiceFailureKind.badResponse => l10n.placeDetailsFailed,
+    };
 
 /// Gets the opening hours and contacts of the place [osmId], from the cache
 /// or from the service, and puts them into the stop at [slotId] (F1.2).
