@@ -110,8 +110,10 @@ L'elenco completo, con il motivo di ognuna, è nei **punti aperti** di [`DECISIO
 | Prime issue | Creare nel repository le etichette usate dai modelli di issue |
 | Milestone che introduce le notifiche | Scrivere in CONTRIBUTING il requisito C++ ATL per compilare su Windows; risolvere il clic sulla notifica |
 | M6 (F1.13) | Provare Google Drive tra due dispositivi dello stesso account; registrare il client OAuth definitivo; verificare con un test che un dettaglio aperto si chiuda quando una modifica sincronizzata ne sposta o elimina la tappa |
-| Beta (M6) | Email di contatto pubblica del progetto; avviso su GitHub Discussions di Valhalla; misurare la mappa su un PC Linux con scheda grafica (un tester lancia la misura automatica del prototipo 1) |
+| M6 (F1.15) | Quando le impostazioni si salvano, valutare se ricordare i livelli della mappa accesi |
+| Beta (M6) | Email di contatto pubblica del progetto; avviso su GitHub Discussions di Valhalla; chiedere a OpenFreeMap se un'app può tenere le tile già viste (30 giorni, 100 MB); misurare la mappa su un PC Linux con scheda grafica (un tester lancia la misura automatica del prototipo 1) |
 | 1.0 (M7) | Contatto privato per il codice di condotta |
-| Inizio della Fase 2 | Provare OneDrive e Dropbox con due account; scegliere la tecnologia del Sync Server; scegliere il formato delle mappe offline; chiedere a OpenFreeMap degli estratti regionali |
+| Inizio della Fase 2 | Provare OneDrive e Dropbox con due account; scegliere la tecnologia del Sync Server; scegliere il formato delle mappe offline; confermare che i luoghi arrivano con le mappe offline, senza un pacchetto a parte; chiedere a OpenFreeMap degli estratti regionali |
 | Inizio di F2.8 | Riconsiderare `maplibre` solo se: User-Agent impostabile, riserva per i PC senza Vulkan, compilazione dal sorgente provata; provare `flutter_map_vector_tiles` come la Prova 1 (telefono, stili OpenFreeMap online e offline); ricontrollare Mapigrade |
+| Inizio di F2.6, F2.7 e F3.4 | Scegliere la fonte dei luoghi dove le tile della mappa non bastano (Overpass non si usa) |
 | Fase 3 (F3.3) | Licenza delle tabelle dei pedaggi; dati sulle vignette per paese |
