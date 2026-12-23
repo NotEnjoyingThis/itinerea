@@ -572,7 +572,7 @@ Thank you for running OpenFreeMap.
 | Google Maps | https://developers.google.com/maps/documentation/urls/get-started | Nessuna chiave e nessun permesso per un link. Al massimo 9 tappe intermedie, 3 nei browser dei telefoni; alcuni prodotti le ignorano. Senza partenza vale la posizione del dispositivo. `dir_action=navigate` avvia la guida solo se la partenza manca o è vicina all'utente |
 | Apple Maps | https://developer.apple.com/documentation/mapkit/unified-map-urls | Destinazione, partenza, più tappe intermedie e mezzo. Non dice quante tappe, né che cosa succede fuori dai dispositivi Apple |
 | Waze | https://developers.google.com/waze/deeplinks | Solo la destinazione. Senza l'app si apre il sito. `utm_source` serve a Waze per associare l'uso a un partner: Itinerea non lo mette |
-| OpenStreetMap | codice del sito, `directions.js` (https://github.com/openstreetmap/openstreetmap-website) | Due soli punti: un terzo è ignorato. Auto, bici e a piedi; né moto né mezzi pubblici. Il wiki avverte che i parametri dei link possono cambiare |
+| OpenStreetMap | codice del sito, `directions.js` (https://github.com/openstreetmap/openstreetmap-website) | Due soli punti: un terzo è ignorato. Auto, bici e a piedi; né moto né mezzi pubblici. Con il solo arrivo la mappa resta dov'era: il link la centra con `#map=16/<lat>/<lon>` (provato il 23/12/2026). Il wiki avverte che i parametri dei link possono cambiare |
 | Altre app Android (`geo:`) | https://developer.android.com/guide/components/intents-common | Un solo punto. Se più app lo aprono, il sistema fa scegliere |
 | Sygic | https://enterprise.sygic.com/developers/professional-navigation-sdk/android/api-examples/custom-url | L'uso dei link è limitato all'uso personale; per quello commerciale vanno contattati. **Fuori per ora:** punto aperto in DECISIONS |
 
@@ -589,7 +589,12 @@ Thank you for running OpenFreeMap.
 - **Senza il mezzo nel link:** Apple Maps e OpenStreetMap mostrano l'auto; Google Maps sceglie da solo, anche con una tappa intermedia.
 - **Apple Maps con 9 tappe in auto:** il percorso c'è tra Scandicci e Torrita di Siena (2 h 57 min, 152 km, "9 soste"); con 9 tappe nel centro di Firenze il sito ha risposto "Indicazioni stradali non disponibili". Il massimo di 9 è quello provato: la documentazione non ne dà uno.
 - **Google Maps in moto** (`two-wheeler`): in Italia non calcola nulla. Itinerea usa l'auto, e lo dice.
-- **Non provato:** Apple Maps su macOS e, fino alle prove a mano sul telefono, tutte le app su Android.
+- **Su Android, prova del 23/12/2026** con l'APK di release sull'emulatore (Android 17, Google Maps 26.14.09, senza account, posizione finta a Firenze):
+  - **Google Maps:** "Naviga" chiede la guida (compare l'avviso "Welcome to Google Maps navigation"); una tratta apre l'anteprima con partenza e arrivo; un giorno con 4 tappe intermedie e un percorso con 2 punti di passaggio arrivano per intero, nell'ordine giusto.
+  - **Waze non installato:** si apre il suo sito con la destinazione giusta, e "Indietro" riporta a Itinerea.
+  - **"Un'altra app":** la destinazione è giusta. C'era solo Google Maps, quindi Android non ha fatto scegliere.
+  - **Senza rete:** Google Maps si apre sulla posizione giusta e Itinerea risponde.
+- **Non provato:** Apple Maps su macOS; su Android la guida di Google Maps dopo quell'avviso, Waze installato, la scelta tra più app con "Un'altra app", un telefono vero.
 
 **Obblighi che ne derivano per Itinerea verso Nominatim (M3):** solo la richiesta `lookup` dei dettagli di un luogo che l'utente ha appena scelto, o aperto su un livello della mappa (dal passo 6 di M4; mai per i luoghi soltanto visibili), mai mentre scrive e mai in automatico; una richiesta alla volta, almeno 1,1 s tra due; risposte nella cache 30 giorni, la stessa richiesta mai due volte nello stesso giorno; User-Agent dell'app; "© OpenStreetMap contributors" accanto ai dati. **Restano aperti** (R17): il limite vale per la somma di tutti gli utenti, e il servizio deve potersi cambiare senza aggiornare l'app. L'uso dell'istanza pubblica è una **scelta dello sviluppatore**, che ne risponde: **confermata dall'utente il 16/11/2026** per Nominatim e Photon, con quattro vincoli (DECISIONS): nessuna richiesta periodica o automatica a Nominatim (i dettagli di un luogo già salvato si ricaricano solo se lo chiede l'utente); indirizzi dei due servizi configurabili nelle Impostazioni (F1.15) e tappa sempre modificabile, senza errori, se un servizio rifiuta o blocca; R17 risolto prima della beta senza server centrale; attribuzione a OpenStreetMap visibile nei risultati.
 
@@ -932,7 +937,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - Se l'app di destinazione accetta un numero limitato di tappe intermedie, il percorso viene diviso in più parti e l'utente viene avvisato.
 - **Deciso il 05/12/2026:** tra le scelte c'è anche **OpenStreetMap**, anche su desktop. Non c'è un navigatore predefinito: la prima volta sceglie l'utente. Se un'app accetta solo la destinazione (per esempio Waze), l'app lo dice.
 - **Pacchetto approvato il 05/12/2026:** `url_launcher` (DECISIONS), aggiunto nel passo 7 di M4. Serve anche ad aprire telefono, sito e link di una tappa e i contatti di un luogo sulla mappa (F1.7).
-- **Come funziona in M4, passo 7 (23/12/2026):**
+- **Come funziona in M4, passo 7 (concluso il 23/12/2026, PR n. 44):**
   - **dove:** "Naviga: Uffizi" nella card "Oggi" (7.4), "Naviga fin qui" nel dettaglio di una tappa (S04), "Apri nel navigatore" nel dettaglio di una tratta (S05) e nel menu "⋯" del giorno;
   - **le app,** in ordine alfabetico, nessuna preselezionata o consigliata, senza loghi. Apple Maps non c'è su Android; "Un'altra app" c'è solo su Android, che mostra quelle installate:
 
@@ -940,7 +945,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 |---|---|---|---|
 | **Apple Maps** (desktop) | l'arrivo | partenza, tappe, arrivo | 9 in auto, 0 a piedi e in bici |
 | **Google Maps** | l'arrivo, e chiede di avviare la guida | partenza, tappe, arrivo | 9; 0 con i mezzi pubblici |
-| **OpenStreetMap** (sito) | l'arrivo; la partenza la scrive l'utente | partenza e arrivo | 0 |
+| **OpenStreetMap** (sito) | l'arrivo, con la mappa centrata lì; la partenza la scrive l'utente, sul telefono dal menu ☰ del sito | partenza e arrivo | 0 |
 | **Waze** | l'arrivo, e chiede di avviare la guida | solo l'arrivo | 0 |
 | **Un'altra app** (Android) | l'arrivo | solo l'arrivo | 0 |
 
@@ -1944,7 +1949,7 @@ Il progetto **non tratta dati personali** degli utenti: non ha server e non rice
 | **M1 — Prototipi di rischio** | Prove isolate dei punti incerti (16.1): mappa vettoriale OpenFreeMap con `vector_map_tiles` su Linux e Windows; download regionale dal PMTiles di OpenFreeMap e lettura offline; percorsi Valhalla con opzioni e alternative; altitudine; sync in modalità file su Google Drive tra 2 dispositivi (con registrazione del client OAuth); notifiche programmate su desktop | Per ogni prova: funziona / funziona con limiti / non funziona, e PRD aggiornato. **Le cinque prove sono state eseguite (13–14/11/2026)**: esiti in 16.3 |
 | **M2 — Nucleo dei dati** | Modello dati (8), database drift, log delle operazioni e regole CRDT con test | Test che simulano modifiche concorrenti e offline. **Completata il 14/11/2026** (PR n. 14, 15 e 16): ID, orologio logico, indici frazionari, due database, unione delle modifiche e controllo di coerenza, con test su 2 e 5 dispositivi simulati |
 | **M3 — Viaggio, giorni e tappe** | F1.1, F1.2, F1.3, F1.6 (tappe), schermate S01–S04 | Si pianifica un viaggio senza mappa. **Completata il 05/12/2026** (PR n. 17–21 e 24–27): viaggio in tre passi, giorni e tappe con la ricerca dei luoghi, orari di apertura e contatti, orari automatici con avvisi e orari fissi, piani A–D delle tappe, card "Oggi"; provata a mano su Windows e su un telefono Android, anche senza rete. Criteri di accettazione in `DECISIONS.md` (05/12/2026) |
-| **M4 — Mappa e percorsi** | F1.4, F1.5, F1.6 (tratte), F1.7, F1.12, S05–S07; F1.1: destinazioni del viaggio scelte con la ricerca dei luoghi (deciso il 16/11/2026) | Si pianifica un roadtrip con percorsi e alternative. **In corso:** conclusi i passi 1–6 di 9, fino ai livelli della mappa (23/12/2026, PR n. 28 e 32–39). Stato di ogni passo in `ROADMAP.md` |
+| **M4 — Mappa e percorsi** | F1.4, F1.5, F1.6 (tratte), F1.7, F1.12, S05–S07; F1.1: destinazioni del viaggio scelte con la ricerca dei luoghi (deciso il 16/11/2026) | Si pianifica un roadtrip con percorsi e alternative. **In corso:** conclusi i passi 1–7 di 9, fino ad "Apri nel navigatore" (23/12/2026, PR n. 28, 32–39 e 44). Stato di ogni passo in `ROADMAP.md` |
 | **M5 — Prenotazioni, biglietti, budget, meteo** | F1.8, F1.9, F1.10, F1.11, alloggio della notte (F1.2), S08–S12 | Un viaggio completo da usare davvero |
 | **M6 — Sync personale, backup, PDF, impostazioni** | F1.13, F1.14, F1.15, S20–S21 | **v0.1 beta** su GitHub Releases |
 | **M7 — Rilascio 1.0** | Correzioni dalla beta, accessibilità, prestazioni (T2), privacy policy, schede degli store, test chiuso Google Play (12 tester per 14 giorni), F-Droid e Flathub | **v1.0** |

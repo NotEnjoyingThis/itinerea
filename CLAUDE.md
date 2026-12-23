@@ -83,6 +83,7 @@ Prima di aggiungere un pacchetto verifica e riporta: licenza compatibile con GPL
 - Commit in stile **Conventional Commits** con il codice della funzionalità: `feat(F1.3): automatic schedule recalculation`.
 - Ogni commit con `Signed-off-by` (DCO, PRD 12.2).
 - Non fare push né aprire PR senza che te lo chieda.
+- **Auto-fix su ogni PR:** appena aperta una PR, attiva subito Auto-fix dell'app desktop, commenti di revisione compresi, senza chiedere. Non vale per le PR di Dependabot. Se l'attivazione viene bloccata, dillo.
 - **GitHub Actions:** i permessi predefiniti del repository sono in sola lettura. Ogni workflow dichiara i permessi minimi (`permissions:`) e chiede la scrittura solo nel job che ne ha bisogno (es. pubblicazione delle release). Azioni di terze parti fissate a una versione precisa.
 
 ## 7. Sicurezza e privacy (PRD 13)

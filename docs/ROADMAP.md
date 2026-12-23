@@ -5,7 +5,7 @@
 
 ## Dove siamo
 
-**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 6, fino ai livelli della mappa; è in corso il passo 7 ([M4 passo per passo](#m4-passo-per-passo)).
+**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 7, fino ad "Apri nel navigatore"; il prossimo è il passo 8 ([M4 passo per passo](#m4-passo-per-passo)).
 
 Con M3 l'app pianifica un viaggio senza mappa: viaggi e giorni, tappe trovate con la ricerca dei luoghi, orari automatici con avvisi, orari fissi, piani A–D delle tappe e la card "Oggi".
 
@@ -46,7 +46,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | 4 | Mappa nel viaggio (F1.7); su desktop, tappa trascinata su un altro giorno (FL9) | **Concluso** il 18/12/2026 (PR n. 34 e 35), con la prova a mano dell'utente superata lo stesso giorno |
 | 5 | Modifica del percorso (S07, F1.5) e piani A–D delle tratte (F1.6) | **Concluso** il 22/12/2026 (PR n. 37 e 38) |
 | 6 | Livelli della mappa e "Aggiungi al giorno…" (F1.7) | **Concluso** il 23/12/2026 (PR n. 39) |
-| 7 | "Apri nel navigatore" (F1.12), con "Naviga" nella card "Oggi" (FL5) e "Naviga fin qui" nel dettaglio di una tappa (S04); telefono, sito e link che si aprono fuori dall'app, anche nella scheda di un luogo sulla mappa (F1.7) | **In corso** dal 23/12/2026: codice e test pronti, mancano le prove dell'utente sul telefono |
+| 7 | "Apri nel navigatore" (F1.12), con "Naviga" nella card "Oggi" (FL5) e "Naviga fin qui" nel dettaglio di una tappa (S04); telefono, sito e link che si aprono fuori dall'app, anche nella scheda di un luogo sulla mappa (F1.7) | **Concluso** il 23/12/2026 (PR n. 44, poi la correzione per OpenStreetMap), con 10 delle 13 prove a mano riuscite sull'emulatore Android; le altre 3 si completano nel passo 9 |
 | 8 | Destinazioni del viaggio scelte con la ricerca dei luoghi (F1.1) | Da fare |
 | 9 | Chiusura di M4 | Da fare |
 
@@ -55,7 +55,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 - accessibilità e testo al 200% sulle schermate nuove di M4;
 - tocchi contati nei flussi FL5, FL7 e FL9 su desktop (PRD 7.5);
 - **due bug da correggere, ognuno con un test che lo riproduce:** l'orario di due o più giorni dopo che mostra "(+1)", e "Ricalcola" dimenticato senza connessione (punti aperti di [`DECISIONS.md`](DECISIONS.md));
-- prova a mano dell'utente su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri (stesso elenco);
+- prova a mano dell'utente su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri e le 3 prove rimaste di "Apri nel navigatore" (stesso elenco);
 - documenti: PRD, ROADMAP, README e DECISIONS.
 
 ### Esiti di M1 in breve
