@@ -358,6 +358,7 @@ Un unico repository GitHub pubblico (monorepo), così Claude Code ha tutto il co
 /data-packs         script che generano i dati statici: veicoli, badge, pedaggi
 /docs               PRD.md, DECISIONS.md (decisioni), DESIGN.md (stile), ROADMAP.md (avanzamento)
 /.github            workflow della CI, modelli di issue, FUNDING.yml, dependabot.yml
+/.claude/agents     subagenti in sola lettura di Claude Code (regole in CLAUDE.md §1)
 README.md           presentazione (in inglese, con una sezione in italiano)
 LICENSE             testo della GPL-3.0 (il progetto è GPL-3.0-or-later)
 LICENSE-DATA.md     licenze dei dati (12.1)
