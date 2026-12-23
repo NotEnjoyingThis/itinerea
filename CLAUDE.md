@@ -9,10 +9,21 @@
    - **Impalcatura ammessa** quando richiesta (PRD 15.1): cartelle, interfacce astratte, modelli senza logica, schermate segnaposto, test segnaposto che riportano i CA. Ogni segnaposto ha un commento TODO con la milestone (Fase 1) o la fase (Fasi 2–4) e la funzionalità: `// TODO(M4 F1.5): …`, `// TODO(Fase 2 F2.1): …`. Stesso schema per i test saltati: `skip: 'M4 – F1.5'`, `skip: 'Fase 2 – F2.1'`.
    - Un'impalcatura non deve mai sembrare una funzione finita: le schermate segnaposto lo dicono chiaramente.
    - L'impalcatura copre **tutte le fasi** (1–4) e si prepara **dopo M1** (decisione presa). Le schermate segnaposto delle Fasi 2–4 sono raggiungibili **solo nelle build di debug** (`kDebugMode`), mai nelle versioni pubblicate.
+   - **Ogni passo di milestone si fa in una chat nuova.**
 2. **Prima il piano, poi il codice.** All'inizio di ogni compito presenta un piano breve: file da creare o modificare, dipendenze, test. Aspetta conferma se il compito tocca più di una funzionalità (codice F*x.y*) o cambia il modello dati.
 3. **Se il PRD è ambiguo o contraddittorio, chiedi.** Non indovinare. Se una scelta tecnica del PRD si rivela impraticabile, fermati, spiega il problema e proponi alternative.
 4. **Mantieni il PRD aggiornato.** Ogni decisione presa durante lo sviluppo va scritta nella sezione pertinente di `docs/PRD.md` e in `docs/DECISIONS.md` (data, decisione, motivo).
 5. **Definizione di "finito":** criteri di accettazione (CA) della funzionalità soddisfatti, test scritti e verdi, `flutter analyze` senza errori né avvisi, build funzionanti su Android, Windows, macOS e Linux (CI), testi tradotti in italiano e inglese.
+
+### Subagenti
+I tre subagenti di `.claude/agents/` lavorano in sola lettura.
+- **Il codice lo scrive solo la chat principale.** `researcher` si usa prima del piano; `reviewer` e `test-checker` prima di ogni PR, in parallelo. Per una PR di soli documenti si usa solo `reviewer`.
+- Nella richiesta a un subagente indica sempre **le sezioni del PRD da leggere**. A `reviewer` e `test-checker` dai anche il percorso di un file con il diff (`git diff origin/main...HEAD`), salvato dopo il commit, fuori dal repository o in una cartella ignorata da git.
+- Mentre `reviewer` e `test-checker` lavorano, **la chat principale non modifica file**.
+- **Verifica i risultati sul codice**, e le frasi di `researcher` sulla pagina originale: non fidarti del riassunto.
+- Dopo le correzioni si rilancia solo il controllo che aveva trovato problemi, più i test se è cambiato il codice.
+- Si scrive in parallelo solo per compiti senza file in comune, con `isolation: worktree` e l'ok dell'utente. Il worktree parte da `main`, non dal branch in corso.
+- **Nessun subagente fa commit, push o PR.**
 
 ### Libertà di design e di funzionalità
 - **Estetica:** l'unico riferimento è **Wanderlog** (lista + mappa affiancate), da rendere più snello, moderno e veloce. Colori, font, icone, componenti, animazioni e organizzazione delle schermate li scegli tu. I componenti Material 3 di Flutter sono solo una base tecnica, da personalizzare liberamente. Documenta le scelte in `docs/DESIGN.md` e mostrale prima di applicarle a tutta l'app.
