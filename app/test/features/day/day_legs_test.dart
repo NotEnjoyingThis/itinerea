@@ -223,6 +223,10 @@ void main() {
     );
     expect((await storedLegs()).first.durationMin, isNull);
 
+    // The message may cover the field, until it goes away on its own.
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
     // The same minutes, still in the field.
     await tester.tap(find.byKey(const Key('legMinutes')));
     await tester.testTextInput.receiveAction(TextInputAction.done);

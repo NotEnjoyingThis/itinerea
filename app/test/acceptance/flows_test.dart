@@ -26,6 +26,7 @@ import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_transport.dart';
+import '../support/navigate_trip.dart';
 import '../support/osm_samples.dart';
 import '../support/test_app.dart';
 import '../support/valhalla_samples.dart';
@@ -290,11 +291,35 @@ void main() {
     });
   });
 
+  testWidgets('FL5: navigate to the next stop, 2 taps the first time, then 1, '
+      'also after a restart (F1.12)', (tester) async {
+    final trip = await NavigateTrip.create(database, [
+      planStop('Uffizi'),
+      planStop('Pranzo', by: LegMode.walk),
+    ]);
+    final uffizi = 'navigate-${(await trip.slot('Uffizi')).value}';
+    await trip.openApp(tester);
+    var taps = _Taps(tester);
+    await taps.key(uffizi);
+    await taps.key('navigator-googleMaps');
+    expect((taps.count, trip.links.opened.length), (2, 1));
+
+    taps = _Taps(tester);
+    await taps.key(uffizi);
+    expect((taps.count, trip.links.opened.length), (1, 2));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await trip.openApp(tester);
+    taps = _Taps(tester);
+    await taps.key(uffizi);
+    expect((taps.count, trip.links.opened.length), (1, 3));
+    expect(trip.links.opened.toSet(), hasLength(1));
+  });
+
   group('flows of later milestones', () {
     for (final (flow, milestone) in [
       ('FL3: record an expense, 3 taps', 'M5 – F1.10'),
       ('FL4: open the ticket while travelling, 1 tap', 'M5 – F1.8'),
-      ('FL5: navigate to the next stop, 1 tap', 'M4 – F1.12'),
       ('FL6: import a booking, 3 taps', 'Fase 2 – F2.3'),
     ]) {
       test(flow, () {}, skip: milestone);

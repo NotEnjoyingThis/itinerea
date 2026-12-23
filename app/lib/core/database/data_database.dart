@@ -100,8 +100,9 @@ class OperationRows extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
-/// Small values the database needs about itself: the identifier of this
-/// device and the last value of its clock.
+/// Small values that belong to this device: its identifier, the last value of
+/// its clock and the navigation apps chosen on it (F1.12). They are never
+/// synced, nor part of a backup or of a shared trip (PRD 8.2).
 class MetaRows extends Table {
   /// Name of the value.
   TextColumn get name => text()();

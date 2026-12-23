@@ -24,6 +24,7 @@ import 'package:itinerea/features/day/plans_sheet.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/map/trip_map.dart';
+import 'package:itinerea/features/navigate/navigator_sheet.dart';
 import 'package:itinerea/features/routes/edit_route_screen.dart';
 import 'package:itinerea/features/routes/leg_panel.dart';
 import 'package:itinerea/features/routes/leg_plans_sheet.dart';
@@ -43,6 +44,16 @@ import '../support/test_app.dart';
 // The trip starts today (the date of the tests), so the home shows the
 // card of today.
 final LocalDate _today = LocalDate(2026, 3, 10);
+
+// The scenes at 16:30, when a stop with a position is in progress and there is
+// one after it: the card of today navigates to both (F1.12).
+const _homeInTheAfternoon = 'home, "Navigate" to two stops';
+const _appsInTheAfternoon = 'navigation apps for a stop';
+
+LocalTime _nowIn(String scene) => switch (scene) {
+  _homeInTheAfternoon || _appsInTheAfternoon => const LocalTime(16, 30),
+  _ => const LocalTime(9, 30),
+};
 
 // Places of the layers of the map (F1.7): a toilet, a famous church, and at
 // one point two hotels and a fuel station, which show as one marker.
@@ -342,6 +353,14 @@ void main() {
   /// How to reach each screen and sheet of M3 from the home.
   final scenes = <String, Future<void> Function(WidgetTester tester)>{
     'home': (tester) async {},
+    _homeInTheAfternoon: (tester) async {
+      expect(find.byType(NavigateButton), findsNWidgets(2));
+      expect(find.byKey(Key('navigate-${duomo.value}')), findsOneWidget);
+    },
+    _appsInTheAfternoon: (tester) async {
+      await tapKey(tester, 'navigate-${michelangelo.value}');
+      expect(find.byType(NavigatorSheet), findsOneWidget);
+    },
     'settings': (tester) async {
       await tapKey(tester, 'openSettings');
       expect(find.byType(SettingsScreen), findsOneWidget);
@@ -424,6 +443,27 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('routePreferencesUseTrip')), findsOneWidget);
     },
+    'navigation apps for a leg': (tester) async {
+      await openTrip(tester);
+      final leg = find.byKey(Key('leg-${duomo.value}-${michelangelo.value}'));
+      await reach(tester, leg);
+      await tester.tap(leg);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'legOpenInNavigator');
+      expect(find.byType(NavigatorSheet), findsOneWidget);
+    },
+    'menu of the day': (tester) async {
+      await openTrip(tester);
+      await tapKey(tester, 'dayMenu');
+      expect(find.byKey(const Key('dayOpenInNavigator')), findsOneWidget);
+    },
+    'parts of a day in a navigation app': (tester) async {
+      await openTrip(tester);
+      await tapKey(tester, 'dayMenu');
+      await tapKey(tester, 'dayOpenInNavigator');
+      await tapKey(tester, 'navigator-googleMaps');
+      expect(find.byKey(const Key('navigatorStep-1')), findsOneWidget);
+    },
     'editing a route': (tester) async {
       await openTrip(tester);
       final key = 'legEditRoute-${duomo.value}-${michelangelo.value}';
@@ -491,6 +531,7 @@ void main() {
     Brightness brightness = Brightness.light,
     double textScale = 1,
     Locale locale = const Locale('it'),
+    LocalTime now = const LocalTime(9, 30),
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -509,6 +550,7 @@ void main() {
       systemLocale: locale,
       systemBrightness: brightness,
       today: _today,
+      now: now,
     );
     await scene(tester);
   }
@@ -525,6 +567,7 @@ void main() {
             scene,
             size: const Size(390, 844),
             brightness: brightness,
+            now: _nowIn(name),
           );
 
           await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
@@ -544,7 +587,13 @@ void main() {
         ('desktop', const Size(1440, 900)),
       ]) {
         testWidgets('$name, $device', (tester) async {
-          await show(tester, scene, size: size, textScale: 2);
+          await show(
+            tester,
+            scene,
+            size: size,
+            textScale: 2,
+            now: _nowIn(name),
+          );
 
           expect(tester.takeException(), isNull);
         });

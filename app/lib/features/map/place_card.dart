@@ -9,6 +9,7 @@ import '../../core/models/place.dart';
 import '../../core/net/http_transport.dart';
 import '../../core/providers/map_places.dart';
 import '../../core/providers/service_providers.dart';
+import '../../core/widgets/open_link_buttons.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../day/add_stop_sheet.dart' show placeIcon;
 import '../day/place_details_actions.dart';
@@ -271,8 +272,8 @@ class _PlaceCardState extends ConsumerState<PlaceCard> {
   }
 
   /// Who may enter, the opening hours and the contacts, or why they are not
-  /// there. The text can be selected, to copy a phone number.
-  // TODO(M4 F1.12): the phone and the website open outside the app.
+  /// there. The text can be selected, to copy a phone number; the phone and
+  /// the website open outside the app (F1.12).
   Widget _details(AppLocalizations l10n, TextStyle? quiet) {
     final place = widget.place;
     final known = knownDetails(ref, place);
@@ -287,7 +288,12 @@ class _PlaceCardState extends ConsumerState<PlaceCard> {
         : isPaid(fee: known.fee, charge: known.charge);
     final rows = [
       if (place.kind == PlaceKind.toilets) ...[
-        (Icons.meeting_room_outlined, null, placeDetail(ref, l10n, place)!),
+        (
+          Icons.meeting_room_outlined,
+          null,
+          placeDetail(ref, l10n, place)!,
+          null,
+        ),
         if (paid != null)
           (
             Icons.payments_outlined,
@@ -298,14 +304,25 @@ class _PlaceCardState extends ConsumerState<PlaceCard> {
                     final charge? => l10n.placePaidCharge(charge),
                     null => l10n.placePaid,
                   },
+            null,
           ),
       ],
       if (known?.openingHours case final hours?)
-        (Icons.schedule_rounded, l10n.placeOpeningHours, hours),
+        (Icons.schedule_rounded, l10n.placeOpeningHours, hours, null),
       if (known?.phone case final phone?)
-        (Icons.phone_outlined, l10n.placePhone, phone),
+        (
+          Icons.phone_outlined,
+          l10n.placePhone,
+          phone,
+          OpenPhoneButton.forText(phone),
+        ),
       if (known?.website case final website?)
-        (Icons.language_rounded, l10n.placeWebsite, website),
+        (
+          Icons.language_rounded,
+          l10n.placeWebsite,
+          website,
+          OpenWebButton.forText(website),
+        ),
     ];
     final message = switch (_failure) {
       _ when silent => null,
@@ -321,20 +338,27 @@ class _PlaceCardState extends ConsumerState<PlaceCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final (icon, label, text) in rows)
+          for (final (icon, label, text, button) in rows)
             Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: MergeSemantics(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Icon(icon, size: 18, semanticLabel: label),
+              padding: EdgeInsets.only(bottom: button == null ? 6 : 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: MergeSemantics(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Icon(icon, size: 18, semanticLabel: label),
+                          ),
+                          Expanded(child: Text(text)),
+                        ],
+                      ),
                     ),
-                    Expanded(child: Text(text)),
-                  ],
-                ),
+                  ),
+                  ?button,
+                ],
               ),
             ),
           if (message != null)
