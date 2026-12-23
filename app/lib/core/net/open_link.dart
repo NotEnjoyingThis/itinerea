@@ -77,29 +77,41 @@ final _phoneNumber = RegExp(r'^\+?[0-9]{3,15}$');
 /// OpenStreetMap: "+39 055 294883; +39 055 23885" has two.
 ///
 /// What cannot be read for sure gives no number, rather than a wrong one:
-/// letters (an extension), "/" (another number, or an area code) and what is
-/// in [_doubts].
+/// letters (an extension), "/" (another number, or an area code), "(0)", to
+/// be dialled in some countries only, and what is in [_ranges].
 List<String> parsePhoneNumbers(String text) => [
   for (final part in text.split(RegExp('[;,\n]')))
-    if (!_doubts.any((doubt) => doubt.hasMatch(part)))
+    if (!part.contains(RegExp(r'\(\s*0\s*\)')) &&
+        !_ranges.any(part.replaceFirst(_countryCode, '').contains))
       if (part.replaceAll(RegExp('[\\s().$_dashes]'), '') case final number
           when _phoneNumber.hasMatch(number))
         number,
 ];
 
+/// "+39" or "0039": one digit for 1 and 7, two for the ones listed, else
+/// three (ITU E.164).
+final _countryCode = RegExp(
+  r'^\s*(?:\+|00)\s*(?:[17]|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|'
+  r'9[0-58]|\d{3})',
+);
+
 const _dashes = r'\-\u2010-\u2015';
 
-/// Texts that may hold more than one number, or digits not always dialled.
-/// "-0" at the end is neither: the switchboard of a firm, in Germany.
-final _doubts = [
-  // "+44 (0)20": the 0 is dialled in some countries only.
-  RegExp(r'\(\s*0\s*\)'),
-  // "294883-85": up to 294885. As the only dash, or after 4 digits or more:
-  // in "1-23-45-67-89" the dashes divide one number.
-  RegExp('^[^$_dashes]*[$_dashes]\\s*(?!0\\s*\$)\\d{1,2}\\s*\$'),
-  RegExp('\\d{4}\\s*[$_dashes]\\s*(?!0\\s*\$)\\d{1,2}\\s*\$'),
-  // "0551234-0551235": a whole number before the dash.
-  RegExp('\\d{6}\\s*[$_dashes]\\s*(?!0\\s*\$)\\d'),
-  // "055 1234 - 055 1235": the same, in groups; "055 - 294883" is one number.
-  RegExp('(?:\\d\\D*){7}\\s[$_dashes]\\s'),
+/// A dash with something after it, but not "-0" at the end: that is the
+/// switchboard of a firm, in Germany.
+const _dash = '[$_dashes]\\s*(?!0\\s*\$)';
+
+/// Texts that may hold two numbers, or the first and last of a range, rather
+/// than one. The country code is already taken away.
+final _ranges = [
+  // "294883-85", up to 294885: one or two digits after the only dash, after
+  // a space, or after 4 digits. In "1-23-45-67-89" they are of one number.
+  RegExp('^[^$_dashes]*$_dash\\d{1,2}\\s*\$'),
+  RegExp('(?:\\s|\\d{4})$_dash\\d{1,2}\\s*\$'),
+  // "055-294883-294885", "055 1234-1235": a whole number before the dash,
+  // of 6 digits in a row or 7 in groups.
+  RegExp('\\d{6}\\s*$_dash\\d'),
+  RegExp('(?:\\d[^\\d$_dashes]*){7}$_dash\\d'),
+  // "055 1234 055 1235": too long for one.
+  RegExp(r'(?:\d\D*){13}'),
 ];

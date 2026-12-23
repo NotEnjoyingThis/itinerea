@@ -4,6 +4,8 @@
 // a leg or a whole day is divided into parts an app accepts. What each app
 // does with its link was tried on 23/12/2026: see PRD 5.6.
 
+import 'dart:math' show max;
+
 import 'package:flutter/foundation.dart' show TargetPlatform;
 
 import '../../core/models/place.dart';
@@ -539,11 +541,24 @@ LegMode? modeTo(List<ScheduledStop> schedule, int index, SegmentInfo? segment) {
       : segment?.vehicleKind == VehicleKind.motorbike
       ? LegMode.motorbike
       : LegMode.car;
-  final modes = <LegMode?>{};
-  var i = index;
-  do {
-    modes.add(i == 0 ? toFirst : schedule[i].legBefore!.mode);
-    i--;
-  } while (i >= 0 && schedule[i].stop.status == StopStatus.skipped);
-  return modes.length == 1 ? modes.single : null;
+  // The stop one comes from: the last one before it that is not skipped.
+  var start = index - 1;
+  while (start >= 0 && schedule[start].stop.status == StopStatus.skipped) {
+    start--;
+  }
+  final legs = [
+    for (var i = max(start, 0) + 1; i <= index; i++) schedule[i].legBefore!,
+  ];
+  final modes = {if (start < 0) toFirst, for (final leg in legs) leg.mode};
+  // How far it is, from the last stop before it with a position.
+  var placed = start;
+  while (placed >= 0 && _pointOf(schedule[placed].stop) == null) {
+    placed--;
+  }
+  final from = placed < 0 ? null : _pointOf(schedule[placed].stop);
+  final to = _pointOf(schedule[index].stop);
+  return modes.length > 1 ||
+          (from != null && to != null && _tooFarToSuppose(legs, from, to))
+      ? null
+      : modes.single;
 }

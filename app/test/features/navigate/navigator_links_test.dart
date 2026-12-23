@@ -518,6 +518,23 @@ void main() {
         );
         // On foot, because nobody knows how far B is.
         expect(day.last.legBefore!.mode, LegMode.walk);
+        // "Navigate" says the same, whether B is skipped or not.
+        final skipped = scheduleDay(
+          stops: [
+            stops[0],
+            _dayStop(_stop('B', placed: false, status: _skipped), 1),
+            stops[2],
+          ],
+          date: null,
+          segment: _itinerary,
+          legs: [for (final stop in day.skip(1)) stop.legBefore!.leg],
+        );
+        for (final schedule in [day, skipped]) {
+          expect(
+            TravelKind.of(modeTo(schedule, 2, _itinerary)),
+            (dayToOpen(day, isToday: false).sections.single as WaySection).kind,
+          );
+        }
         return [
           for (final step in routeSteps(
             NavigatorApp.googleMaps,
