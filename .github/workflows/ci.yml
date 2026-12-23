@@ -88,7 +88,8 @@ jobs:
           manifest="$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
           grep -E 'android:allowBackup\(0x[0-9a-f]+\)=false$' <<< "$manifest"
           grep -E 'android:dataExtractionRules\(0x[0-9a-f]+\)=@0x[0-9a-f]+$' <<< "$manifest"
-          test "$(unzip -l "$apk" | grep -c 'data_extraction_rules\.xml$')" = 1
+          rules="$("$aapt2" dump resources "$apk" | grep -A 2 ' xml/data_extraction_rules$')"
+          test "$(grep -c '(file)' <<< "$rules")" = 1
 
   build-linux:
     name: Build Linux
