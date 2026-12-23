@@ -19,10 +19,15 @@ env:
   FLUTTER_VERSION: 3.50.0
   JAVA_VERSION: 21
 
+# bash on Windows too, for the syntax of the steps that try twice.
 defaults:
   run:
+    shell: bash
     working-directory: app
 
+# Generating the code and building the app download SQLite from GitHub and
+# packages from Maven: after a failure these steps wait 30 seconds and try once
+# more. Tests never do, because a second try would hide an unstable test.
 jobs:
   analyze-test:
     name: Analyze and test
@@ -42,7 +47,7 @@ jobs:
       # Generated files (translations, drift code, migration test helpers) are
       # not committed: create them before anything that reads the sources.
       - name: Generate code
-        run: dart run tool/generate.dart
+        run: dart run tool/generate.dart || (sleep 30 && dart run tool/generate.dart)
       - name: Check formatting
         run: dart format --output=none --set-exit-if-changed lib test tool
       - name: Analyze
@@ -72,8 +77,8 @@ jobs:
           cache: true
       - run: flutter pub get
       # Debug build: there is no release signing key yet (M6/M7).
-      - run: dart run tool/generate.dart
-      - run: flutter build apk --debug
+      - run: dart run tool/generate.dart || (sleep 30 && dart run tool/generate.dart)
+      - run: flutter build apk --debug || (sleep 30 && flutter build apk --debug)
 
   build-linux:
     name: Build Linux
@@ -96,8 +101,8 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: dart run tool/generate.dart
-      - run: flutter build linux --release
+      - run: dart run tool/generate.dart || (sleep 30 && dart run tool/generate.dart)
+      - run: flutter build linux --release || (sleep 30 && flutter build linux --release)
 
   build-windows:
     name: Build Windows
@@ -114,8 +119,8 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: dart run tool/generate.dart
-      - run: flutter build windows --release
+      - run: dart run tool/generate.dart || (sleep 30 && dart run tool/generate.dart)
+      - run: flutter build windows --release || (sleep 30 && flutter build windows --release)
 
   build-macos:
     name: Build macOS
@@ -132,8 +137,8 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: dart run tool/generate.dart
-      - run: flutter build macos --release
+      - run: dart run tool/generate.dart || (sleep 30 && dart run tool/generate.dart)
+      - run: flutter build macos --release || (sleep 30 && flutter build macos --release)
 
   # iOS is not distributed: this job only proves that the code still builds.
   build-ios:
@@ -151,5 +156,5 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: dart run tool/generate.dart
-      - run: flutter build ios --release --no-codesign
+      - run: dart run tool/generate.dart || (sleep 30 && dart run tool/generate.dart)
+      - run: flutter build ios --release --no-codesign || (sleep 30 && flutter build ios --release --no-codesign)
