@@ -572,7 +572,7 @@ Thank you for running OpenFreeMap.
 | Google Maps | https://developers.google.com/maps/documentation/urls/get-started | Nessuna chiave e nessun permesso per un link. Al massimo 9 tappe intermedie, 3 nei browser dei telefoni; alcuni prodotti le ignorano. Senza partenza vale la posizione del dispositivo. `dir_action=navigate` avvia la guida solo se la partenza manca o è vicina all'utente |
 | Apple Maps | https://developer.apple.com/documentation/mapkit/unified-map-urls | Destinazione, partenza, più tappe intermedie e mezzo. Non dice quante tappe, né che cosa succede fuori dai dispositivi Apple |
 | Waze | https://developers.google.com/waze/deeplinks | Solo la destinazione. Senza l'app si apre il sito. `utm_source` serve a Waze per associare l'uso a un partner: Itinerea non lo mette |
-| OpenStreetMap | codice del sito, `directions.js` (https://github.com/openstreetmap/openstreetmap-website) | Due soli punti: un terzo è ignorato. Auto, bici e a piedi; né moto né mezzi pubblici. Il wiki avverte che i parametri dei link possono cambiare |
+| OpenStreetMap | codice del sito, `directions.js` (https://github.com/openstreetmap/openstreetmap-website) | Due soli punti: un terzo è ignorato. Auto, bici e a piedi; né moto né mezzi pubblici. Con il solo arrivo la mappa resta dov'era: il link la centra con `#map=16/<lat>/<lon>` (provato il 23/12/2026). Il wiki avverte che i parametri dei link possono cambiare |
 | Altre app Android (`geo:`) | https://developer.android.com/guide/components/intents-common | Un solo punto. Se più app lo aprono, il sistema fa scegliere |
 | Sygic | https://enterprise.sygic.com/developers/professional-navigation-sdk/android/api-examples/custom-url | L'uso dei link è limitato all'uso personale; per quello commerciale vanno contattati. **Fuori per ora:** punto aperto in DECISIONS |
 
@@ -589,7 +589,12 @@ Thank you for running OpenFreeMap.
 - **Senza il mezzo nel link:** Apple Maps e OpenStreetMap mostrano l'auto; Google Maps sceglie da solo, anche con una tappa intermedia.
 - **Apple Maps con 9 tappe in auto:** il percorso c'è tra Scandicci e Torrita di Siena (2 h 57 min, 152 km, "9 soste"); con 9 tappe nel centro di Firenze il sito ha risposto "Indicazioni stradali non disponibili". Il massimo di 9 è quello provato: la documentazione non ne dà uno.
 - **Google Maps in moto** (`two-wheeler`): in Italia non calcola nulla. Itinerea usa l'auto, e lo dice.
-- **Non provato:** Apple Maps su macOS e, fino alle prove a mano sul telefono, tutte le app su Android.
+- **Su Android, prova del 23/12/2026** con l'APK di release sull'emulatore (Android 17, Google Maps 26.14.09, senza account, posizione finta a Firenze):
+  - **Google Maps:** "Naviga" chiede la guida (compare l'avviso "Welcome to Google Maps navigation"); una tratta apre l'anteprima con partenza e arrivo; un giorno con 4 tappe intermedie e un percorso con 2 punti di passaggio arrivano per intero, nell'ordine giusto.
+  - **Waze non installato:** si apre il suo sito con la destinazione giusta, e "Indietro" riporta a Itinerea.
+  - **"Un'altra app":** la destinazione è giusta. C'era solo Google Maps, quindi Android non ha fatto scegliere.
+  - **Senza rete:** Google Maps si apre sulla posizione giusta e Itinerea risponde.
+- **Non provato:** Apple Maps su macOS; su Android la guida di Google Maps dopo quell'avviso, Waze installato, la scelta tra più app con "Un'altra app", un telefono vero.
 
 **Obblighi che ne derivano per Itinerea verso Nominatim (M3):** solo la richiesta `lookup` dei dettagli di un luogo che l'utente ha appena scelto, o aperto su un livello della mappa (dal passo 6 di M4; mai per i luoghi soltanto visibili), mai mentre scrive e mai in automatico; una richiesta alla volta, almeno 1,1 s tra due; risposte nella cache 30 giorni, la stessa richiesta mai due volte nello stesso giorno; User-Agent dell'app; "© OpenStreetMap contributors" accanto ai dati. **Restano aperti** (R17): il limite vale per la somma di tutti gli utenti, e il servizio deve potersi cambiare senza aggiornare l'app. L'uso dell'istanza pubblica è una **scelta dello sviluppatore**, che ne risponde: **confermata dall'utente il 16/11/2026** per Nominatim e Photon, con quattro vincoli (DECISIONS): nessuna richiesta periodica o automatica a Nominatim (i dettagli di un luogo già salvato si ricaricano solo se lo chiede l'utente); indirizzi dei due servizi configurabili nelle Impostazioni (F1.15) e tappa sempre modificabile, senza errori, se un servizio rifiuta o blocca; R17 risolto prima della beta senza server centrale; attribuzione a OpenStreetMap visibile nei risultati.
 
@@ -940,7 +945,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 |---|---|---|---|
 | **Apple Maps** (desktop) | l'arrivo | partenza, tappe, arrivo | 9 in auto, 0 a piedi e in bici |
 | **Google Maps** | l'arrivo, e chiede di avviare la guida | partenza, tappe, arrivo | 9; 0 con i mezzi pubblici |
-| **OpenStreetMap** (sito) | l'arrivo; la partenza la scrive l'utente | partenza e arrivo | 0 |
+| **OpenStreetMap** (sito) | l'arrivo, con la mappa centrata lì; la partenza la scrive l'utente, sul telefono dal menu ☰ del sito | partenza e arrivo | 0 |
 | **Waze** | l'arrivo, e chiede di avviare la guida | solo l'arrivo | 0 |
 | **Un'altra app** (Android) | l'arrivo | solo l'arrivo | 0 |
 

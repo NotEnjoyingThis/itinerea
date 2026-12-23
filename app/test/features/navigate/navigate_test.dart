@@ -131,7 +131,8 @@ void main() {
           '&destination=43.70000%2C11.25000&dir_action=navigate';
       const openStreetMap =
           'https://www.openstreetmap.org/directions'
-          '?engine=fossgis_valhalla_foot&to=43.70400,11.25000';
+          '?engine=fossgis_valhalla_foot&to=43.70400,11.25000'
+          '#map=16/43.70400/11.25000';
       expect(trip.links.opened, [google, google, openStreetMap, openStreetMap]);
     }, variant: _onAndroid);
 

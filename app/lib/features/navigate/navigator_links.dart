@@ -113,7 +113,13 @@ Uri navigateLink(NavigatorApp app, TravelKind kind, Coordinates to) =>
       NavigatorApp.googleMaps => _google(kind, [
         'destination=${_encodedAt(to)}',
       ], navigate: true),
-      NavigatorApp.openStreetMap => _openStreetMap(kind, 'to=${_at(to)}'),
+      NavigatorApp.openStreetMap => _openStreetMap(
+        kind,
+        'to=${_at(to)}',
+        // With no start the site leaves the map where it was, and on a phone
+        // the destination is only in its menu.
+        map: '16/${_at(to).replaceFirst(',', '/')}',
+      ),
       NavigatorApp.waze => Uri(
         scheme: 'https',
         host: 'waze.com',
@@ -194,7 +200,7 @@ Uri _google(TravelKind kind, List<String> points, {bool navigate = false}) =>
       ].join('&'),
     );
 
-Uri _openStreetMap(TravelKind kind, String points) => Uri(
+Uri _openStreetMap(TravelKind kind, String points, {String? map}) => Uri(
   scheme: 'https',
   host: 'www.openstreetmap.org',
   path: '/directions',
@@ -206,6 +212,7 @@ Uri _openStreetMap(TravelKind kind, String points) => Uri(
     },
     points,
   ].join('&'),
+  fragment: map == null ? null : 'map=$map',
 );
 
 /// A position for a link: 5 decimals, about a metre (PRD 13.1), and nothing

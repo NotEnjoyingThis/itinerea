@@ -181,19 +181,25 @@ void main() {
             'https://www.google.com/maps/dir/?api=1'
             '&destination=43.76780%2C11.25320&dir_action=navigate',
       });
+      // With the map on the destination: on the screen of a phone the site
+      // hides the rest in its menu.
       expect(links(NavigatorApp.openStreetMap), {
         'road':
             'https://www.openstreetmap.org/directions'
-            '?engine=fossgis_valhalla_car&to=43.76780,11.25320',
+            '?engine=fossgis_valhalla_car&to=43.76780,11.25320'
+            '#map=16/43.76780/11.25320',
         'walk':
             'https://www.openstreetmap.org/directions'
-            '?engine=fossgis_valhalla_foot&to=43.76780,11.25320',
+            '?engine=fossgis_valhalla_foot&to=43.76780,11.25320'
+            '#map=16/43.76780/11.25320',
         'bike':
             'https://www.openstreetmap.org/directions'
-            '?engine=fossgis_valhalla_bicycle&to=43.76780,11.25320',
+            '?engine=fossgis_valhalla_bicycle&to=43.76780,11.25320'
+            '#map=16/43.76780/11.25320',
         'unknown':
             'https://www.openstreetmap.org/directions'
-            '?engine=fossgis_valhalla_car&to=43.76780,11.25320',
+            '?engine=fossgis_valhalla_car&to=43.76780,11.25320'
+            '#map=16/43.76780/11.25320',
       });
       const waze = 'https://waze.com/ul?ll=43.76780%2C11.25320&navigate=yes';
       expect(links(NavigatorApp.waze), {'road': waze, 'unknown': waze});

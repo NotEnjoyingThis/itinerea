@@ -46,7 +46,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | 4 | Mappa nel viaggio (F1.7); su desktop, tappa trascinata su un altro giorno (FL9) | **Concluso** il 18/12/2026 (PR n. 34 e 35), con la prova a mano dell'utente superata lo stesso giorno |
 | 5 | Modifica del percorso (S07, F1.5) e piani A–D delle tratte (F1.6) | **Concluso** il 22/12/2026 (PR n. 37 e 38) |
 | 6 | Livelli della mappa e "Aggiungi al giorno…" (F1.7) | **Concluso** il 23/12/2026 (PR n. 39) |
-| 7 | "Apri nel navigatore" (F1.12), con "Naviga" nella card "Oggi" (FL5) e "Naviga fin qui" nel dettaglio di una tappa (S04); telefono, sito e link che si aprono fuori dall'app, anche nella scheda di un luogo sulla mappa (F1.7) | **In corso** dal 23/12/2026: codice e test pronti, mancano le prove dell'utente sul telefono |
+| 7 | "Apri nel navigatore" (F1.12), con "Naviga" nella card "Oggi" (FL5) e "Naviga fin qui" nel dettaglio di una tappa (S04); telefono, sito e link che si aprono fuori dall'app, anche nella scheda di un luogo sulla mappa (F1.7) | **In corso** dal 23/12/2026: codice e test pronti; 10 delle 13 prove a mano fatte sull'emulatore Android, ne restano 3 da completare (punto aperto in DECISIONS) |
 | 8 | Destinazioni del viaggio scelte con la ricerca dei luoghi (F1.1) | Da fare |
 | 9 | Chiusura di M4 | Da fare |
 
