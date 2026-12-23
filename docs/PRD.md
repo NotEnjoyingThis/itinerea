@@ -275,7 +275,7 @@ L'architettura è **interamente locale, senza server centrale** (decisione dell'
 
 **Backup di Android spento** (decisione dell'utente del 23/12/2026). Senza un'indicazione dell'app, Android copia i suoi dati nell'account Google dell'utente e, quando si cambia telefono, sul telefono nuovo. Itinerea lo impedisce, perché i dati devono restare sul dispositivo e perché la copia porterebbe con sé anche l'ID del dispositivo, che deve essere unico (8.1). Nel manifest:
 - `allowBackup="false"` spegne la copia nell'account Google su ogni versione di Android;
-- `dataExtractionRules` esclude tutte le cartelle dell'app, sia dalla copia nell'account sia dal passaggio diretto tra telefoni. Serve da Android 12: su alcuni telefoni `allowBackup="false"` da solo non ferma il passaggio diretto. La prova del 23/12/2026 sull'emulatore lo conferma (risposte esatte in `DECISIONS.md`).
+- `dataExtractionRules` esclude tutte le cartelle dell'app, sia dalla copia nell'account sia dal passaggio diretto tra telefoni. Serve da Android 12: la documentazione avverte che su alcuni telefoni `allowBackup="false"` da solo non ferma il passaggio diretto. Così è andata sull'emulatore il 23/12/2026: senza le regole il database veniva copiato, con le regole no (risposte esatte in `DECISIONS.md`).
 
 **Conseguenza: fino a M6 chi cambia telefono o disinstalla l'app non ritrova i viaggi.** Da M6 si usano i backup di Itinerea (4.5). A quel punto si valuta se riammettere il passaggio diretto tra telefoni, con un nuovo ID del dispositivo sul telefono nuovo (punto aperto in `DECISIONS.md`).
 
@@ -1813,7 +1813,7 @@ Mai: contatti, microfono, calendario (in questa versione).
 ### 13.3 Sicurezza
 
 - **Token di accesso** a Drive, OneDrive, Dropbox e Sync Server, chiavi personali e chiavi di cifratura: salvati nel **portachiavi sicuro del sistema** (`flutter_secure_storage`), mai nel database.
-- **Backup di Android spento:** il sistema non copia i dati dell'app nell'account Google né su un altro telefono (4.3). Lo controllano un test sui file del progetto e la CI, che legge il manifest dentro l'APK.
+- **Backup di Android spento:** il sistema non copia i dati dell'app nell'account Google né su un altro telefono (4.3). Lo controllano un test sui file del progetto e la CI, sull'APK di debug.
 - **Permessi OAuth minimi:** solo la cartella dell'app o i file creati dall'app, dove il servizio lo consente. Quali permessi servono per le cartelle condivise si verifica con il prototipo (4.4).
 - **Link di invito:** contengono la chiave del viaggio se la cifratura è attiva. L'app avvisa: "Chi ha questo link può leggere il viaggio". Il proprietario può generare un nuovo link e una nuova chiave, rimuovendo un partecipante.
 - **File importati** (`.itinerea`, PDF, email, immagini) trattati come non affidabili: limiti di dimensione, nessuna esecuzione di contenuti, protezione dai percorsi malevoli negli archivi, parser robusti agli errori.

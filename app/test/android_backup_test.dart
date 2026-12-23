@@ -28,6 +28,32 @@ void main() {
     );
   });
 
+  // A file for one build or one Android version would win over these two.
+  test('no other file of the app sets the backup', () {
+    final files = Directory('android/app/src')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.xml'))
+        .where(
+          (file) =>
+              RegExp('allowBackup|dataExtractionRules|<data-extraction-rules')
+                  .hasMatch(file.readAsStringSync()),
+        )
+        .map((file) => file.path.replaceAll(r'\', '/'));
+
+    expect(files, {
+      '$_main/AndroidManifest.xml',
+      '$_main/res/xml/data_extraction_rules.xml',
+    });
+  });
+
+  test('the rules do not turn on the transfer to iOS', () {
+    expect(
+      _xml('res/xml/data_extraction_rules.xml'),
+      isNot(contains('<cross-platform-transfer')),
+    );
+  });
+
   // From Android 12 on, some phones copy the app to a new phone even with
   // allowBackup="false": only these rules stop them.
   for (final section in ['cloud-backup', 'device-transfer']) {
