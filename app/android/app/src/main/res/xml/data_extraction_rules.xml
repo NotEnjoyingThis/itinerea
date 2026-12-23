@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Nothing of the app goes to Google's backup or to another phone (PRD 4.3).
      Every domain is listed: the documentation does not say that "root" covers
      the others. There is no <cross-platform-transfer> because writing it is
