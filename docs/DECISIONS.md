@@ -206,6 +206,7 @@ Ogni decisione presa durante lo sviluppo si scrive qui e nella sezione pertinent
 | 23/12/2026 | **M4 — `url_launcher` 6.3.3 aggiunto.** È ancora l'ultima versione (02/10/2026, BSD-3-Clause). Su Android porta solo librerie AndroidX (`core`, `annotation`, `browser`), nessuna di Google Play Services. | Ricontrollo chiesto dall'utente prima di aggiungerlo. | PRD 4.2 |
 | 23/12/2026 | **M4 — Le prove a mano di "Apri nel navigatore" si fanno sull'emulatore Android** invece che sul telefono, con l'APK di release e un viaggio di prova. Riuscite 10 su 13: Waze non installato, OpenStreetMap (dopo la correzione qui sotto), tratta, giorno con 4 tappe intermedie, punti di passaggio, telefono, sito e link, modalità aereo, scelta ricordata dopo un riavvio, testo al 200%. | Richiesta dell'utente, che per ora non può usare il telefono. | PRD 5.6 |
 | 23/12/2026 | **M4 — "Naviga" con OpenStreetMap centra la mappa sull'arrivo** (`#map=16/…` nel link). | Difetto trovato in quelle prove: con il solo arrivo il sito lasciava la mappa dov'era, e sul telefono l'arrivo si vedeva solo aprendo il menu ☰. Sembrava che il comando non avesse funzionato. | PRD F1.12, 5.6 |
+| 23/12/2026 | **M4 — Passo 7 concluso: "Apri nel navigatore" (PR n. 44).** Dei 9 passi di M4 sono conclusi i primi 7; restano le destinazioni con la ricerca (8) e la chiusura (9). Le 3 prove a mano non complete passano al passo 9. | Decisione dell'utente. Il passo 9 raccoglie già le prove su dispositivi veri. | PRD 15.2, F1.12; ROADMAP |
 
 ## Punti aperti
 
@@ -253,7 +254,7 @@ Ogni decisione presa durante lo sviluppo si scrive qui e nella sezione pertinent
 | 23/12/2026 | **Passaggio diretto dei dati tra telefoni Android:** oggi è spento insieme al backup di sistema (decisione del 23/12/2026). Con i backup di Itinerea pronti si valuta se riammetterlo, generando un nuovo ID del dispositivo sul telefono nuovo: due telefoni con lo stesso ID creerebbero modifiche indistinguibili (PRD 8.1). | M6 (F1.13) |
 | 23/12/2026 | **Controllo del backup di Android sull'APK di release:** oggi la CI compila e controlla solo quello di debug. Quando comincia a compilare la release firmata, lo stesso controllo va fatto su quell'APK. Provato a mano il 23/12/2026 su una release per `arm64`: passa. | Beta (M6) |
 | 23/12/2026 | **Sygic tra le app di navigazione:** i suoi link sono limitati all'uso personale. Va chiesto a Sygic se Itinerea ci rientra, con il testo sotto, che invia l'utente ai contatti indicati su https://enterprise.sygic.com. Con un sì scritto va poi provato su un telefono Android, dove il link per l'app consumer non è documentato. | Quando l'utente vuole; non blocca nulla |
-| 23/12/2026 | **Prove di "Apri nel navigatore" non complete sull'emulatore:** la guida di Google Maps dopo l'avviso con le condizioni d'uso (l'avviso compare, le condizioni non sono state accettate); Waze installato; "Un'altra app" con più app che aprono `geo:`. | Chiusura del passo 7 di M4 |
+| 23/12/2026 | **Prove di "Apri nel navigatore" non complete sull'emulatore:** la guida di Google Maps dopo l'avviso con le condizioni d'uso (l'avviso compare, le condizioni non sono state accettate); Waze installato; "Un'altra app" con più app che aprono `geo:`. Vanno fatte sul telefono. | M4, passo 9 |
 
 **Testo per Sygic, pronto da inviare (23/12/2026):**
 

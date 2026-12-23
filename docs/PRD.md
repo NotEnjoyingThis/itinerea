@@ -937,7 +937,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
 - Se l'app di destinazione accetta un numero limitato di tappe intermedie, il percorso viene diviso in più parti e l'utente viene avvisato.
 - **Deciso il 05/12/2026:** tra le scelte c'è anche **OpenStreetMap**, anche su desktop. Non c'è un navigatore predefinito: la prima volta sceglie l'utente. Se un'app accetta solo la destinazione (per esempio Waze), l'app lo dice.
 - **Pacchetto approvato il 05/12/2026:** `url_launcher` (DECISIONS), aggiunto nel passo 7 di M4. Serve anche ad aprire telefono, sito e link di una tappa e i contatti di un luogo sulla mappa (F1.7).
-- **Come funziona in M4, passo 7 (23/12/2026):**
+- **Come funziona in M4, passo 7 (concluso il 23/12/2026, PR n. 44):**
   - **dove:** "Naviga: Uffizi" nella card "Oggi" (7.4), "Naviga fin qui" nel dettaglio di una tappa (S04), "Apri nel navigatore" nel dettaglio di una tratta (S05) e nel menu "⋯" del giorno;
   - **le app,** in ordine alfabetico, nessuna preselezionata o consigliata, senza loghi. Apple Maps non c'è su Android; "Un'altra app" c'è solo su Android, che mostra quelle installate:
 
