@@ -303,8 +303,10 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
       DestinationsEditor(
         destinations: _destinations,
         field: _destinationName,
-        onEdit: (edit) {
-          if (mounted) setState(() => _destinations = edit(_destinations));
+        onEdit: (edit) async {
+          final before = _destinations;
+          if (mounted) setState(() => _destinations = edit(before));
+          return !identical(_destinations, before);
         },
       ),
       const SizedBox(height: 24),

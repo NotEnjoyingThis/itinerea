@@ -24,7 +24,8 @@ enum TripDraftProblem {
 }
 
 /// A change to the destinations of a trip: takes the list as it is when the
-/// change is made, and gives the new one.
+/// change is made, and gives the new one, or that same list if there is
+/// nothing left to change.
 typedef DestinationsEdit = List<PlaceSnapshot> Function(
   List<PlaceSnapshot> destinations,
 );

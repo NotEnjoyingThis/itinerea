@@ -59,9 +59,10 @@ class TripDestinations extends AsyncNotifier<List<PlaceSnapshot>> {
     return _saved = (await trips.trip(tripId))?.destinations ?? const [];
   }
 
-  /// Applies [edit] to the list and saves it. If it cannot be saved it is
-  /// undone, without the changes made after it, and this throws.
-  Future<void> change(DestinationsEdit edit) {
+  /// Applies [edit] to the list and saves it: true, or false if there was
+  /// nothing left to change. If it cannot be saved it is undone, without the
+  /// changes made after it, and this throws.
+  Future<bool> change(DestinationsEdit edit) {
     _unsaved.add(edit);
     _show();
     final result = _queue.then((_) => _save(edit));
@@ -70,9 +71,10 @@ class TripDestinations extends AsyncNotifier<List<PlaceSnapshot>> {
     return result;
   }
 
-  Future<void> _save(DestinationsEdit edit) async {
-    final destinations = edit(_saved);
+  Future<bool> _save(DestinationsEdit edit) async {
     try {
+      final destinations = edit(_saved);
+      if (identical(destinations, _saved)) return false;
       final trips = await ref.read(tripRepositoryProvider.future);
       await trips.setDestinations(tripId, destinations);
       _saved = destinations;
@@ -83,6 +85,7 @@ class TripDestinations extends AsyncNotifier<List<PlaceSnapshot>> {
     ref
       ..invalidate(tripProvider(tripId))
       ..invalidate(tripSummariesProvider);
+    return true;
   }
 
   void _show() =>

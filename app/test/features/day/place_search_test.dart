@@ -194,10 +194,16 @@ void main() {
       );
 
       await tapKey(tester, 'addStop');
-      await type(tester, 'Uffizi');
-
-      expect(find.text('Galleria degli Uffizi'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('newStopName')), 'Uffizi');
+      await tester.pump(const Duration(milliseconds: 300));
+      // It is read again for about 38 seconds: the search waits only for 2.
+      await tester.pump(const Duration(milliseconds: 1900));
+      expect(transport.requests, isEmpty);
+      await tester.pump(const Duration(milliseconds: 200));
       expect(transport.requests.single.queryParameters, isNot(contains('lat')));
+
+      await tester.pumpAndSettle();
+      expect(find.text('Galleria degli Uffizi'), findsOneWidget);
     });
 
     testWidgets('prefers places near the day also for a plan', (tester) async {

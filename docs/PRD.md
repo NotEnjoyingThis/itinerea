@@ -659,7 +659,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - **"Cerca il luogo"** su una destinazione di solo nome cerca quel nome con una richiesta; il luogo scelto prende il suo posto nell'elenco.
   - L'ordine si cambia con la maniglia o con uno screen reader. Togliere una destinazione, o darle un luogo, offre "Ripristina", anche dopo aver chiuso la pagina.
   - **Una risposta in ritardo non cambia nulla:** se intanto il testo cambia, la destinazione viene aggiunta come solo nome, la sua riga viene tolta o spostata, o la pagina si chiude, i risultati non compaiono (restano in cache). Aggiungere o spostare **un'altra** destinazione non ferma invece la ricerca di una riga.
-  - **Una modifica che non si può salvare** si annulla da sola, con un messaggio; quelle fatte dopo restano.
+  - **Una modifica che non si può salvare** si annulla da sola, con un messaggio; quelle fatte dopo restano, con il loro "Ripristina". Che una destinazione è stata tolta, o ha una posizione, si dice solo quando è salvato.
   - Cambiare le destinazioni **non tocca mai** tappe, giorni, percorsi o fuso orario. Una regione o uno Stato dicono dove cercare le tappe (F1.2), mai una tappa. Un viaggio può restare senza destinazioni.
   - **Viaggi creati prima:** le destinazioni di solo testo restano come sono; nessuna richiesta parte da sola.
 - Se ci sono voli o treni di andata e ritorno, si possono aggiungere subito come prenotazioni (F1.9).
@@ -1605,7 +1605,7 @@ Il **saldo** (`Settlement`) non si salva: si calcola ogni volta da spese, presti
 | Entità | Contenuto | Durata |
 |---|---|---|
 | **PlaceDetails** (dettagli dei luoghi) | Per ID OSM: `opening_hours`, telefono, sito, ID Wikidata, `fetchedAt`; dal 23/12/2026 anche chi può entrare e quanto costa (`access`, `fee`, `charge`, per i bagni dei livelli) e la posizione, per controllare che sia lo stesso luogo (F1.7). Il punteggio di popolarità arriverà con i consigli (Fase 3) | 30 giorni: **non si aggiornano in automatico** (Nominatim scoraggia le richieste periodiche delle app, 5.6). Dopo 30 giorni si mostrano come "potrebbero essere cambiati" (T4) e si riscaricano quando l'utente sceglie di nuovo il luogo o tocca "Aggiorna da OpenStreetMap", mai due volte nello stesso giorno (deciso il 16/11/2026) |
-| **Ricerca delle destinazioni** (`destinationSearch`) | Per lingua dell'app e testo cercato (maiuscole e spazi in più non contano): i luoghi trovati, anche "nessuno". Gli errori non si salvano. Se la cache non si può scrivere (memoria piena), i luoghi si mostrano lo stesso: vale per tutta la cache | 30 giorni, poi si richiede solo se l'utente cerca di nuovo (F1.1, 24/12/2026) |
+| **Ricerca delle destinazioni** (`destinationSearch`) | Per lingua dell'app e testo cercato (maiuscole e spazi in più non contano): i luoghi trovati, anche "nessuno". Gli errori non si salvano. Se la cache non si può leggere o scrivere (memoria piena, file rovinato), ciò che si scarica si mostra lo stesso e resta noto finché l'app è aperta: vale anche per i dettagli dei luoghi | 30 giorni, poi si richiede solo se l'utente cerca di nuovo (F1.1, 24/12/2026) |
 | **PoiPack** | Luoghi di un'area per i livelli della mappa (bagni, distributori…). **Forse non serve:** i luoghi sono già dentro `MapPack` (F2.8, da confermare all'inizio della Fase 2) | Finché l'utente non la elimina o la aggiorna |
 | **MapPack** | Tile vettoriali di una regione, in un archivio locale (PMTiles o MBTiles) | Come sopra |
 | **FxRate** | Cambio per data e coppia di valute | Per sempre (i cambi storici non cambiano) |

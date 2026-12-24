@@ -46,16 +46,26 @@ void main() {
     expect(again.single.category, 'boundary:administrative');
   });
 
-  test('the places found are given also if they cannot be kept', () async {
-    await db.customStatement(
+  for (final (what, damage) in [
+    (
+      'written',
       'CREATE TRIGGER full BEFORE INSERT ON cache_rows '
-      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-    );
+          "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    ),
+    ('read', 'DROP TABLE cache_rows'),
+  ]) {
+    test('a cache that cannot be $what stops no search, and the same one is '
+        'still asked once', () async {
+      await db.customStatement(damage);
+      final open = lookup();
 
-    final found = await lookup().search('Kyoto', language: 'it');
+      final first = await open.search('Kyoto', language: 'it');
+      final again = await open.search('Kyoto', language: 'it');
 
-    expect(found.single.place.name, 'Kyoto');
-  });
+      expect(again.single.place.toJson(), first.single.place.toJson());
+      expect(transport.requests, hasLength(1));
+    });
+  }
 
   test('spaces inside the text do not make another search', () async {
     await lookup().search('Cinque Terre', language: 'it');

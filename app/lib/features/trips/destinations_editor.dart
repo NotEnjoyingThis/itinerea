@@ -35,9 +35,10 @@ class DestinationsEditor extends ConsumerStatefulWidget {
   /// with a text not added yet.
   final TextEditingController field;
 
-  /// Called with each change. "Restore" calls it also after the editor is
-  /// closed.
-  final ValueChanged<DestinationsEdit> onEdit;
+  /// Called with each change; "Restore" calls it also after the editor is
+  /// closed. True once the change is made, false if it could not be saved or
+  /// there was nothing left to change.
+  final Future<bool> Function(DestinationsEdit edit) onEdit;
 
   @override
   ConsumerState<DestinationsEditor> createState() => _DestinationsEditorState();
@@ -108,8 +109,18 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
     });
   }
 
+  /// Puts [to] in the place of [from]. It changes nothing when [from] is
+  /// gone: removed in the meantime, or never saved.
+  static DestinationsEdit _replace(
+    PlaceSnapshot from,
+    List<PlaceSnapshot> to,
+  ) => (list) {
+    final at = list.indexWhere((item) => identical(item, from));
+    return at < 0 ? list : ([...list]..replaceRange(at, at + 1, to));
+  };
+
   void _add(PlaceSnapshot place) {
-    widget.onEdit((list) => [...list, place]);
+    unawaited(widget.onEdit((list) => [...list, place]));
     widget.field.clear();
     _fieldChanged();
   }
@@ -124,63 +135,70 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
     if (_places == null) return;
     final row = _row;
     if (row == null) return _add(place);
-    DestinationsEdit swap(PlaceSnapshot from, PlaceSnapshot to) =>
-        (list) => [for (final item in list) identical(item, from) ? to : item];
-    widget.onEdit(swap(row, place));
+    final placed = widget.onEdit(_replace(row, [place]));
     setState(_forget);
-    _offerRestore(
-      AppLocalizations.of(context).destinationPlaced(row.name),
-      swap(place, row),
+    unawaited(
+      _offerRestore(
+        placed,
+        AppLocalizations.of(context).destinationPlaced(row.name),
+        _replace(place, [row]),
+      ),
     );
   }
 
   void _remove(int index) {
     final place = widget.destinations[index];
-    widget.onEdit(
-      (list) => [
-        for (final item in list)
-          if (!identical(item, place)) item,
-      ],
-    );
-    _offerRestore(
-      AppLocalizations.of(context).destinationRemoved(place.name),
-      // Still there if it could not be removed.
-      (list) => list.any((item) => identical(item, place))
-          ? list
-          : ([...list]..insert(min(index, list.length), place)),
+    unawaited(
+      _offerRestore(
+        widget.onEdit(_replace(place, const [])),
+        AppLocalizations.of(context).destinationRemoved(place.name),
+        // Never twice: an error may bring the message back meanwhile.
+        (list) => list.any((item) => identical(item, place))
+            ? list
+            : ([...list]..insert(min(index, list.length), place)),
+      ),
     );
   }
 
   void _move(int from, int to) {
     final place = widget.destinations[from];
-    widget.onEdit((list) {
-      final others = [
-        for (final item in list)
-          if (!identical(item, place)) item,
-      ];
-      return others..insert(min(to, others.length), place);
-    });
+    unawaited(
+      widget.onEdit((list) {
+        final others = _replace(place, const [])(list);
+        if (identical(others, list)) return list;
+        return others..insert(min(to, others.length), place);
+      }),
+    );
     // The places found under a row belong to where it was.
     if (identical(_row, place)) setState(_forget);
   }
 
-  void _offerRestore(String message, DestinationsEdit restore) {
+  /// Says [message] once the change is [made], and offers to undo it.
+  Future<void> _offerRestore(
+    Future<bool> made,
+    String message,
+    DestinationsEdit restore,
+  ) async {
     final onEdit = widget.onEdit;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          // It covers the end of the form: it goes away on its own, unless
-          // a screen reader needs the time to reach "Restore".
-          duration: const Duration(seconds: 10),
-          persist: MediaQuery.accessibleNavigationOf(context),
-          action: SnackBarAction(
-            label: AppLocalizations.of(context).actionRestore,
-            onPressed: () => onEdit(restore),
-          ),
-        ),
-      );
+    final messenger = ScaffoldMessenger.of(context);
+    final offer = SnackBar(
+      content: Text(message),
+      // It covers the end of the form: it goes away on its own, unless a
+      // screen reader needs the time to reach "Restore".
+      duration: const Duration(seconds: 10),
+      persist: MediaQuery.accessibleNavigationOf(context),
+      action: SnackBarAction(
+        label: AppLocalizations.of(context).actionRestore,
+        onPressed: () => unawaited(onEdit(restore)),
+      ),
+    );
+    if (!await made) return;
+    messenger.hideCurrentSnackBar();
+    SnackBarClosedReason closed;
+    do {
+      closed = await messenger.showSnackBar(offer).closed;
+      // Removed by an error, which has the screen first: it comes back.
+    } while (closed == SnackBarClosedReason.remove);
   }
 
   /// The search under [row], or under the field: its progress, then the

@@ -157,6 +157,26 @@ void main() {
     return id;
   }
 
+  /// The same page, where the first change stays under way until the disk
+  /// given back answers.
+  Future<Completer<void>> openStuckPage(
+    WidgetTester tester,
+    List<PlaceSnapshot> destinations,
+  ) async {
+    final disk = Completer<void>();
+    await openPage(
+      tester,
+      destinations,
+      overrides: [
+        tripRepositoryProvider.overrideWith(
+          (ref) async =>
+              _StuckOnce(await EntityStore.open(database), disk.future),
+        ),
+      ],
+    );
+    return disk;
+  }
+
   Future<void> write(WidgetTester tester, String text) async {
     await tester.enterText(find.byKey(const Key('destinationName')), text);
     await tester.pump();
@@ -194,6 +214,7 @@ void main() {
       .onPressed;
 
   final noPlace = find.byKey(const Key('placeSuggestion-0'));
+  final notSaved = find.text('The change could not be saved. Try again.');
 
   group('in a new trip', () {
     testWidgets('a place is searched only when asked, then chosen', (
@@ -537,40 +558,99 @@ void main() {
       await tapKey(tester, 'destinationRemove-0');
 
       expect(shown(tester), ['Tokyo', 'Osaka']);
-      expect(
-        find.text('The change could not be saved. Try again.'),
-        findsOneWidget,
-      );
+      expect(notSaved, findsOneWidget);
       expect(find.text('"Tokyo" removed'), findsNothing);
     });
 
-    testWidgets('"Restore" before a removal fails gives no second one', (
-      tester,
-    ) async {
-      final disk = Completer<void>();
-      await openPage(
-        tester,
-        const [_tokyo, _osaka],
-        overrides: [
-          tripRepositoryProvider.overrideWith(
-            (ref) async =>
-                _StuckOnce(await EntityStore.open(database), disk.future),
-          ),
-        ],
-      );
+    testWidgets('"removed" is said only once it is saved', (tester) async {
+      final disk = await openStuckPage(tester, const [_tokyo, _osaka]);
       await tapKey(tester, 'destinationRemove-0');
       expect(shown(tester), ['Osaka']);
-      await tester.tap(find.text('Restore'));
+      expect(find.byType(SnackBar), findsNothing);
+
+      disk.complete();
       await tester.pumpAndSettle();
-      expect(shown(tester), ['Tokyo', 'Osaka']);
+      expect(find.text('"Tokyo" removed'), findsOneWidget);
+      expect(await savedNames(), ['Osaka']);
+    });
+
+    testWidgets('a change that cannot be saved takes "Restore" away from no '
+        'other', (tester) async {
+      final disk = await openStuckPage(tester, const [_tokyo, _aiko, _osaka]);
+      await tapKey(tester, 'destinationRemove-2');
+      await tapKey(tester, 'destinationRemove-0');
+      expect(shown(tester), ['Casa di Aiko']);
 
       disk.completeError(const FileSystemException('disk full'));
       await tester.pumpAndSettle();
+      expect(shown(tester), ['Casa di Aiko', 'Osaka']);
+      // First the error, then what was made after it.
+      expect(notSaved, findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(find.text('"Tokyo" removed'), findsOneWidget);
 
-      expect(tester.takeException(), isNull);
-      expect(shown(tester), ['Tokyo', 'Osaka']);
-      expect(await savedNames(), ['Tokyo', 'Osaka']);
+      // One that fails while "Restore" is there.
+      await database.customStatement(
+        'CREATE TRIGGER broken BEFORE INSERT ON operation_rows '
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      await tapKey(tester, 'destinationRemove-0');
+      expect(notSaved, findsOneWidget);
+      await database.customStatement('DROP TRIGGER broken');
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+
+      expect(shown(tester), ['Tokyo', 'Casa di Aiko', 'Osaka']);
+      expect(await savedNames(), ['Tokyo', 'Casa di Aiko', 'Osaka']);
     });
+
+    for (final (what, then, names) in [
+      (
+        'moved',
+        (WidgetTester tester) async {
+          await tapKey(tester, 'destinationFind-0');
+          await tapKey(tester, 'placeSuggestion-0');
+          await tester.timedDrag(
+            find.byKey(const Key('destinationDrag-0')),
+            const Offset(0, 400),
+            const Duration(milliseconds: 300),
+          );
+          await tester.pumpAndSettle();
+          expect(shown(tester), ['Tokyo', 'Kyoto']);
+        },
+        ['Casa di Aiko', 'Tokyo'],
+      ),
+      (
+        'given a place',
+        (WidgetTester tester) async {
+          await write(tester, 'Nara');
+          await tapKey(tester, 'destinationAddName');
+          await tapKey(tester, 'destinationFind-2');
+          await tapKey(tester, 'placeSuggestion-0');
+          expect(shown(tester), ['Casa di Aiko', 'Tokyo', 'Kyoto']);
+        },
+        ['Casa di Aiko', 'Tokyo'],
+      ),
+    ]) {
+      testWidgets('one that could not be saved, then $what, does not come '
+          'back', (tester) async {
+        final disk = await openStuckPage(tester, const [_aiko, _tokyo]);
+        await then(tester);
+
+        disk.completeError(const FileSystemException('disk full'));
+        await tester.pumpAndSettle();
+        expect(notSaved, findsOneWidget);
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+
+        expect(shown(tester), names);
+        expect(await savedNames(), names);
+        expect(find.byType(SnackBar), findsNothing, reason: 'nothing made');
+      });
+    }
   });
 
   group('a region', () {
@@ -795,6 +875,30 @@ void main() {
         },
       );
     });
+  });
+
+  testWidgets('while a row is searched no other search starts', (tester) async {
+    await openPage(tester, const [_aiko, PlaceSnapshot(name: 'Nara')]);
+    await write(tester, 'kyoto');
+    final answer = holdAnswer();
+    await tester.ensureVisible(find.byKey(const Key('destinationFind-0')));
+    await tester.tap(find.byKey(const Key('destinationFind-0')));
+    await tester.pump();
+
+    VoidCallback? onFind(int index) => tester
+        .widget<TextButton>(find.byKey(Key('destinationFind-$index')))
+        .onPressed;
+    expect(onSearch(tester), isNull);
+    expect([onFind(0), onFind(1)], [null, null]);
+    await tester.showKeyboard(find.byKey(const Key('destinationName')));
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump(const Duration(seconds: 2));
+    expect(transport.requests, hasLength(1));
+
+    answer.complete(jsonAnswer([nominatimKyoto]));
+    await tester.pumpAndSettle();
+    expect(onSearch(tester), isNotNull);
+    expect([onFind(0), onFind(1)], [isNotNull, isNotNull]);
   });
 
   group('the search of a row goes on', () {

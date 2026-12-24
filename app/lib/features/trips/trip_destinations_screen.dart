@@ -29,6 +29,8 @@ class TripDestinationsScreen extends ConsumerStatefulWidget {
 class _TripDestinationsScreenState
     extends ConsumerState<TripDestinationsScreen> {
   final _field = TextEditingController();
+  // When the last error leaves the screen.
+  Future<void>? _error;
 
   @override
   void dispose() {
@@ -45,14 +47,20 @@ class _TripDestinationsScreenState
     final changes = ref.read(provider.notifier);
     final messenger = ScaffoldMessenger.of(context);
 
-    Future<void> change(DestinationsEdit edit) async {
+    Future<bool> change(DestinationsEdit edit) async {
+      final error = _error;
       try {
-        await changes.change(edit);
+        final changed = await changes.change(edit);
+        // The error of a change made before this one is read first.
+        if (!identical(_error, error)) await _error;
+        return changed;
       } on Exception {
-        // In place of "removed", which is no longer true.
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(l10n.changeError)));
+        // It does not wait for "Restore" to go away, which then comes back.
+        messenger.hideCurrentSnackBar(reason: SnackBarClosedReason.remove);
+        _error = messenger
+            .showSnackBar(SnackBar(content: Text(l10n.changeError)))
+            .closed;
+        return false;
       }
     }
 

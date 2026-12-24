@@ -159,7 +159,7 @@ void main() {
       expect(names(stored!.destinations), ['Tokyo', 'Kyoto', 'Osaka']);
     });
 
-    test('undo a change that cannot be saved, not the next ones', () async {
+    test('undo the changes that cannot be saved, not the others', () async {
       final (id, _) = await trip([_at('Tokyo', 35.6), _at('Osaka', 34.6)]);
       final provider = tripDestinationsProvider(id);
       await container.read(provider.future);
@@ -172,15 +172,39 @@ void main() {
         "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
       );
 
-      final removed = destinations.change((list) => list.sublist(1));
-      final added = destinations.change((list) => [...list, _at('Kyoto', 35)]);
-      await expectLater(removed, throwsException);
-      await added;
+      final saved = await Future.wait([
+        for (final change in <DestinationsEdit>[
+          (list) => list.sublist(1),
+          (list) => [...list, _at('Kyoto', 35)],
+          (list) => const [],
+          (list) => list.take(1).toList(),
+          (list) => [...list, _at('Nara', 34.7)],
+        ])
+          destinations.change(change).onError((_, _) => false),
+      ]);
 
-      const expected = ['Tokyo', 'Osaka', 'Kyoto'];
+      expect(saved, [false, true, false, false, true]);
+      const expected = ['Tokyo', 'Osaka', 'Kyoto', 'Nara'];
       expect(names(container.read(provider).requireValue), expected);
       final stored = await container.read(tripProvider(id).future);
       expect(names(stored!.destinations), expected);
+    });
+
+    test('write nothing when there is nothing left to change', () async {
+      final (id, _) = await trip([_at('Tokyo', 35.6)]);
+      final provider = tripDestinationsProvider(id);
+      await container.read(provider.future);
+      final database = await container.read(dataDatabaseProvider.future);
+      Future<int> operations() async =>
+          (await database.select(database.operationRows).get()).length;
+      final before = await operations();
+
+      expect(
+        await container.read(provider.notifier).change((list) => list),
+        isFalse,
+      );
+
+      expect(await operations(), before);
     });
   });
 }
