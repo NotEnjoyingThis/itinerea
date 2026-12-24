@@ -1098,6 +1098,24 @@ void main() {
         expect((await firstLeg()).durationMin, isNull);
       });
 
+      testWidgets('so also after the same minutes in another way, on $device', (
+        tester,
+      ) async {
+        await createTrip();
+        await enterDuration();
+        await openTrip(tester, size: size);
+        await tapKey(tester, legKey(0, 1));
+        await touch(tester, 'legHours');
+        expect(textOf(tester, 'legHours'), '0');
+        await tester.enterText(find.byKey(const Key('legHours')), '');
+
+        await tapKey(tester, 'legMode-bus');
+        expect(textOf(tester, 'legMinutes'), isEmpty);
+        await tapKey(tester, 'closeLegDetail');
+
+        expect((await firstLeg()).durationMin, isNull);
+      });
+
       testWidgets('the hours that arrive from OpenStreetMap, on $device', (
         tester,
       ) async {
@@ -2178,8 +2196,11 @@ void main() {
       await tester.tap(find.text('Number of days only'));
       await tester.pumpAndSettle();
       await tapKey(tester, 'newTripNext');
+      await touch(tester, 'tripDeparture');
+      expect(tester.testTextInput.isVisible, isTrue);
       final answer = disk.answer = Completer<void>();
       await tapKey(tester, 'newTripCreate');
+      expect(tester.testTextInput.isVisible, isFalse);
 
       await expectClosed(
         tester,

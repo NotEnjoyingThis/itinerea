@@ -114,6 +114,8 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
           : TimezoneSource.user,
       currency: _deviceCurrency(),
     );
+    // The keyboard goes: what is written from now on would be lost.
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _saving = true);
     try {
       final repository = await ref.read(tripRepositoryProvider.future);
