@@ -40,8 +40,8 @@ class TripSummary {
   /// First day, or null if the dates are not decided yet.
   final LocalDate? startDate;
 
-  /// Names of the destinations.
-  final List<String> destinations;
+  /// The destinations, in order: places found by the search, or only names.
+  final List<PlaceSnapshot> destinations;
 
   /// IANA time zone of the trip.
   final String? timezone;
@@ -146,8 +146,7 @@ class TripRepository {
           'endDate': draft.endDate?.toIso(),
           'dayCount': draft.dayCount,
           'destinations': [
-            for (final name in draft.destinations)
-              if (place(name) case final destination?) destination.toJson(),
+            for (final destination in draft.destinations) destination.toJson(),
           ],
           'departurePlace': place(draft.departure)?.toJson(),
           'returnPlace': place(draft.returnPlace)?.toJson(),
@@ -420,6 +419,15 @@ class TripRepository {
   Future<void> setRouteProfile(EntityId tripId, RouteProfile profile) =>
       _store.set(tripId, {'defaultRouteProfile': profile.toJson()});
 
+  /// Sets the destinations of a trip (F1.1). Only them: its stops, days,
+  /// routes and time zone stay as they are.
+  Future<void> setDestinations(
+    EntityId tripId,
+    List<PlaceSnapshot> destinations,
+  ) => _store.set(tripId, {
+    'destinations': [for (final place in destinations) place.toJson()],
+  });
+
   /// Sets by hand the time zone of one day.
   Future<void> setDayTimezone(EntityId dayId, String timezone) => _store.set(
     dayId,
@@ -500,8 +508,7 @@ class TripRepository {
     startDate: _date(trip.fields['startDate']),
     destinations: [
       if (trip.fields['destinations'] case final List<Object?> places)
-        for (final place in places)
-          if (place case {'name': final String name}) name,
+        for (final place in places) ?_destination(place),
     ],
     timezone: switch (trip.fields['timezone']) {
       final String zone => zone,
@@ -516,6 +523,20 @@ class TripRepository {
       _ => 'EUR',
     },
   );
+
+  /// A destination as it was saved. One that cannot be read never hides the
+  /// trip: it shows its name, and the rest is written back as it was.
+  static PlaceSnapshot? _destination(Object? value) {
+    if (value case {'name': final String name}) {
+      final json = value.cast<String, Object?>();
+      try {
+        return PlaceSnapshot.fromJson(json);
+      } on FormatException {
+        return PlaceSnapshot(name: name, unknown: {...json}..remove('name'));
+      }
+    }
+    return null;
+  }
 
   static LocalDate? _date(Object? value) =>
       value is String ? LocalDate.parse(value) : null;

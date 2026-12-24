@@ -316,6 +316,74 @@ void main() {
     expect(trip.links.opened.toSet(), hasLength(1));
   });
 
+  // Not one of the flows FL1-FL9: PRD 7.5 counts what the destinations add
+  // to the creation of a trip, after the tap on their field.
+  group('destinations of a new trip (F1.1)', () {
+    Future<_Taps> openField(WidgetTester tester) async {
+      await openDay(tester);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'newTrip');
+      await tapKey(tester, 'newTripNext');
+      await tester.enterText(find.byKey(const Key('tripName')), 'Giappone');
+      await tester.ensureVisible(find.text('Number of days only'));
+      await tester.tap(find.text('Number of days only'));
+      await tester.pumpAndSettle();
+      return _Taps(tester);
+    }
+
+    Future<void> expectSaved(WidgetTester tester, List<String> names) async {
+      await tapKey(tester, 'newTripNext');
+      await tapKey(tester, 'newTripCreate');
+      final trips = await TripRepository(await EntityStore.open(database))
+          .trips();
+      final trip = trips.firstWhere((trip) => trip.name == 'Giappone');
+      expect([for (final place in trip.destinations) place.name], names);
+    }
+
+    testWidgets('only a name: no tap, one for each more', (tester) async {
+      final taps = await openField(tester);
+      await taps.type('destinationName', 'Tokyo');
+      await taps.key('destinationAddName');
+      await taps.type('destinationName', 'Kyoto');
+
+      expect(taps.count, 1);
+      await expectSaved(tester, ['Tokyo', 'Kyoto']);
+    });
+
+    testWidgets('a place: 1 tap with the key of the keyboard', (tester) async {
+      final taps = await openField(tester);
+      await taps.type('destinationName', 'kyoto');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await taps.key('placeSuggestion-0');
+
+      expect(taps.count, 1);
+      await expectSaved(tester, ['Kyoto']);
+    });
+
+    testWidgets('a place: 2 taps with "Search"', (tester) async {
+      final taps = await openField(tester);
+      await taps.type('destinationName', 'kyoto');
+      await taps.key('destinationSearch');
+      await taps.key('placeSuggestion-0');
+
+      expect(taps.count, 2);
+      await expectSaved(tester, ['Kyoto']);
+    });
+
+    testWidgets('the place of a name in the list: 2 taps', (tester) async {
+      final taps = await openField(tester);
+      await taps.type('destinationName', 'kyoto');
+      await tapKey(tester, 'destinationAddName');
+      await taps.key('destinationFind-0');
+      await taps.key('placeSuggestion-0');
+
+      expect(taps.count, 2);
+      await expectSaved(tester, ['Kyoto']);
+    });
+  });
+
   group('flows of later milestones', () {
     for (final (flow, milestone) in [
       ('FL3: record an expense, 3 taps', 'M5 – F1.10'),

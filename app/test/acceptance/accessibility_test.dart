@@ -30,6 +30,7 @@ import 'package:itinerea/features/routes/leg_panel.dart';
 import 'package:itinerea/features/routes/leg_plans_sheet.dart';
 import 'package:itinerea/features/routes/route_preferences.dart';
 import 'package:itinerea/features/settings/settings_screen.dart';
+import 'package:itinerea/features/trips/trip_destinations_screen.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/features/trips/trip_screen.dart';
@@ -350,6 +351,33 @@ void main() {
     expect(find.byType(StopDetailPanel), findsOneWidget);
   }
 
+  /// Two destinations of a trip, a place and only a name, and below them the
+  /// places found by another search (F1.1).
+  Future<void> addDestinations(WidgetTester tester) async {
+    Future<void> write(String text) async {
+      await tester.enterText(find.byKey(const Key('destinationName')), text);
+      await tester.pumpAndSettle();
+    }
+
+    await write('kyoto');
+    await tapKey(tester, 'destinationSearch');
+    await tapKey(tester, 'placeSuggestion-0');
+    await write('Casa di Aiko');
+    await tapKey(tester, 'destinationAddName');
+    await write('kyoto');
+    await tapKey(tester, 'destinationSearch');
+    expect(find.byKey(const Key('destinationDrag-1')), findsOneWidget);
+    expect(find.byKey(const Key('placeSearchAttribution')), findsOneWidget);
+  }
+
+  Future<void> openDestinations(WidgetTester tester) async {
+    await openTrip(tester);
+    await tapKey(tester, 'tripMenu');
+    await tapKey(tester, 'tripDestinations');
+    expect(find.byType(TripDestinationsScreen), findsOneWidget);
+    await addDestinations(tester);
+  }
+
   /// How to reach each screen and sheet of M3 from the home.
   final scenes = <String, Future<void> Function(WidgetTester tester)>{
     'home': (tester) async {},
@@ -373,6 +401,20 @@ void main() {
       await tapKey(tester, 'newTrip');
       await tapKey(tester, 'newTripNext');
       expect(find.byKey(const Key('tripName')), findsOneWidget);
+    },
+    'new trip, step 2 with destinations': (tester) async {
+      await tapKey(tester, 'newTrip');
+      await tapKey(tester, 'newTripNext');
+      await addDestinations(tester);
+      // From the top: no field is cut by the edge of the list.
+      await tester.ensureVisible(find.text('Passo 2 di 3'));
+      await tester.pumpAndSettle();
+    },
+    'destinations of a trip': openDestinations,
+    'place of a destination': (tester) async {
+      await openDestinations(tester);
+      await tapKey(tester, 'destinationFind-1');
+      expect(find.byKey(const Key('placeSearchAttribution')), findsOneWidget);
     },
     'new trip, step 3': (tester) async {
       await tapKey(tester, 'newTrip');

@@ -18,6 +18,11 @@
 //    start date later gives each day its date without losing stops":
 //    test/features/day/trip_screen_test.dart ("dates given later…") and
 //    test/features/trips/trip_repository_test.dart.
+//
+// The destinations chosen with a search (M4) have no criterion of their own
+// in the PRD: test/features/trips/destinations_test.dart checks their
+// requirements, test/features/trips/stop_search_start_test.dart where the
+// search of a stop starts from, and flows_test.dart counts the taps.
 
 import 'package:flutter_test/flutter_test.dart';
 

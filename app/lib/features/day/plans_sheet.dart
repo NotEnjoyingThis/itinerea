@@ -58,7 +58,6 @@ class PlansSheet extends ConsumerWidget {
     // The stop of the plan in use, as the day shows it now.
     final current =
         dayStops.where((other) => other.slotId == slotId).firstOrNull ?? stop;
-    final near = lastPosition(dayStops);
     final language = Localizations.localeOf(context).languageCode;
     // Taken now: the actions go on after the sheet is closed.
     final messenger = ScaffoldMessenger.of(context);
@@ -156,7 +155,8 @@ class PlansSheet extends ConsumerWidget {
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (_) => AddStopSheet(title: l10n.planAdd, near: near),
+        builder: (_) =>
+            AddStopSheet(tripId: tripId, dayId: dayId, title: l10n.planAdd),
       );
       if (choice == null) return;
       await (await stops()).addPlan(

@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/models/place.dart';
 import '../../core/models/trip.dart';
 import '../../core/theme/window_size.dart';
 import '../../core/time/timezones.dart';
 import '../../l10n/generated/app_localizations.dart';
+import 'destinations_editor.dart';
 import 'timezone_picker_screen.dart';
 import 'trip_dates_editor.dart';
 import 'trip_list.dart';
@@ -21,8 +23,6 @@ import 'trip_screen.dart';
 /// 1. itinerary or roadtrip; 2. name, destinations, dates or only a number of
 /// days; 3. where the trip starts and ends, and its time zone.
 // TODO(M5 F1.9): the outbound and return flight or train, in step 3.
-// TODO(M4 F1.1): destinations picked from the place search instead of typed
-// names (decided on 16/11/2026).
 class NewTripScreen extends ConsumerStatefulWidget {
   /// Creates the "new trip" steps.
   const NewTripScreen({super.key});
@@ -42,7 +42,8 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
   SegmentType _type = SegmentType.itinerary;
   VehicleKind _vehicle = VehicleKind.car;
   final _name = TextEditingController();
-  final _destinations = TextEditingController();
+  List<PlaceSnapshot> _destinations = const [];
+  final _destinationName = TextEditingController();
   TripDates _dates = const TripDates();
   final _departure = TextEditingController();
   final _return = TextEditingController();
@@ -52,7 +53,7 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
   @override
   void dispose() {
     _name.dispose();
-    _destinations.dispose();
+    _destinationName.dispose();
     _departure.dispose();
     _return.dispose();
     super.dispose();
@@ -65,6 +66,13 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
     if (_step == 1) {
       setState(() => _triedToLeaveDetails = true);
       if (!_detailsValid) return;
+      // A name still in the field is a destination too, searched or not:
+      // going on never waits for the search.
+      final name = _destinationName.text.trim();
+      if (name.isNotEmpty) {
+        _destinations = [..._destinations, PlaceSnapshot(name: name)];
+        _destinationName.clear();
+      }
     }
     setState(() => _step++);
   }
@@ -86,7 +94,7 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
       type: _type,
       vehicleKind: _type == SegmentType.roadtrip ? _vehicle : null,
       name: _name.text,
-      destinations: _destinations.text.split(','),
+      destinations: _destinations,
       startDate: _dates.startDate,
       dayCount: _dates.length,
       departure: _departure.text,
@@ -153,26 +161,31 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
         child: Column(
           children: [
             Expanded(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(margin, 24, margin, 24),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 520),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          l10n.newTripStep(_step + 1, _steps),
-                          style: theme.textTheme.labelSmall,
+              // Messages of its own: "Restore" must not cover "Next".
+              child: ScaffoldMessenger(
+                child: Scaffold(
+                  body: Align(
+                    alignment: Alignment.topCenter,
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(margin, 24, margin, 24),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 520),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              l10n.newTripStep(_step + 1, _steps),
+                              style: theme.textTheme.labelSmall,
+                            ),
+                            const SizedBox(height: 8),
+                            ...switch (_step) {
+                              0 => _kindStep(l10n, theme),
+                              1 => _detailsStep(l10n, theme),
+                              _ => _placesStep(l10n, theme, deviceTimezone),
+                            },
+                          ],
                         ),
-                        const SizedBox(height: 8),
-                        ...switch (_step) {
-                          0 => _kindStep(l10n, theme),
-                          1 => _detailsStep(l10n, theme),
-                          _ => _placesStep(l10n, theme, deviceTimezone),
-                        },
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -282,16 +295,17 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
         onChanged: (_) => setState(() {}),
       ),
       const SizedBox(height: 16),
-      TextField(
-        key: const Key('tripDestinations'),
-        controller: _destinations,
-        textCapitalization: TextCapitalization.words,
-        decoration: InputDecoration(
-          labelText: l10n.tripDestinations,
-          hintText: l10n.tripDestinationsHint,
-          helperText: l10n.tripOptionalHint,
-          border: const OutlineInputBorder(),
-        ),
+      Semantics(
+        header: true,
+        child: Text(l10n.tripDestinations, style: theme.textTheme.titleSmall),
+      ),
+      const SizedBox(height: 8),
+      DestinationsEditor(
+        destinations: _destinations,
+        field: _destinationName,
+        onEdit: (edit) {
+          if (mounted) setState(() => _destinations = edit(_destinations));
+        },
       ),
       const SizedBox(height: 24),
       TripDatesEditor(

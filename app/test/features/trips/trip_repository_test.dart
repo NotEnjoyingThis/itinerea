@@ -6,6 +6,7 @@ import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/entity_kinds.dart';
 import 'package:itinerea/core/models/ids.dart';
+import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/route.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
@@ -38,7 +39,14 @@ void main() {
     type: type,
     vehicleKind: vehicleKind,
     name: name,
-    destinations: const ['Firenze', ' Siena ', ''],
+    destinations: const [
+      PlaceSnapshot(
+        name: 'Firenze',
+        coordinates: Coordinates(lat: 43.7697955, lon: 11.2556404),
+        extentKm: 9,
+      ),
+      PlaceSnapshot(name: 'Siena'),
+    ],
     dayCount: dayCount,
     startDate: startDate,
     departure: 'Milano',
@@ -91,6 +99,93 @@ void main() {
     ];
   }
 
+  group('destinations (F1.1)', () {
+    // As the app wrote them before they came from a search.
+    Future<EntityId> oldTrip(List<Object?> destinations) async {
+      final id = await repository.createTrip(draft());
+      await store.set(id, {'destinations': destinations});
+      return id;
+    }
+
+    test('of a trip made before this change stay names, in order', () async {
+      final id = await oldTrip([
+        {'name': 'Firenze'},
+        {'name': 'Siena'},
+      ]);
+
+      final places = (await repository.trip(id))!.destinations;
+
+      expect(places.map((place) => place.toJson()), [
+        {'name': 'Firenze'},
+        {'name': 'Siena'},
+      ]);
+    });
+
+    test('one that cannot be read shows its name and loses nothing', () async {
+      const strange = {
+        'name': 'Kyoto',
+        'coordinates': 'somewhere',
+        'extentKm': 'wide',
+      };
+      final id = await oldTrip([
+        strange,
+        {'coordinates': <String, Object?>{}},
+        'text',
+        {'name': 'Siena'},
+      ]);
+
+      final places = (await repository.trip(id))!.destinations;
+
+      expect(places.map((place) => place.name), ['Kyoto', 'Siena']);
+      expect(places.first.coordinates, isNull);
+      expect(places.first.toJson(), strange, reason: 'written back as it was');
+      expect((await repository.trips()).single.name, 'Toscana in moto');
+    });
+
+    test('changing them writes that field and nothing else', () async {
+      final id = await repository.createTrip(
+        draft(startDate: start, type: SegmentType.itinerary),
+      );
+      final day = (await repository.days(id)).first;
+      await addStop(id, day, 'Uffizi');
+      Future<Map<String, Object?>> everything() async => {
+        for (final kind in const [
+          EntityKinds.trip,
+          EntityKinds.participant,
+          EntityKinds.segment,
+          EntityKinds.day,
+          EntityKinds.stopSlot,
+          EntityKinds.stop,
+          EntityKinds.legSlot,
+          EntityKinds.leg,
+          EntityKinds.profile,
+        ])
+          for (final entity in await store.list(kind))
+            entity.id.value: {...entity.fields}
+              ..removeWhere(
+                (field, _) => entity.id == id && field == 'destinations',
+              ),
+      };
+      final before = await everything();
+      final sent = (await store.pendingOperations()).length;
+
+      await repository.setDestinations(id, const [
+        PlaceSnapshot(name: 'Sardegna', extentKm: 137),
+      ]);
+
+      expect(await everything(), before);
+      final trip = (await repository.trip(id))!;
+      expect(trip.destinations.single.toJson(), {
+        'name': 'Sardegna',
+        'extentKm': 137,
+      });
+      expect(await store.pendingOperations(), hasLength(sent + 1));
+
+      await repository.setDestinations(id, const []);
+      expect((await repository.trip(id))!.destinations, isEmpty);
+    });
+  });
+
   group('creating a trip (F1.1)', () {
     test('creates the trip with its days, one segment and its owner', () async {
       final id = await repository.createTrip(
@@ -107,7 +202,13 @@ void main() {
       final owners = await store.list(EntityKinds.participant, tripId: id);
 
       expect(trip.name, 'Toscana in moto');
-      expect(trip.destinations, ['Firenze', 'Siena']);
+      expect(trip.destinations.map((place) => place.name), [
+        'Firenze',
+        'Siena',
+      ]);
+      expect(trip.destinations.first.coordinates!.lat, 43.7697955);
+      expect(trip.destinations.first.extentKm, 9);
+      expect(trip.destinations.last.coordinates, isNull);
       expect(trip.startDate, start);
       expect(trip.endDate, LocalDate(2026, 3, 15));
       expect(days.map((day) => (day.index, day.date)), [

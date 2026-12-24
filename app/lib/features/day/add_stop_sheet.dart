@@ -5,16 +5,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
 import '../../core/net/http_transport.dart';
 import '../../core/providers/service_providers.dart';
 import '../../l10n/generated/app_localizations.dart';
-import 'stop_repository.dart';
-
-/// Position of the last of [stops] that has one: the search prefers places
-/// near it.
-Coordinates? lastPosition(Iterable<DayStop> stops) =>
-    [for (final stop in stops) ?stop.place?.coordinates].lastOrNull;
+import '../trips/trip_providers.dart';
 
 /// What the user chose in the sheet that adds a stop.
 class NewStop {
@@ -83,6 +79,115 @@ IconData placeIcon(String? category) {
   };
 }
 
+/// What a search of places gave (F1.1, F1.2): the places, one tap each, with
+/// the attribution of OpenStreetMap (PRD 5.5), or a sentence that says why
+/// there are none.
+class PlaceResults extends StatelessWidget {
+  /// Creates the results of a search.
+  const PlaceResults({
+    required this.places,
+    required this.onPicked,
+    this.failure,
+    this.onRetry,
+    super.key,
+  });
+
+  /// The places found; null while nothing has been searched.
+  final List<PlaceSuggestion>? places;
+
+  /// Why the service gave no answer; null if it did.
+  final ServiceFailureKind? failure;
+
+  /// Called with the place the user taps.
+  final ValueChanged<PlaceSuggestion> onPicked;
+
+  /// Searches again after a failure; null without a button of its own.
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final found = places ?? const [];
+    final message = switch (failure) {
+      ServiceFailureKind.noConnection => l10n.placeSearchOffline,
+      ServiceFailureKind.busy => l10n.placeSearchBusy,
+      ServiceFailureKind.badResponse => l10n.placeSearchFailed,
+      null when places != null && found.isEmpty => l10n.placeSearchNoResults,
+      null => null,
+    };
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (message != null)
+          Semantics(
+            liveRegion: true,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      message,
+                      key: const Key('placeSearchMessage'),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  if (failure != null && onRetry != null)
+                    TextButton(
+                      key: const Key('placeSearchRetry'),
+                      onPressed: onRetry,
+                      child: Text(l10n.retry),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        for (final (index, suggestion) in found.indexed)
+          ListTile(
+            key: Key('placeSuggestion-$index'),
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(placeIcon(suggestion.category)),
+            title: Text(
+              suggestion.place.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: switch (suggestion.place.address) {
+              final String address => Text(
+                address,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              null => null,
+            },
+            onTap: () => onPicked(suggestion),
+          ),
+        if (found.isNotEmpty)
+          // Screen readers hear how many places there are when they appear.
+          Semantics(
+            container: true,
+            liveRegion: true,
+            label: l10n.placesFound(found.length),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                l10n.osmAttribution,
+                key: const Key('placeSearchAttribution'),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// The sheet that adds a stop (F1.2, flow FL1). While the user types, the
 /// places found appear below the field and one tap adds the place; the text
 /// alone adds a free stop, also offline.
@@ -93,12 +198,24 @@ IconData placeIcon(String? category) {
 /// With [name] the same sheet finds the place of a stop that has none
 /// ("Find the place", F1.2): it searches the name at once and offers only
 /// places.
+///
+/// The search prefers the places near the day, or near the destination of
+/// the trip while there are no stops ([stopSearchStartProvider]).
 class AddStopSheet extends ConsumerStatefulWidget {
-  /// Creates the sheet; [near] steers the search towards the day.
-  const AddStopSheet({this.near, this.name, this.title, super.key});
+  /// Creates the sheet for a stop of the day [dayId].
+  const AddStopSheet({
+    required this.tripId,
+    required this.dayId,
+    this.name,
+    this.title,
+    super.key,
+  });
 
-  /// Where the day takes place, to find nearby places first.
-  final Coordinates? near;
+  /// Trip of the stop.
+  final EntityId tripId;
+
+  /// Day of the stop.
+  final EntityId dayId;
 
   /// Title of the sheet; by default it says what the sheet does.
   final String? title;
@@ -174,11 +291,18 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
     List<PlaceSuggestion> places = const [];
     ServiceFailureKind? failure;
     try {
-      places = await ref
-          .read(placeSearchProvider)
-          .search(query, language: language, near: widget.near);
+      final service = ref.read(placeSearchProvider);
+      final day = (tripId: widget.tripId, dayId: widget.dayId);
+      places = await service.search(
+        query,
+        language: language,
+        near: await ref.read(stopSearchStartProvider(day).future),
+      );
     } on ServiceFailure catch (error) {
       failure = error.kind;
+    } on Exception {
+      // The data of the trip could not be read: the search must not hang.
+      failure = ServiceFailureKind.badResponse;
     }
     if (!mounted || search != _search) return;
     setState(() {
@@ -200,14 +324,6 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final query = _text.text.trim();
-    final message = switch (_failure) {
-      ServiceFailureKind.noConnection => l10n.placeSearchOffline,
-      ServiceFailureKind.busy => l10n.placeSearchBusy,
-      ServiceFailureKind.badResponse => l10n.placeSearchFailed,
-      null when _searched != null && _places.isEmpty =>
-        l10n.placeSearchNoResults,
-      null => null,
-    };
     return Padding(
       // Stay above the keyboard.
       padding: EdgeInsets.fromLTRB(
@@ -266,64 +382,13 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
               shrinkWrap: true,
               padding: EdgeInsets.zero,
               children: [
-                if (message != null)
-                  Semantics(
-                    liveRegion: true,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              message,
-                              key: const Key('placeSearchMessage'),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                          if (_failure != null && _searched != null)
-                            TextButton(
-                              key: const Key('placeSearchRetry'),
-                              onPressed: () => _find(_searched!),
-                              child: Text(l10n.retry),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                for (final (index, suggestion) in _places.indexed)
-                  ListTile(
-                    key: Key('placeSuggestion-$index'),
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(placeIcon(suggestion.category)),
-                    title: Text(
-                      suggestion.place.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: switch (suggestion.place.address) {
-                      final String address => Text(
-                        address,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      null => null,
-                    },
-                    onTap: () =>
-                        Navigator.of(context).pop(NewStop.at(suggestion.place)),
-                  ),
-                if (_places.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      l10n.osmAttribution,
-                      key: const Key('placeSearchAttribution'),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
+                PlaceResults(
+                  places: _searched == null ? null : _places,
+                  failure: _failure,
+                  onRetry: _searched == null ? null : () => _find(_searched!),
+                  onPicked: (suggestion) =>
+                      Navigator.of(context).pop(NewStop.at(suggestion.place)),
+                ),
               ],
             ),
           ),

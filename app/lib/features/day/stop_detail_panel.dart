@@ -143,7 +143,7 @@ class StopDetailPanel extends ConsumerWidget {
         isScrollControlled: true,
         useSafeArea: true,
         builder: (_) =>
-            AddStopSheet(name: stop.name, near: lastPosition(dayStops)),
+            AddStopSheet(tripId: tripId, dayId: dayId, name: stop.name),
       ))?.place;
       if (place == null) return;
       await change((stops) => stops.setPlace(stop.stopId, place));

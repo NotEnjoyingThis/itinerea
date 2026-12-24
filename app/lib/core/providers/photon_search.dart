@@ -30,6 +30,10 @@ class PhotonPlaceSearch implements PlaceSearchProvider {
   /// Most suggestions asked for.
   static const int resultLimit = 6;
 
+  /// Beyond this extent in kilometres the start of a search is an area, such
+  /// as a region or a country, and no longer a point such as a city (F1.1).
+  static const int areaExtentKm = 50;
+
   /// Languages the public instance knows besides the local names: an
   /// Italian request is refused (checked on 16/11/2026, PRD 5.6).
   static const Set<String> supportedLanguages = {'de', 'en', 'fr'};
@@ -55,16 +59,18 @@ class PhotonPlaceSearch implements PlaceSearchProvider {
   Future<List<PlaceSuggestion>> search(
     String query, {
     required String language,
-    Coordinates? near,
+    PlaceSnapshot? near,
   }) async {
     final text = query.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (text.length < minimumLength) return const [];
     final lang = supportedLanguages.contains(language) ? language : 'default';
     // The position only steers the results: about one kilometre is enough
     // (PRD 13.1), and the same area gives the same request.
-    final lat = near == null ? null : _round(near.lat);
-    final lon = near == null ? null : _round(near.lon);
-    final key = '$lang|$lat|$lon|${text.toLowerCase()}';
+    final centre = near?.coordinates;
+    final lat = centre == null ? null : _round(centre.lat);
+    final lon = centre == null ? null : _round(centre.lon);
+    final area = (near?.extentKm ?? 0) > areaExtentKm;
+    final key = '$lang|$lat|$lon|$area|${text.toLowerCase()}';
     final known = _recent.remove(key);
     if (known != null) return _recent[key] = known;
 
@@ -81,6 +87,10 @@ class PhotonPlaceSearch implements PlaceSearchProvider {
               // Without it, a café called "Uffizi" in Melbourne comes before
               // the museum in Florence (checked on 16/11/2026).
               'location_bias_scale': '0.1',
+              // About 250 km around, instead of a few: from the centre of
+              // Japan "Kinkaku-ji" finds the one in Kyoto and no longer
+              // one in Brazil (checked on 23/12/2026).
+              if (area) 'zoom': '8',
             },
           },
         );

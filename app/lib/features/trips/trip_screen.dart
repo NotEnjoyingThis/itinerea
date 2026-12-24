@@ -20,6 +20,7 @@ import '../routes/leg_panel.dart';
 import '../routes/route_preferences.dart';
 import 'edit_dates_screen.dart';
 import 'timezone_picker_screen.dart';
+import 'trip_destinations_screen.dart';
 import 'trip_list.dart';
 import 'trip_plan.dart';
 import 'trip_providers.dart';
@@ -372,6 +373,15 @@ class _TripScreenState extends ConsumerState<TripScreen> {
                   ),
                 ),
                 child: Text(l10n.tripEditDates),
+              ),
+              PopupMenuItem(
+                key: const Key('tripDestinations'),
+                value: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => TripDestinationsScreen(tripId: _tripId),
+                  ),
+                ),
+                child: Text(l10n.tripDestinations),
               ),
               PopupMenuItem(
                 key: const Key('tripChangeTimezone'),

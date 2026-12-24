@@ -4,6 +4,7 @@
 // or from a number of days, and how a trip is split into segments.
 
 import '../../core/models/ids.dart';
+import '../../core/models/place.dart';
 import '../../core/models/time.dart';
 import '../../core/models/trip.dart';
 
@@ -21,6 +22,12 @@ enum TripDraftProblem {
   /// A roadtrip without a kind of vehicle.
   missingVehicle,
 }
+
+/// A change to the destinations of a trip: takes the list as it is when the
+/// change is made, and gives the new one.
+typedef DestinationsEdit = List<PlaceSnapshot> Function(
+  List<PlaceSnapshot> destinations,
+);
 
 /// The data collected by the "New trip" steps, before the trip exists.
 class TripDraft {
@@ -51,8 +58,8 @@ class TripDraft {
   /// Name of the trip.
   final String name;
 
-  /// Names of the destinations, as typed.
-  final List<String> destinations;
+  /// The destinations: places found by the search, or only names.
+  final List<PlaceSnapshot> destinations;
 
   /// First day, or null if the dates are not decided yet.
   final LocalDate? startDate;

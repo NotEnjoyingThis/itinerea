@@ -53,10 +53,11 @@ void main() {
 
       // Step 2: name and number of days.
       await tester.enterText(find.byKey(const Key('tripName')), 'Giappone');
-      await tester.enterText(
-        find.byKey(const Key('tripDestinations')),
-        'Tokyo, Kyoto',
-      );
+      await tester.enterText(find.byKey(const Key('destinationName')), 'Tokyo');
+      await tester.pump();
+      await tapKey(tester, 'destinationAddName');
+      await tester.enterText(find.byKey(const Key('destinationName')), 'Kyoto');
+      await tester.ensureVisible(find.text('Number of days only'));
       await tester.tap(find.text('Number of days only'));
       await tester.pumpAndSettle();
       await tapKey(tester, 'moreDays');
@@ -315,6 +316,7 @@ void main() {
       await tapKey(tester, 'newTripNext');
       await tester.enterText(find.byKey(const Key('tripName')), 'Toscana');
       expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('Solo i giorni'));
       await tester.tap(find.text('Solo i giorni'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

@@ -67,13 +67,54 @@ void main() {
     await photon().search(
       'Duomo',
       language: 'en',
-      near: const Coordinates(lat: 43.771234, lon: 11.256789),
+      near: const PlaceSnapshot(
+        name: 'Hotel',
+        coordinates: Coordinates(lat: 43.771234, lon: 11.256789),
+      ),
     );
 
     final query = transport.requests.single.queryParameters;
     expect(query['lat'], '43.77');
     expect(query['lon'], '11.26');
     expect(query['location_bias_scale'], '0.1');
+    expect(query, isNot(contains('zoom')));
+  });
+
+  test('around a place over 50 km wide it looks farther away', () async {
+    final search = photon();
+    PlaceSnapshot area(int? km) => PlaceSnapshot(
+      name: 'Sardegna',
+      coordinates: const Coordinates(lat: 40.0912813, lon: 9.0305773),
+      extentKm: km,
+    );
+
+    for (final km in [null, 50, 51, 500]) {
+      await search.search('Museo', language: 'en', near: area(km));
+    }
+
+    // Two requests, not four: the width in kilometres is not sent.
+    expect(
+      [for (final uri in transport.requests) uri.queryParameters['zoom']],
+      [null, '8'],
+    );
+    final wide = transport.requests.last.queryParameters;
+    expect(wide['lat'], '40.09');
+    expect(wide['lon'], '9.03');
+    expect(wide['location_bias_scale'], '0.1');
+  });
+
+  test('a start without a position is no start', () async {
+    await photon().search(
+      'Museo',
+      language: 'en',
+      near: const PlaceSnapshot(name: 'Casa di Aiko', extentKm: 500),
+    );
+
+    expect(transport.requests.single.queryParameters.keys, [
+      'q',
+      'limit',
+      'lang',
+    ]);
   });
 
   test('fewer than three letters are not searched', () async {

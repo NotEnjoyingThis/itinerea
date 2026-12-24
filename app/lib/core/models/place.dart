@@ -64,6 +64,7 @@ class PlaceSnapshot {
   const PlaceSnapshot({
     required this.name,
     this.coordinates,
+    this.extentKm,
     this.address,
     this.osmId,
     this.wikidataId,
@@ -86,6 +87,7 @@ class PlaceSnapshot {
         ),
         null => null,
       },
+      extentKm: object.readOptional<int>(_extentKm),
       address: object.readOptional<String>(_address),
       osmId: object.readOptional<String>(_osmId),
       wikidataId: object.readOptional<String>(_wikidataId),
@@ -95,6 +97,7 @@ class PlaceSnapshot {
       unknown: object.unknownExcept(const {
         _name,
         _coordinates,
+        _extentKm,
         _address,
         _osmId,
         _wikidataId,
@@ -107,6 +110,7 @@ class PlaceSnapshot {
 
   static const String _name = 'name';
   static const String _coordinates = 'coordinates';
+  static const String _extentKm = 'extentKm';
   static const String _address = 'address';
   static const String _osmId = 'osmId';
   static const String _wikidataId = 'wikidataId';
@@ -124,6 +128,12 @@ class PlaceSnapshot {
   /// Position of the place; null for a place the user only typed the name
   /// of, without picking it from a search.
   final Coordinates? coordinates;
+
+  /// How far the place reaches from [coordinates], in whole kilometres; 500
+  /// means "500 or more". Only the destinations of a trip have it, when they
+  /// come from the search (F1.1): a region or a country gives the area where
+  /// to search the stops. Null for a point: a stop never has it.
+  final int? extentKm;
 
   /// Postal address, if known.
   final String? address;
@@ -163,6 +173,7 @@ class PlaceSnapshot {
     return PlaceSnapshot(
       name: name ?? this.name,
       coordinates: coordinates,
+      extentKm: extentKm,
       address: pick(address, this.address),
       osmId: osmId,
       wikidataId: pick(wikidataId, this.wikidataId),
@@ -178,6 +189,7 @@ class PlaceSnapshot {
     ...unknown,
     _name: name,
     if (coordinates != null) _coordinates: coordinates!.toJson(),
+    if (extentKm != null) _extentKm: extentKm,
     if (address != null) _address: address,
     if (osmId != null) _osmId: osmId,
     if (wikidataId != null) _wikidataId: wikidataId,
@@ -187,7 +199,8 @@ class PlaceSnapshot {
   };
 }
 
-/// A place offered while the user types the name of a stop (F1.2).
+/// A place found by a search: while the user types the name of a stop
+/// (F1.2), or when they search a destination of the trip (F1.1).
 class PlaceSuggestion {
   /// Creates a suggestion.
   const PlaceSuggestion({required this.place, this.category});
