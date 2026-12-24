@@ -115,7 +115,8 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
       currency: _deviceCurrency(),
     );
     // The keyboard goes: what is written from now on would be lost.
-    FocusManager.instance.primaryFocus?.unfocus();
+    // Only of a field: otherwise the keys would go to the page under this one.
+    FocusScope.of(context).focusedChild?.unfocus();
     setState(() => _saving = true);
     try {
       final repository = await ref.read(tripRepositoryProvider.future);

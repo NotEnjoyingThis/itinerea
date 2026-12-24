@@ -112,7 +112,7 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
     // unless the user wrote what is not saved. Also with the cursor here:
     // otherwise the old value would be saved again when the field is left.
     // The same value written in another way is not a change either.
-    final same = sent == null && !notSaved && _holds(before);
+    final same = sent == null && _holds(before) && read(_settled).$1 == before;
     if (same || listEquals(_texts, _settled)) _show(stored);
     _sent = null;
     if (_holds(stored)) {

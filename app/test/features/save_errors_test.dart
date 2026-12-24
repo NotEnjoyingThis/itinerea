@@ -1437,6 +1437,31 @@ void main() {
       expect(find.text(_notSaved), findsOneWidget);
     });
 
+    testWidgets('also the text of before, written while two others are saved', (
+      tester,
+    ) async {
+      await createTrip();
+      await openTrip(tester);
+      await openStop(tester, 1);
+      final first = disk.answer = Completer<void>();
+      await enter(tester, 'stopName', 'Battistero');
+      await enter(tester, 'stopName', 'Museo');
+      await touch(tester, 'stopName');
+      await tester.enterText(find.byKey(const Key('stopName')), 'Duomo');
+      final second = disk.answer = Completer<void>();
+
+      first.complete();
+      await tester.pumpAndSettle();
+      second.completeError(diskFull);
+      await tester.pumpAndSettle();
+      expect((await names())[1], 'Battistero');
+      expect(textOf(tester, 'stopName'), 'Duomo');
+
+      disk.answer = null;
+      await tapKey(tester, 'closeStopDetail');
+      expect((await names())[1], 'Duomo');
+    });
+
     testWidgets('also if the text saved first is read again meanwhile', (
       tester,
     ) async {
@@ -2214,6 +2239,42 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(touchable('newTrip'), isTrue);
+    });
+
+    testWidgets('a new trip, nor for the page under it', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'newTrip');
+      await tapKey(tester, 'newTripNext');
+      await tester.enterText(find.byKey(const Key('tripName')), 'Siena');
+      await tester.tap(find.text('Number of days only'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'newTripNext');
+      final answer = disk.answer = Completer<void>();
+      // As after a click: no field has the cursor.
+      FocusScope.of(tester.element(find.byKey(const Key('newTripCreate'))))
+          .focusedChild
+          ?.unfocus();
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'newTripCreate');
+
+      for (final key in [
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.arrowUp,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(find.byType(TripScreen), findsNothing);
+      }
+
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(TripScreen), findsOneWidget);
     });
 
     for (final (how, full, answered) in [
