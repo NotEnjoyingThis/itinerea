@@ -7,7 +7,6 @@ import '../../core/models/ids.dart';
 import '../../core/theme/window_size.dart';
 import '../../l10n/generated/app_localizations.dart';
 import 'destinations_editor.dart';
-import 'trip_plan.dart';
 import 'trip_providers.dart';
 
 /// Changes the destinations of a trip (F1.1): every change is saved at once.
@@ -29,8 +28,6 @@ class TripDestinationsScreen extends ConsumerStatefulWidget {
 class _TripDestinationsScreenState
     extends ConsumerState<TripDestinationsScreen> {
   final _field = TextEditingController();
-  // When the last error leaves the screen.
-  Future<void>? _error;
 
   @override
   void dispose() {
@@ -45,24 +42,6 @@ class _TripDestinationsScreenState
     final destinations = ref.watch(provider).value;
     // Read now: "Restore" uses them also once this screen is closed.
     final changes = ref.read(provider.notifier);
-    final messenger = ScaffoldMessenger.of(context);
-
-    Future<bool> change(DestinationsEdit edit) async {
-      final error = _error;
-      try {
-        final changed = await changes.change(edit);
-        // The error of a change made before this one is read first.
-        if (!identical(_error, error)) await _error;
-        return changed;
-      } on Exception {
-        // It does not wait for "Restore" to go away, which then comes back.
-        messenger.hideCurrentSnackBar(reason: SnackBarClosedReason.remove);
-        _error = messenger
-            .showSnackBar(SnackBar(content: Text(l10n.changeError)))
-            .closed;
-        return false;
-      }
-    }
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.tripDestinations)),
@@ -78,7 +57,7 @@ class _TripDestinationsScreenState
                     child: DestinationsEditor(
                       destinations: destinations,
                       field: _field,
-                      onEdit: change,
+                      onEdit: changes.change,
                     ),
                   ),
                 ),

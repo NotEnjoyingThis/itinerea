@@ -42,22 +42,18 @@ const _osaka = PlaceSnapshot(
   extentKm: 14,
 );
 
-/// Its first change to the destinations ends when [disk] does.
-class _StuckOnce extends TripRepository {
-  _StuckOnce(super.store, this.disk);
+/// Each change to the destinations waits for the first of [disk] left.
+class _SlowTrips extends TripRepository {
+  _SlowTrips(super.store, this.disk);
 
-  final Future<void> disk;
-  bool _stuck = false;
+  final List<Completer<void>> disk;
 
   @override
   Future<void> setDestinations(
     EntityId tripId,
     List<PlaceSnapshot> destinations,
   ) async {
-    if (!_stuck) {
-      _stuck = true;
-      await disk;
-    }
+    if (disk.isNotEmpty) await disk.removeAt(0).future;
     await super.setDestinations(tripId, destinations);
   }
 }
@@ -65,6 +61,7 @@ class _StuckOnce extends TripRepository {
 void main() {
   late DataDatabase database;
   late FakeTransport transport;
+  final notSaved = find.text('The change could not be saved. Try again.');
 
   setUp(() {
     database = DataDatabase(NativeDatabase.memory());
@@ -157,25 +154,21 @@ void main() {
     return id;
   }
 
-  /// The same page, where the first change stays under way until the disk
-  /// given back answers.
-  Future<Completer<void>> openStuckPage(
+  /// The same page, where the first changes stay under way until each of
+  /// [disk] answers, in order.
+  Future<void> openSlowPage(
     WidgetTester tester,
     List<PlaceSnapshot> destinations,
-  ) async {
-    final disk = Completer<void>();
-    await openPage(
-      tester,
-      destinations,
-      overrides: [
-        tripRepositoryProvider.overrideWith(
-          (ref) async =>
-              _StuckOnce(await EntityStore.open(database), disk.future),
-        ),
-      ],
-    );
-    return disk;
-  }
+    List<Completer<void>> disk,
+  ) => openPage(
+    tester,
+    destinations,
+    overrides: [
+      tripRepositoryProvider.overrideWith(
+        (ref) async => _SlowTrips(await EntityStore.open(database), [...disk]),
+      ),
+    ],
+  );
 
   Future<void> write(WidgetTester tester, String text) async {
     await tester.enterText(find.byKey(const Key('destinationName')), text);
@@ -209,12 +202,31 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Nothing can be saved any more, until [repairDisk].
+  Future<void> breakDisk() => database.customStatement(
+    'CREATE TRIGGER broken BEFORE INSERT ON operation_rows '
+    "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+  );
+
+  Future<void> repairDisk() => database.customStatement('DROP TRIGGER broken');
+
+  /// An error is on the screen: waits until it goes away by itself.
+  Future<void> readError(WidgetTester tester) async {
+    expect(notSaved, findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(notSaved, findsNothing);
+  }
+
+  void useScreenReader(WidgetTester tester) =>
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+
   VoidCallback? onSearch(WidgetTester tester) => tester
       .widget<TextButton>(find.byKey(const Key('destinationSearch')))
       .onPressed;
 
   final noPlace = find.byKey(const Key('placeSuggestion-0'));
-  final notSaved = find.text('The change could not be saved. Try again.');
 
   group('in a new trip', () {
     testWidgets('a place is searched only when asked, then chosen', (
@@ -515,8 +527,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Restore'), findsNothing);
 
-      tester.platformDispatcher.accessibilityFeaturesTestValue =
-          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      useScreenReader(tester);
       await tester.pumpAndSettle();
       await tapKey(tester, 'destinationRemove-0');
       await tester.pump(const Duration(minutes: 1));
@@ -550,10 +561,7 @@ void main() {
       tester,
     ) async {
       await openPage(tester, const [_tokyo, _osaka]);
-      await database.customStatement(
-        'CREATE TRIGGER broken BEFORE INSERT ON operation_rows '
-        "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-      );
+      await breakDisk();
 
       await tapKey(tester, 'destinationRemove-0');
 
@@ -563,7 +571,8 @@ void main() {
     });
 
     testWidgets('"removed" is said only once it is saved', (tester) async {
-      final disk = await openStuckPage(tester, const [_tokyo, _osaka]);
+      final disk = Completer<void>();
+      await openSlowPage(tester, const [_tokyo, _osaka], [disk]);
       await tapKey(tester, 'destinationRemove-0');
       expect(shown(tester), ['Osaka']);
       expect(find.byType(SnackBar), findsNothing);
@@ -576,35 +585,144 @@ void main() {
 
     testWidgets('a change that cannot be saved takes "Restore" away from no '
         'other', (tester) async {
-      final disk = await openStuckPage(tester, const [_tokyo, _aiko, _osaka]);
+      final disk = [Completer<void>(), Completer<void>()];
+      await openSlowPage(tester, const [_tokyo, _aiko, _osaka], disk);
       await tapKey(tester, 'destinationRemove-2');
       await tapKey(tester, 'destinationRemove-0');
       expect(shown(tester), ['Casa di Aiko']);
 
-      disk.completeError(const FileSystemException('disk full'));
+      disk.first.completeError(const FileSystemException('disk full'));
       await tester.pumpAndSettle();
       expect(shown(tester), ['Casa di Aiko', 'Osaka']);
-      // First the error, then what was made after it.
-      expect(notSaved, findsOneWidget);
-      await tester.pump(const Duration(seconds: 4));
+      // The error stays its time, then comes what was saved after it.
+      await tester.pump(const Duration(seconds: 3));
+      disk.last.complete();
       await tester.pumpAndSettle();
+      expect(notSaved, findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(notSaved, findsNothing);
       expect(find.text('"Tokyo" removed'), findsOneWidget);
 
       // One that fails while "Restore" is there.
-      await database.customStatement(
-        'CREATE TRIGGER broken BEFORE INSERT ON operation_rows '
-        "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-      );
+      await breakDisk();
       await tapKey(tester, 'destinationRemove-0');
-      expect(notSaved, findsOneWidget);
-      await database.customStatement('DROP TRIGGER broken');
-      await tester.pump(const Duration(seconds: 4));
-      await tester.pumpAndSettle();
+      await repairDisk();
+      await readError(tester);
       await tester.tap(find.text('Restore'));
       await tester.pumpAndSettle();
 
       expect(shown(tester), ['Tokyo', 'Casa di Aiko', 'Osaka']);
       expect(await savedNames(), ['Tokyo', 'Casa di Aiko', 'Osaka']);
+    });
+
+    testWidgets('an error shows at once also if "Restore" waits for another', (
+      tester,
+    ) async {
+      final disk = Completer<void>();
+      await openSlowPage(tester, const [_tokyo, _aiko, _osaka], [disk]);
+      await tapKey(tester, 'destinationRemove-2');
+      await tapKey(tester, 'destinationRemove-0');
+      disk.completeError(const FileSystemException('disk full'));
+      await tester.pumpAndSettle();
+      expect(notSaved, findsOneWidget);
+
+      await breakDisk();
+      await tapKey(tester, 'destinationRemove-1');
+      expect(shown(tester), ['Casa di Aiko', 'Osaka']);
+      await readError(tester);
+      expect(find.text('"Tokyo" removed'), findsOneWidget);
+    });
+
+    for (final (who, screenReader) in [
+      ('', false),
+      (', with a screen reader', true),
+    ]) {
+      testWidgets('a second error shows at once$who', (tester) async {
+        if (screenReader) useScreenReader(tester);
+        await openPage(tester, const [_tokyo, _aiko, _osaka]);
+        await tapKey(tester, 'destinationRemove-0');
+        await breakDisk();
+        await tapKey(tester, 'destinationRemove-1');
+        expect(notSaved, findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 1));
+        await tapKey(tester, 'destinationRemove-1');
+        expect(shown(tester), ['Casa di Aiko', 'Osaka']);
+        await readError(tester);
+        expect(find.text('"Tokyo" removed'), findsOneWidget);
+      });
+
+      testWidgets('what is saved after an error is the first to undo$who', (
+        tester,
+      ) async {
+        if (screenReader) useScreenReader(tester);
+        await openPage(tester, const [_tokyo, _aiko, _osaka]);
+        await tapKey(tester, 'destinationRemove-0');
+        await breakDisk();
+        await tapKey(tester, 'destinationRemove-1');
+        expect(notSaved, findsOneWidget);
+
+        // Tried again while the error is still there.
+        await repairDisk();
+        await tapKey(tester, 'destinationRemove-1');
+        expect(notSaved, findsNothing);
+        expect(find.text('"Osaka" removed'), findsOneWidget);
+        await tester.tap(find.text('Restore'));
+        await tester.pumpAndSettle();
+        expect(await savedNames(), ['Casa di Aiko', 'Osaka']);
+        expect(find.byType(SnackBar), findsNothing);
+      });
+    }
+
+    for (final (how, screenReader, closed, wait) in [
+      ('at once', false, false, Duration.zero),
+      ('late', false, false, const Duration(seconds: 1)),
+      ('with a screen reader', true, false, Duration.zero),
+      ('once the page is closed', false, true, Duration.zero),
+    ]) {
+      testWidgets('"Restore" that fails $how is offered again', (tester) async {
+        if (screenReader) useScreenReader(tester);
+        final disk = Completer<void>();
+        await openSlowPage(
+          tester,
+          const [_tokyo, _osaka],
+          [Completer()..complete(), disk],
+        );
+        await tapKey(tester, 'destinationRemove-0');
+        if (closed) await goBack(tester);
+
+        await tester.tap(find.text('Restore'));
+        await tester.pump();
+        await tester.pump(wait);
+        disk.completeError(const FileSystemException('disk full'));
+        await tester.pumpAndSettle();
+        await readError(tester);
+        expect(await savedNames(), ['Osaka']);
+
+        await tester.tap(find.text('Restore'));
+        await tester.pumpAndSettle();
+        expect(await savedNames(), ['Tokyo', 'Osaka']);
+        expect(find.byType(SnackBar), findsNothing);
+      });
+    }
+
+    testWidgets('"Restore" already used does not come back after an error', (
+      tester,
+    ) async {
+      await openPage(tester, const [_tokyo, _osaka]);
+      await tapKey(tester, 'destinationRemove-0');
+      await tester.tap(find.text('Restore'));
+      await tester.pump();
+      expect(shown(tester), ['Tokyo', 'Osaka']);
+
+      // Its message is still on its way out.
+      await breakDisk();
+      await tester.tap(find.byKey(const Key('destinationRemove-1')));
+      await tester.pumpAndSettle();
+      await readError(tester);
+      expect(shown(tester), ['Tokyo', 'Osaka']);
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     for (final (what, then, names) in [
@@ -637,14 +755,13 @@ void main() {
     ]) {
       testWidgets('one that could not be saved, then $what, does not come '
           'back', (tester) async {
-        final disk = await openStuckPage(tester, const [_aiko, _tokyo]);
+        final disk = Completer<void>();
+        await openSlowPage(tester, const [_aiko, _tokyo], [disk]);
         await then(tester);
 
         disk.completeError(const FileSystemException('disk full'));
         await tester.pumpAndSettle();
-        expect(notSaved, findsOneWidget);
-        await tester.pump(const Duration(seconds: 4));
-        await tester.pumpAndSettle();
+        await readError(tester);
 
         expect(shown(tester), names);
         expect(await savedNames(), names);
@@ -893,12 +1010,14 @@ void main() {
     await tester.showKeyboard(find.byKey(const Key('destinationName')));
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump(const Duration(seconds: 2));
-    expect(transport.requests, hasLength(1));
 
     answer.complete(jsonAnswer([nominatimKyoto]));
     await tester.pumpAndSettle();
     expect(onSearch(tester), isNotNull);
     expect([onFind(0), onFind(1)], [isNotNull, isNotNull]);
+    // Nor was one waiting for its turn (PRD 5.6).
+    await tester.pump(const Duration(seconds: 2));
+    expect(transport.requests, hasLength(1));
   });
 
   group('the search of a row goes on', () {

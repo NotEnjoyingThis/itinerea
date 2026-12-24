@@ -35,9 +35,9 @@ class DestinationsEditor extends ConsumerStatefulWidget {
   /// with a text not added yet.
   final TextEditingController field;
 
-  /// Called with each change; "Restore" calls it also after the editor is
-  /// closed. True once the change is made, false if it could not be saved or
-  /// there was nothing left to change.
+  /// Makes a change; "Restore" calls it also after the editor is closed.
+  /// False if there was nothing left to change. It throws if the change
+  /// cannot be saved.
   final Future<bool> Function(DestinationsEdit edit) onEdit;
 
   @override
@@ -55,6 +55,21 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
   // What was found; null while there is nothing to show.
   List<PlaceSuggestion>? _places;
   ServiceFailureKind? _failure;
+
+  // What there is to say of the changes: the last error first, then the last
+  // change that can be undone.
+  SnackBar? _error;
+  SnackBar? _offer;
+  // Kept for "Restore", which works also after the editor is closed.
+  late AppLocalizations _l10n;
+  late ScaffoldMessengerState _messenger;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _l10n = AppLocalizations.of(context);
+    _messenger = ScaffoldMessenger.of(context);
+  }
 
   @override
   void didUpdateWidget(DestinationsEditor oldWidget) {
@@ -120,7 +135,7 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
   };
 
   void _add(PlaceSnapshot place) {
-    unawaited(widget.onEdit((list) => [...list, place]));
+    unawaited(_change((list) => [...list, place]));
     widget.field.clear();
     _fieldChanged();
   }
@@ -135,27 +150,27 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
     if (_places == null) return;
     final row = _row;
     if (row == null) return _add(place);
-    final placed = widget.onEdit(_replace(row, [place]));
-    setState(_forget);
     unawaited(
-      _offerRestore(
-        placed,
-        AppLocalizations.of(context).destinationPlaced(row.name),
-        _replace(place, [row]),
+      _change(
+        _replace(row, [place]),
+        offer: _undoable(
+          _l10n.destinationPlaced(row.name),
+          _replace(place, [row]),
+        ),
       ),
     );
+    setState(_forget);
   }
 
   void _remove(int index) {
     final place = widget.destinations[index];
     unawaited(
-      _offerRestore(
-        widget.onEdit(_replace(place, const [])),
-        AppLocalizations.of(context).destinationRemoved(place.name),
-        // Never twice: an error may bring the message back meanwhile.
-        (list) => list.any((item) => identical(item, place))
-            ? list
-            : ([...list]..insert(min(index, list.length), place)),
+      _change(
+        _replace(place, const []),
+        offer: _undoable(
+          _l10n.destinationRemoved(place.name),
+          (list) => [...list]..insert(min(index, list.length), place),
+        ),
       ),
     );
   }
@@ -163,7 +178,7 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
   void _move(int from, int to) {
     final place = widget.destinations[from];
     unawaited(
-      widget.onEdit((list) {
+      _change((list) {
         final others = _replace(place, const [])(list);
         if (identical(others, list)) return list;
         return others..insert(min(to, others.length), place);
@@ -173,32 +188,60 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
     if (identical(_row, place)) setState(_forget);
   }
 
-  /// Says [message] once the change is [made], and offers to undo it.
-  Future<void> _offerRestore(
-    Future<bool> made,
-    String message,
-    DestinationsEdit restore,
-  ) async {
-    final onEdit = widget.onEdit;
-    final messenger = ScaffoldMessenger.of(context);
-    final offer = SnackBar(
-      content: Text(message),
+  /// The message that a change is [done], with "Restore" to [undo] it.
+  SnackBar _undoable(String done, DestinationsEdit undo) {
+    late final SnackBar offer;
+    offer = SnackBar(
+      content: Text(done),
       // It covers the end of the form: it goes away on its own, unless a
       // screen reader needs the time to reach "Restore".
       duration: const Duration(seconds: 10),
       persist: MediaQuery.accessibleNavigationOf(context),
       action: SnackBarAction(
-        label: AppLocalizations.of(context).actionRestore,
-        onPressed: () => unawaited(onEdit(restore)),
+        label: _l10n.actionRestore,
+        onPressed: () {
+          _offer = null;
+          unawaited(_change(undo, used: offer));
+        },
       ),
     );
-    if (!await made) return;
-    messenger.hideCurrentSnackBar();
-    SnackBarClosedReason closed;
-    do {
-      closed = await messenger.showSnackBar(offer).closed;
-      // Removed by an error, which has the screen first: it comes back.
-    } while (closed == SnackBarClosedReason.remove);
+    return offer;
+  }
+
+  /// Makes [edit] and, once it is saved, shows its [offer] to undo it. With
+  /// [used], the offer that asked for [edit]: still good if it fails.
+  Future<void> _change(
+    DestinationsEdit edit, {
+    SnackBar? offer,
+    SnackBar? used,
+  }) async {
+    // Whoever makes another change has read the last error.
+    if (_error != null) {
+      _error = null;
+      unawaited(_say());
+    }
+    try {
+      if (!await widget.onEdit(edit) || offer == null) return;
+      _offer = offer;
+      // A change made before this one has failed: that is read first.
+      if (_error != null) return;
+    } on Exception {
+      _error = SnackBar(content: Text(_l10n.changeError));
+      _offer ??= used;
+    }
+    await _say();
+  }
+
+  /// Shows what there is to say, in place of any other message.
+  Future<void> _say() async {
+    _messenger.clearSnackBars();
+    for (var next = _error ?? _offer; next != null; next = _error ?? _offer) {
+      final closed = await _messenger.showSnackBar(next).closed;
+      // A newer message has taken its place.
+      if (closed == SnackBarClosedReason.hide) return;
+      if (identical(next, _error)) _error = null;
+      if (identical(next, _offer)) _offer = null;
+    }
   }
 
   /// The search under [row], or under the field: its progress, then the
