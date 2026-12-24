@@ -191,6 +191,7 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
         ),
       ),
       bottomNavigationBar: BottomButtons(
+        saving: _saving,
         // Side by side when there is room, one above the other on a narrow
         // screen with large text.
         child: OverflowBar(

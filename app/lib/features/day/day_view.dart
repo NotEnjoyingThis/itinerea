@@ -113,11 +113,16 @@ class DayViewState extends ConsumerState<DayView> {
   // jump back for a moment.
   List<DayStop>? _reordered;
 
+  // Of the app: a change goes on once the trip is closed, and what it saved
+  // is read again.
+  late final _container = ProviderScope.containerOf(context, listen: false);
+
   EntityId get _dayId => widget.day.id;
 
-  Future<StopRepository> get _stops => ref.read(stopRepositoryProvider.future);
+  Future<StopRepository> get _stops =>
+      _container.read(stopRepositoryProvider.future);
 
-  Messages get _messages => ref.read(messagesProvider);
+  Messages get _messages => _container.read(messagesProvider);
 
   @override
   void didUpdateWidget(DayView oldWidget) {
@@ -155,7 +160,6 @@ class DayViewState extends ConsumerState<DayView> {
     required EntityId to,
     ValueChanged<EntityId>? onAdded,
   }) async {
-    final container = ProviderScope.containerOf(context, listen: false);
     final language = Localizations.localeOf(context).languageCode;
     final slotId = await (await _stops).addStop(
       tripId: widget.tripId,
@@ -164,10 +168,10 @@ class DayViewState extends ConsumerState<DayView> {
       place: stop.place,
     );
     onAdded?.call(slotId);
-    container.invalidate(dayStopsProvider(to));
+    _container.invalidate(dayStopsProvider(to));
     if (stop.place?.osmId case final String osmId) {
       fillPlaceDetailsLater(
-        container,
+        _container,
         slotId: slotId,
         osmId: osmId,
         language: language,
@@ -186,43 +190,41 @@ class DayViewState extends ConsumerState<DayView> {
     required ValueChanged<EntityId> onAdded,
   }) async {
     final l10n = AppLocalizations.of(context);
-    final messages = _messages;
-    final container = ProviderScope.containerOf(context, listen: false);
     final day = askDay ? await _chooseDay(l10n.mapAddToTitle) : widget.day;
     if (day == null || !mounted) return false;
     final slotId = await _run(
       () => _add(NewStop.at(place), to: day.id, onAdded: onAdded),
     );
     if (slotId == null) return false;
-    messages.offer(
+    _messages.offer(
       l10n.mapPlaceAdded(place.name, day.index),
       label: l10n.actionUndo,
       // It covers the credits of the map.
       brief: true,
-      undo: () => _delete(container, slotId),
+      undo: () => _delete(slotId),
     );
     return true;
   }
 
   Future<void> _reorder(List<DayStop> stops, int from, int to) async {
-    final index = to;
-    if (index == from) return;
+    if (to == from) return;
+    final dayId = _dayId;
     final moved = stops[from];
-    setState(
-      () => _reordered = [...stops]
-        ..removeAt(from)
-        ..insert(index, moved),
-    );
+    final next = [...stops]
+      ..removeAt(from)
+      ..insert(to, moved);
+    if (widget.selectedLeg case final leg? when !next.hasLeg(leg.$1, leg.$2)) {
+      // Its details close: its two stops are no longer neighbours.
+      if (!await _messages.leave(context, of: leg) || !mounted) return;
+    }
+    setState(() => _reordered = next);
     await _run(
-      () async => (await _stops).moveStop(
-        moved.slotId,
-        toDayId: _dayId,
-        toIndex: index,
-      ),
+      () async =>
+          (await _stops).moveStop(moved.slotId, toDayId: dayId, toIndex: to),
     );
     // Wait for the saved order before dropping the temporary one.
-    ref.invalidate(dayStopsProvider(_dayId));
-    await ref.read(dayStopsProvider(_dayId).future);
+    _container.invalidate(dayStopsProvider(dayId));
+    await _container.read(dayStopsProvider(dayId).future);
     if (mounted) setState(() => _reordered = null);
   }
 
@@ -265,16 +267,22 @@ class DayViewState extends ConsumerState<DayView> {
   Future<void> moveToDay(DayStop stop, DaySummary target) async {
     final dayId = _dayId;
     if (target.id == dayId) return;
-    // Its details close once it has left the day.
-    if (!await _messages.leave(context, of: stop.slotId) || !mounted) return;
+    // Its details close once it has left the day, or those of a leg from it
+    // or to it.
+    final slotId = stop.slotId;
+    final open = switch (widget.selectedLeg) {
+      final leg? when leg.$1 == slotId || leg.$2 == slotId => leg,
+      _ => slotId,
+    };
+    if (!await _messages.leave(context, of: open) || !mounted) return;
     await _run(() async {
       // A position past the end means "at the end".
       await (await _stops).moveStop(
-        stop.slotId,
+        slotId,
         toDayId: target.id,
         toIndex: 1 << 20,
       );
-      ref
+      _container
         ..invalidate(dayStopsProvider(dayId))
         ..invalidate(dayStopsProvider(target.id));
     });
@@ -283,25 +291,22 @@ class DayViewState extends ConsumerState<DayView> {
   /// Deletes [stop] and offers to bring it back (PRD 9.5).
   Future<void> deleteStop(DayStop stop) async {
     final l10n = AppLocalizations.of(context);
-    final messages = _messages;
-    final container = ProviderScope.containerOf(context, listen: false);
     final tripId = widget.tripId;
     final dayId = _dayId;
     final slotId = stop.slotId;
-    if (!await messages.attempt(() => _delete(container, slotId))) return;
-    messages.offer(
+    if (!await _messages.attempt(() => _delete(slotId))) return;
+    _messages.offer(
       l10n.stopDeleted(stop.name),
       undo: () async {
-        final stops = await container.read(stopRepositoryProvider.future);
-        await stops.restoreStop(slotId);
         // Its day may have gone, with a shorter trip: the last one takes it.
-        final days = await container.read(tripDaysProvider(tripId).future);
-        if (!days.any((day) => day.id == dayId)) {
-          // A position past the end means "at the end".
-          await stops.moveStop(slotId, toDayId: days.last.id, toIndex: 1 << 20);
-          messages.say(l10n.mapPlaceAdded(stop.name, days.last.index));
-        }
-        container.invalidate(dayStopsProvider);
+        final days = await _container.read(tripDaysProvider(tripId).future);
+        final gone = !days.any((day) => day.id == dayId);
+        await (await _stops).restoreStop(
+          slotId,
+          toDayId: gone ? days.last.id : null,
+        );
+        if (gone) _messages.say(l10n.mapPlaceAdded(stop.name, days.last.index));
+        _container.invalidate(dayStopsProvider);
       },
     );
   }
@@ -309,17 +314,12 @@ class DayViewState extends ConsumerState<DayView> {
   /// Deletes a stop, with what is written in its details: it is saved first,
   /// since a deleted stop takes no changes and "Restore" brings it back too.
   /// What cannot be saved is lost, and nobody is asked.
-  static Future<void> _delete(
-    ProviderContainer container,
-    EntityId slotId,
-  ) async {
-    final messages = container.read(messagesProvider);
-    await messages.saveFields(of: slotId);
-    final stops = await container.read(stopRepositoryProvider.future);
-    await stops.deleteStop(slotId);
-    messages.giveUp(of: slotId);
+  Future<void> _delete(EntityId slotId) async {
+    await _messages.saveFields(of: slotId);
+    await (await _stops).deleteStop(slotId);
+    _messages.giveUp(of: slotId);
     // Every day: the stop may have moved in the meantime.
-    container.invalidate(dayStopsProvider);
+    _container.invalidate(dayStopsProvider);
   }
 
   Future<void> _stopMenu(DayStop stop) async {
@@ -398,14 +398,14 @@ class DayViewState extends ConsumerState<DayView> {
       if (vehicle == null) return;
     }
     await _run(() async {
-      final trips = await ref.read(tripRepositoryProvider.future);
+      final trips = await _container.read(tripRepositoryProvider.future);
       await trips.changeTypeFromDay(
         widget.tripId,
         dayIndex: widget.day.index,
         type: type,
         vehicleKind: vehicle,
       );
-      ref.invalidate(tripSegmentsProvider(widget.tripId));
+      _container.invalidate(tripSegmentsProvider(widget.tripId));
     });
   }
 
@@ -418,9 +418,9 @@ class DayViewState extends ConsumerState<DayView> {
     );
     if (picked == null) return;
     await _run(() async {
-      final trips = await ref.read(tripRepositoryProvider.future);
+      final trips = await _container.read(tripRepositoryProvider.future);
       await trips.setDayStart(_dayId, LocalTime(picked.hour, picked.minute));
-      ref.invalidate(tripDaysProvider(widget.tripId));
+      _container.invalidate(tripDaysProvider(widget.tripId));
     });
   }
 
@@ -432,9 +432,9 @@ class DayViewState extends ConsumerState<DayView> {
     );
     if (picked == null) return;
     await _run(() async {
-      final trips = await ref.read(tripRepositoryProvider.future);
+      final trips = await _container.read(tripRepositoryProvider.future);
       await trips.setDayTimezone(_dayId, picked);
-      ref.invalidate(tripDaysProvider(widget.tripId));
+      _container.invalidate(tripDaysProvider(widget.tripId));
     });
   }
 

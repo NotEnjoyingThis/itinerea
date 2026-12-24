@@ -351,7 +351,11 @@ double messageRoom(BuildContext context) =>
 /// show above them.
 class BottomButtons extends StatelessWidget {
   /// Creates the bar around [child].
-  const BottomButtons({required this.child, super.key});
+  const BottomButtons({required this.saving, required this.child, super.key});
+
+  /// True while what is on the page is being saved: the page stays until it
+  /// knows, and closes by itself once it is.
+  final bool saving;
 
   /// The buttons.
   final Widget child;
@@ -372,7 +376,7 @@ class BottomButtons extends StatelessWidget {
               horizontal: WindowSize.of(context).margin,
               vertical: 12,
             ),
-            child: child,
+            child: PopScope(canPop: !saving, child: child),
           ),
         ],
       ),

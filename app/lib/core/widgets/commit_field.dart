@@ -47,6 +47,9 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
   /// What is saved, as [widget] says.
   T storedIn(W widget);
 
+  /// What the widget was read from: another object each time it is read again.
+  Object? get source;
+
   /// How [value] is written, one text for each of the [boxes].
   List<String> textsOf(T value);
 
@@ -90,8 +93,12 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
     super.didUpdateWidget(oldWidget);
     final stored = storedIn(widget);
     final before = storedIn(oldWidget);
-    if (stored == before) return;
     final sent = _sent;
+    // Saved, and read again since: the same value as before the save is news
+    // too, of another plan for example.
+    final back =
+        sent != null && !sent.running && !identical(source, sent.source);
+    if (stored == before && !back) return;
     // An earlier text: the last one is still being saved.
     if (sent != null && sent.running && sent.value != stored) return;
     // A change that arrived from elsewhere (another plan, an undo) shows up,
@@ -148,7 +155,9 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
     final saved = await sent.saved;
     // The field has gone, or a later text decides.
     if (!mounted || sent != _sent) return saved;
-    sent.running = false;
+    sent
+      ..running = false
+      ..source = source;
     if (!saved || clears) _sent = null;
     final unchanged = _holds(value);
     setState(() => notSaved = !saved && unchanged);
@@ -174,4 +183,7 @@ class _Sent<T> {
   final T value;
   final Future<bool> saved;
   bool running = true;
+
+  /// What the widget was read from when the save ended, before it.
+  Object? source;
 }

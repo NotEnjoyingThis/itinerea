@@ -1115,6 +1115,29 @@ void main() {
       expect(routing.calls, hasLength(2));
     });
 
+    testWidgets('that cannot be saved says so and makes no plan, until it is '
+        'tried again', (tester) async {
+      await openSaved(tester);
+      await _drag(tester, _handle(0), const Offset(80, 0));
+      routing.answer(50);
+      await _settle(tester);
+      await breakDisk(database);
+
+      await _tap(tester, 'editRouteSaveAsPlan');
+
+      expect(_screen, findsOneWidget);
+      expect(
+        find.text('The change could not be saved. Try again.').hitTestable(),
+        findsOneWidget,
+      );
+      expect((await storedLeg()).alternatives, isEmpty);
+      await repairDisk(database);
+      await _tap(tester, 'editRouteSaveAsPlan');
+      expect(_screen, findsNothing);
+      expect(find.text('Saved as plan B'), findsOneWidget);
+      expect((await storedLeg()).alternatives.single.plan, Plan.b);
+    });
+
     testWidgets('with 4 plans is off and says why; "Save" is not', (
       tester,
     ) async {

@@ -89,7 +89,10 @@ class _EditDatesScreenState extends ConsumerState<EditDatesScreen> {
         removedStops: choice,
       );
       if (!mounted) return;
-      refreshTrip(ref, widget.tripId);
+      refreshTrip(
+        ProviderScope.containerOf(context, listen: false),
+        widget.tripId,
+      );
       navigator.pop();
     } on Exception {
       if (!mounted) return;
@@ -130,6 +133,7 @@ class _EditDatesScreenState extends ConsumerState<EditDatesScreen> {
               ),
       ),
       bottomNavigationBar: BottomButtons(
+        saving: _saving,
         child: Align(
           alignment: Alignment.centerRight,
           heightFactor: 1,

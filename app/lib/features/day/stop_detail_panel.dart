@@ -766,9 +766,13 @@ class _CommitField extends ConsumerStatefulWidget {
 }
 
 class _CommitFieldState extends CommitFieldState<_CommitField, String> {
+  StopDetailPanel get _panel => context.findAncestorWidgetOfExactType()!;
+
   @override
-  Object? get of =>
-      context.findAncestorWidgetOfExactType<StopDetailPanel>()!.slotId;
+  Object? get of => _panel.slotId;
+
+  @override
+  Object? get source => ref.read(dayStopsProvider(_panel.dayId)).value;
 
   @override
   String storedIn(_CommitField widget) => widget.value;

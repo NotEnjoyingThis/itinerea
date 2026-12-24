@@ -562,11 +562,13 @@ class _DurationFields extends ConsumerStatefulWidget {
 class _DurationFieldsState extends CommitFieldState<_DurationFields, int?> {
   late AppLocalizations _l10n;
 
+  LegPanel get _panel => context.findAncestorWidgetOfExactType()!;
+
   @override
-  Object? get of {
-    final panel = context.findAncestorWidgetOfExactType<LegPanel>()!;
-    return (panel.fromSlotId, panel.toSlotId);
-  }
+  Object? get of => (_panel.fromSlotId, _panel.toSlotId);
+
+  @override
+  Object? get source => ref.read(dayLegsProvider(_panel.dayId)).value;
 
   @override
   void didChangeDependencies() {

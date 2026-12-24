@@ -645,6 +645,41 @@ void main() {
         expect(notSaved, findsOneWidget);
         expect(written(tester), 'Osaka');
       });
+
+      testWidgets('but not over the places found meanwhile for a name', (
+        tester,
+      ) async {
+        final disk = Completer<void>();
+        await openSlowPage(tester, const [_aiko], [disk]);
+        await search(tester, 'Kyoto');
+        await tapKey(tester, 'placeSuggestion-0');
+        await tapKey(tester, 'destinationFind-0');
+
+        disk.completeError(const FileSystemException('disk full'));
+        await tester.pumpAndSettle();
+
+        expect(notSaved, findsOneWidget);
+        expect(written(tester), isEmpty);
+        await tapKey(tester, 'placeSuggestion-0');
+        expect(await savedNames(), ['Kyoto']);
+      });
+
+      testWidgets('nor the place of a name over those of another search', (
+        tester,
+      ) async {
+        final disk = Completer<void>();
+        await openSlowPage(tester, const [_aiko], [disk]);
+        await tapKey(tester, 'destinationFind-0');
+        await tapKey(tester, 'placeSuggestion-0');
+        await search(tester, 'Kyoto');
+
+        disk.completeError(const FileSystemException('disk full'));
+        await tester.pumpAndSettle();
+
+        expect(notSaved, findsOneWidget);
+        await tapKey(tester, 'placeSuggestion-0');
+        expect(await savedNames(), ['Casa di Aiko', 'Kyoto']);
+      });
     });
 
     testWidgets('"removed" is said only once it is saved', (tester) async {

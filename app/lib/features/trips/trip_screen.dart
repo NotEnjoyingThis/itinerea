@@ -262,18 +262,19 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   }
 
   Future<void> _changeTripTimezone(TripSummary trip) async {
-    final messages = ref.read(messagesProvider);
+    // Of the app: the trip may be closed before it is saved.
+    final container = ProviderScope.containerOf(context, listen: false);
     final picked = await Navigator.of(context).push(
       MaterialPageRoute<String>(
         builder: (_) => TimezonePickerScreen(selected: trip.timezone ?? 'UTC'),
       ),
     );
     if (picked == null) return;
-    await messages.attempt(() async {
-      final trips = await ref.read(tripRepositoryProvider.future);
+    await container.read(messagesProvider).attempt(() async {
+      final trips = await container.read(tripRepositoryProvider.future);
       await trips.setTripTimezone(_tripId, picked);
     });
-    if (mounted) refreshTrip(ref, _tripId);
+    refreshTrip(container, _tripId);
   }
 
   @override
