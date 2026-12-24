@@ -924,7 +924,7 @@ void main() {
     });
   });
 
-  group('a stop deleted while the disk is slow', () {
+  group('a stop deleted meanwhile', () {
     testWidgets('closes the search of its place', (tester) async {
       await createTrip();
       await openTrip(tester);
@@ -940,6 +940,19 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('newStopName')), findsNothing);
       expect(await names(), ['Duomo', 'Pitti']);
+    });
+
+    testWidgets('has nothing more to undo', (tester) async {
+      await createTrip();
+      await openHotel(tester, _phone);
+      await tapKey(tester, 'placeAdd');
+      final added = (await stored()).last.slotId;
+      await (await stops()).deleteStop(added);
+
+      await tapMessage(tester, 'Undo');
+
+      expect(tester.takeException(), isNull);
+      expect(messages(tester), isEmpty);
     });
 
     testWidgets('is not back in the list if it is dragged', (tester) async {

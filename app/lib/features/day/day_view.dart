@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/database/entity_store.dart' show EntityGoneError;
 import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
 import '../../core/models/stop.dart';
@@ -316,7 +317,11 @@ class DayViewState extends ConsumerState<DayView> {
   /// What cannot be saved is lost, and nobody is asked.
   Future<void> _delete(EntityId slotId) async {
     await _messages.saveFields(of: slotId);
-    await (await _stops).deleteStop(slotId);
+    try {
+      await (await _stops).deleteStop(slotId);
+    } on EntityGoneError {
+      // Gone already, as asked.
+    }
     _messages.giveUp(of: slotId);
     // Every day: the stop may have moved in the meantime.
     _container.invalidate(dayStopsProvider);
