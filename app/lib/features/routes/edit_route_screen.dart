@@ -193,28 +193,9 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   Future<void> _askToLeave() async {
     // The screen closes by itself once saved.
     if (_saving) return;
-    final l10n = AppLocalizations.of(context);
     final navigator = Navigator.of(context);
-    final leave = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(l10n.editRouteLeaveTitle),
-        content: Text(l10n.editRouteLeaveBody),
-        actions: [
-          TextButton(
-            key: const Key('editRouteLeave'),
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(l10n.editRouteLeave),
-          ),
-          FilledButton(
-            key: const Key('editRouteStay'),
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: Text(l10n.editRouteStay),
-          ),
-        ],
-      ),
-    );
-    if ((leave ?? false) && mounted) navigator.pop();
+    final body = AppLocalizations.of(context).editRouteLeaveBody;
+    if (await askToLeave(context, body) && mounted) navigator.pop();
   }
 
   /// Saves the route in the plan of the leg, or in a new one that is not put

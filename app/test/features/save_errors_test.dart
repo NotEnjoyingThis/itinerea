@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -48,8 +49,12 @@ const _error = 'The change could not be saved. Try again.';
 /// Beside "Try again", where the text that was not saved still is.
 const _notSaved = 'The change could not be saved.';
 
-/// Only a new name cannot be saved.
+const _leaveQuestion = 'Leave without saving?';
+const _lost = 'What you wrote has not been saved.';
+
+/// Only a new name cannot be saved, or only 25 minutes for a leg.
 const _ofNames = "NEW.fields LIKE '%\"name\"%'";
+const _ofMinutes = "NEW.fields LIKE '%\"durationMin\":25%'";
 
 const _uffizi = Coordinates(lat: 43.76783, lon: 11.25529);
 const _duomo = Coordinates(lat: 43.77311, lon: 11.25598);
@@ -66,6 +71,15 @@ final _hotel = MapPlace(
   name: 'Hotel Spagna',
 );
 const _degrees = 360 / (256 * (1 << 14));
+
+/// A way to leave some details: its name, the screen it is for, what the user
+/// does, and what is true once it is done.
+typedef _Way = (
+  String,
+  Size,
+  Future<void> Function(WidgetTester tester),
+  FutureOr<bool> Function(WidgetTester tester),
+);
 
 void main() {
   late DataDatabase database;
@@ -990,6 +1004,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// The details close without asking.
+    Future<void> expectNothingToSave(WidgetTester tester) async {
+      await tapKey(tester, 'closeStopDetail');
+      expect(find.text(_leaveQuestion), findsNothing);
+      expect(find.byType(StopDetailPanel), findsNothing);
+    }
+
     Future<void> tryAgain(WidgetTester tester, String _) async {
       final size = tester.getSize(find.widgetWithText(TextButton, 'Try again'));
       expect(size.width, greaterThanOrEqualTo(48));
@@ -1031,6 +1052,8 @@ void main() {
         await again(tester, 'stopName');
         expect(mark, findsNothing);
         expect(await names(), ['Uffizi', 'Battistero', 'Pitti']);
+        await breakDisk(database);
+        await expectNothingToSave(tester);
       });
 
       testWidgets('$how: the minutes of a leg', (tester) async {
@@ -1079,6 +1102,375 @@ void main() {
       await enter(tester, 'stopName', 'Duomo');
 
       expect(find.text(_notSaved), findsNothing);
+      await expectNothingToSave(tester);
+    });
+  });
+
+  group('details with a field not saved', () {
+    final places = FakePlaces([_hotel]);
+    Finder details() => find.byKey(Key('stopDetail-${slots[1].value}'));
+    bool seen(Finder what) => what.evaluate().isNotEmpty;
+    bool inTrip(WidgetTester _) => seen(find.byType(TripScreen));
+
+    /// The ways to leave the details of the Duomo, and what is true once each
+    /// one has done what it is for.
+    final ways = <_Way>[
+      for (final (device, size) in _devices) ...[
+        (
+          'the cross on $device',
+          size,
+          (tester) => tapKey(tester, 'closeStopDetail'),
+          inTrip,
+        ),
+        (
+          'Esc on $device',
+          size,
+          (tester) => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+          inTrip,
+        ),
+        (
+          '"back" on $device',
+          size,
+          (tester) => tester.binding.handlePopRoute(),
+          (tester) => inTrip(tester) == (size == _phone),
+        ),
+      ],
+      (
+        'a tap above the sheet',
+        _phone,
+        (tester) => tester.tapAt(const Offset(195, 20)),
+        inTrip,
+      ),
+      (
+        'the sheet dragged down',
+        _phone,
+        (tester) => tester.flingFrom(
+          tester.getTopLeft(find.byType(BottomSheet)) + const Offset(195, 20),
+          const Offset(0, 500),
+          2000,
+        ),
+        inTrip,
+      ),
+      (
+        '"Move to…" on a phone',
+        _phone,
+        (tester) => tapKey(tester, 'stopMove'),
+        (tester) async {
+          await tapKey(tester, 'moveToDay-2');
+          return (await names()).length == 1;
+        },
+      ),
+      (
+        '"Move to…" on a desktop',
+        _desktop,
+        (tester) async {
+          await tapKey(tester, 'stopMove');
+          await tapKey(tester, 'moveToDay-2');
+        },
+        (_) async => (await names()).length == 1,
+      ),
+      (
+        'another stop',
+        _desktop,
+        (tester) => openStop(tester, 0),
+        (_) => seen(find.byKey(Key('stopDetail-${slots[0].value}'))),
+      ),
+      (
+        'a leg',
+        _desktop,
+        (tester) => tapKey(tester, legKey(0, 1)),
+        (_) => seen(find.byType(LegPanel)),
+      ),
+      (
+        'another day',
+        _desktop,
+        (tester) => tapKey(tester, 'day-2'),
+        (_) => !seen(find.byKey(Key('stop-${slots[0].value}'))),
+      ),
+      (
+        'a place of the map',
+        _desktop,
+        (tester) async {
+          await tester.tap(find.byKey(Key('mapPlace-${_hotel.id}')));
+          await tester.pump(const Duration(seconds: 1));
+        },
+        (_) => seen(find.byKey(const Key('placeAdd'))),
+      ),
+      (
+        'the arrow of the trip',
+        _desktop,
+        (tester) => tester.tap(find.byType(BackButton)),
+        (tester) => !inTrip(tester),
+      ),
+    ];
+
+    /// Opens the Duomo, whose name cannot be changed.
+    Future<void> openDuomo(WidgetTester tester, Size size) async {
+      await createTrip([('Uffizi', null), ('Duomo', _duomo)]);
+      await openTrip(tester, size: size, places: places);
+      if (size == _desktop) await toggleLayers(tester, [PoiLayer.hotels]);
+      await openStop(tester, 1);
+      await breakDisk(database, when: _ofNames);
+    }
+
+    /// Opens the Duomo and writes a name that cannot be saved.
+    Future<void> writeName(WidgetTester tester, Size size) async {
+      await openDuomo(tester, size);
+      await enter(tester, 'stopName', 'Battistero');
+      await letErrorGo(tester);
+    }
+
+    for (final (how, size, leave, done) in ways) {
+      testWidgets('or with nothing written never asks with $how', (
+        tester,
+      ) async {
+        await openDuomo(tester, size);
+        await touch(tester, 'stopName');
+
+        await leave(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.text(_leaveQuestion), findsNothing);
+        expect(details(), findsNothing);
+        expect(await done(tester), isTrue);
+      });
+
+      testWidgets('saves it now with $how, without asking', (tester) async {
+        await writeName(tester, size);
+        await repairDisk(database);
+
+        await leave(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.text(_leaveQuestion), findsNothing);
+        expect(details(), findsNothing);
+        expect(await done(tester), isTrue);
+        expect(await planNames(1), ['Battistero']);
+      });
+
+      testWidgets('asks with $how, if it still cannot be saved', (
+        tester,
+      ) async {
+        await writeName(tester, size);
+
+        await leave(tester);
+        await tester.pumpAndSettle();
+        expect(find.text(_leaveQuestion), findsOneWidget);
+        expect(find.text(_lost), findsOneWidget);
+        await tapKey(tester, 'editRouteStay');
+        expect(details().hitTestable(), findsOneWidget);
+        expect(textOf(tester, 'stopName'), 'Battistero');
+        expect(inside('stopName', find.text(_notSaved)), findsOneWidget);
+
+        await leave(tester);
+        await tester.pumpAndSettle();
+        await tapKey(tester, 'editRouteLeave');
+        // Asked once, then what was asked for is done.
+        expect(find.text(_leaveQuestion), findsNothing);
+        expect(details(), findsNothing);
+        expect(await done(tester), isTrue);
+        expect(messages(tester), isEmpty);
+        expect(await planNames(1), ['Duomo']);
+      });
+    }
+
+    testWidgets('ask once about two of them', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await openStop(tester, 1);
+      await breakDisk(database);
+      await enter(tester, 'stopName', 'Battistero');
+      await enter(tester, 'stopNote', 'By the south door');
+      expect(find.text(_notSaved), findsNWidgets(2));
+
+      await tapKey(tester, 'closeStopDetail');
+      await tapKey(tester, 'editRouteLeave');
+
+      expect(find.text(_leaveQuestion), findsNothing);
+      expect(find.byType(StopDetailPanel), findsNothing);
+    });
+
+    testWidgets('do not ask about a value that was not valid before', (
+      tester,
+    ) async {
+      await createTrip();
+      // As from a file or another device: here it could not be written.
+      await (await stops()).setPlace(
+        (await stored())[1].stopId,
+        const PlaceSnapshot(
+          name: 'Duomo',
+          coordinates: _duomo,
+          website: 'no site',
+        ),
+      );
+      await openTrip(tester);
+      await openStop(tester, 1);
+
+      await tapKey(tester, 'closeStopDetail');
+
+      expect(find.text(_leaveQuestion), findsNothing);
+      expect(details(), findsNothing);
+    });
+
+    for (final (device, size) in _devices) {
+      testWidgets('ask before another plan on $device', (tester) async {
+        await createTrip();
+        await addPlan(1, 'Museo');
+        await openTrip(tester, size: size);
+        await openStop(tester, 1);
+        await breakDisk(database, when: _ofNames);
+        await enter(tester, 'stopName', 'Battistero');
+
+        // Only to look at them: nothing goes away.
+        await tapKey(tester, 'stopPlans');
+        expect(find.text(_leaveQuestion), findsNothing);
+        await tapKey(tester, 'plan-b');
+        await tapKey(tester, 'editRouteStay');
+        expect(textOf(tester, 'stopName'), 'Battistero');
+        await tapKey(tester, 'stopPlans');
+        await tapKey(tester, 'plan-b');
+        await tapKey(tester, 'editRouteLeave');
+        expect(find.text(_leaveQuestion), findsNothing);
+
+        // The text of a plan never ends up in another.
+        expect(textOf(tester, 'stopName'), 'Museo');
+        expect(await planNames(1), ['Duomo', 'Museo']);
+      });
+
+      testWidgets('ask also about the minutes of a leg on $device', (
+        tester,
+      ) async {
+        await createTrip();
+        await addLegPlans([LegMode.bus]);
+        await openTrip(tester, size: size);
+        await tapKey(tester, legKey(0, 1));
+        await breakDisk(database, when: _ofMinutes);
+        await enter(tester, 'legMinutes', '25');
+
+        for (final leave in [
+          ['closeLegDetail'],
+          ['legPlans', 'plan-b'],
+        ]) {
+          for (final key in leave) {
+            expect(find.text(_leaveQuestion), findsNothing);
+            await tapKey(tester, key);
+          }
+          expect(find.text(_leaveQuestion), findsOneWidget);
+          await tapKey(tester, 'editRouteStay');
+          expect(textOf(tester, 'legMinutes'), '25');
+        }
+        expect((await firstLeg()).plan, Plan.a);
+        await tapKey(tester, 'legPlans');
+        await tapKey(tester, 'plan-b');
+        await tapKey(tester, 'editRouteLeave');
+        expect(find.text(_leaveQuestion), findsNothing);
+        expect((await firstLeg()).plan, Plan.b);
+        expect(textOf(tester, 'legMinutes'), isEmpty);
+        await enter(tester, 'legMinutes', '25');
+        await tapKey(tester, 'closeLegDetail');
+        await tapKey(tester, 'editRouteLeave');
+
+        expect(find.byType(LegPanel), findsNothing);
+        expect((await firstLeg()).durationMin, isNull);
+      });
+
+      testWidgets('ask also about a text that is not valid on $device', (
+        tester,
+      ) async {
+        await createTrip();
+        await openTrip(tester, size: size);
+        await openStop(tester, 1);
+        await enter(tester, 'stopLinkAdd', 'not a link');
+
+        await tapKey(tester, 'closeStopDetail');
+        expect(find.text(_leaveQuestion), findsOneWidget);
+        await tapKey(tester, 'editRouteStay');
+        expect(textOf(tester, 'stopLinkAdd'), 'not a link');
+        expect(find.text('Not a web address'), findsOneWidget);
+        await tapKey(tester, 'closeStopDetail');
+        await tapKey(tester, 'editRouteLeave');
+
+        expect(find.byType(StopDetailPanel), findsNothing);
+      });
+    }
+
+    testWidgets('ask before another plan of that stop in the list, not of '
+        'another one', (tester) async {
+      await createTrip();
+      await addPlan(0, 'Accademia');
+      await addPlan(1, 'Museo');
+      await openTrip(tester, size: _desktop);
+      await openStop(tester, 1);
+      await breakDisk(database, when: _ofNames);
+      await enter(tester, 'stopName', 'Battistero');
+
+      await openPlans(tester, 0);
+      await tapKey(tester, 'plan-b');
+      expect(find.text(_leaveQuestion), findsNothing);
+      expect(await names(), ['Accademia', 'Duomo', 'Pitti']);
+      expect(textOf(tester, 'stopName'), 'Battistero');
+      await openPlans(tester, 1);
+      await tapKey(tester, 'plan-b');
+      expect(find.text(_leaveQuestion), findsOneWidget);
+    });
+
+    testWidgets('wait for a save under way, and ask once', (tester) async {
+      final disk = Completer<void>();
+      await createTrip();
+      await openTrip(
+        tester,
+        overrides: [
+          stopRepositoryProvider.overrideWith(
+            (ref) async =>
+                _SlowStops(await ref.watch(entityStoreProvider.future), disk),
+          ),
+        ],
+      );
+      await openStop(tester, 1);
+      await enter(tester, 'stopName', 'Battistero');
+      final close = tester.getCenter(find.byKey(const Key('closeStopDetail')));
+
+      for (var i = 0; i < 2; i++) {
+        await tester.tapAt(close);
+        await tester.pumpAndSettle();
+      }
+      expect(details(), findsOneWidget);
+      disk.completeError(Exception('The disk is full'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(_leaveQuestion), findsOneWidget);
+      await tapKey(tester, 'editRouteLeave');
+      expect(details(), findsNothing);
+      expect(find.byType(TripScreen), findsOneWidget);
+    });
+
+    testWidgets('that go away by themselves save it, or say it is lost', (
+      tester,
+    ) async {
+      await writeName(tester, _desktop);
+
+      // On a phone they are not beside the day.
+      tester.view.physicalSize = _phone;
+      await tester.pumpAndSettle();
+      expect(details(), findsNothing);
+      await expectError(tester, error: _lost);
+
+      tester.view.physicalSize = _desktop;
+      await tester.pumpAndSettle();
+      await enter(tester, 'stopLinkAdd', 'not a link');
+      tester.view.physicalSize = _phone;
+      await tester.pumpAndSettle();
+      await expectError(tester, error: _lost);
+
+      tester.view.physicalSize = _desktop;
+      await tester.pumpAndSettle();
+      await enter(tester, 'stopName', 'Battistero');
+      await letErrorGo(tester);
+      await repairDisk(database);
+      tester.view.physicalSize = _phone;
+      await tester.pumpAndSettle();
+      expect(messages(tester), isEmpty);
+      expect(await planNames(1), ['Battistero']);
     });
   });
 
@@ -1125,7 +1517,33 @@ void main() {
     }
   });
 
-  group('"Delete" in the details', () {
+  testWidgets('a text not saved goes with its stop, deleted with its day', (
+    tester,
+  ) async {
+    await createTrip([('Uffizi', null)]);
+    final siena = await (await stops()).addStop(
+      tripId: trip,
+      dayId: days[1],
+      name: 'Siena',
+    );
+    await openTrip(tester, size: _desktop);
+    await tapKey(tester, 'day-2');
+    await tapKey(tester, 'stop-${siena.value}');
+    await breakDisk(database, when: _ofNames);
+    await enter(tester, 'stopName', 'Pisa');
+    await letErrorGo(tester);
+
+    await openMenu(tester, 'tripEditDates');
+    await tapKey(tester, 'fewerDays');
+    await tapKey(tester, 'datesSave');
+    await tapKey(tester, 'datesDeleteStops');
+
+    expect(find.byType(StopDetailPanel), findsNothing);
+    expect(messages(tester), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  group('"Delete" in the details never asks', () {
     for (final (device, size) in _devices) {
       for (final (what, field, text) in [
         ('not saved', 'stopName', 'Battistero'),
@@ -1140,13 +1558,14 @@ void main() {
 
           await tapKey(tester, 'stopDelete');
 
+          expect(find.text(_leaveQuestion), findsNothing);
           expect(find.byType(StopDetailPanel), findsNothing);
           expect(messages(tester), ['"Duomo" deleted']);
           expect(await names(), ['Uffizi', 'Pitti']);
         });
 
-        testWidgets('or "Undo" of a place just added, with a field $what, '
-            'on $device', (tester) async {
+        testWidgets('nor does "Undo" of a place just added, with a field '
+            '$what, on $device', (tester) async {
           // The last one without a position: no route is calculated.
           await createTrip([('Duomo', _duomo), ('Pitti', null)]);
           await openHotel(tester, size);
@@ -1159,13 +1578,14 @@ void main() {
 
           await tapMessage(tester, 'Undo');
 
+          expect(find.text(_leaveQuestion), findsNothing);
           expect(find.byType(StopDetailPanel), findsNothing);
           expect(messages(tester), isEmpty);
           expect(await names(), ['Duomo', 'Pitti']);
         });
       }
 
-      testWidgets('that fails leaves them open, with the text and the '
+      testWidgets('and if it fails they stay open, with the text and the '
           'error, on $device', (tester) async {
         await createTrip();
         await openTrip(tester, size: size);
@@ -1175,12 +1595,30 @@ void main() {
 
         await tapKey(tester, 'stopDelete');
 
+        expect(find.text(_leaveQuestion), findsNothing);
         expect(textOf(tester, 'stopName'), 'Battistero');
         expect(inside('stopName', find.text(_notSaved)), findsOneWidget);
         await expectError(tester);
         expect(await names(), ['Uffizi', 'Duomo', 'Pitti']);
       });
     }
+
+    testWidgets('but the text of another stop stays where it is', (
+      tester,
+    ) async {
+      await createTrip();
+      await openTrip(tester, size: _desktop);
+      await openStop(tester, 1);
+      await breakDisk(database, when: _ofNames);
+      await enter(tester, 'stopName', 'Battistero');
+
+      await deleteStop(tester, 'Uffizi');
+
+      expect(await names(), ['Duomo', 'Pitti']);
+      expect(textOf(tester, 'stopName'), 'Battistero');
+      await tapKey(tester, 'closeStopDetail');
+      expect(find.text(_leaveQuestion), findsOneWidget);
+    });
   });
 
   group('the cross of a message', () {

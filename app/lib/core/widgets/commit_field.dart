@@ -14,7 +14,7 @@ import 'messages.dart';
 ///
 /// What cannot be saved stays written, and the field says so. It is saved
 /// again on "done", when the field is left, with "Try again" ([save]) and
-/// when the field goes away.
+/// before the field goes away ([Messages.leave]).
 ///
 /// The field holds a [T]: a text, or the minutes of a duration.
 abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
@@ -121,7 +121,7 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
   // Going from one box to another is not leaving the field.
   void _onFocusChange() {
     final left = !boxes.any((box) => box.focus.hasFocus);
-    if (left) unawaited(save());
+    if (left && !_messages.asking) unawaited(save());
   }
 
   void _redraw(VoidCallback change) {

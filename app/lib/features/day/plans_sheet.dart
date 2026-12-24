@@ -140,8 +140,11 @@ class PlansSheet extends ConsumerWidget {
         if (calculateAgain == null) return;
       }
       final forgotten = calculateAgain ? edited : const <DayLeg>[];
+      if (!navigator.mounted) return;
       // The sheet closes first: a second tap cannot close what is behind it.
       navigator.pop();
+      // What is written in the details is of the plan in use until now.
+      if (!await messages.leave(navigator.context, of: slotId)) return;
       await messages.attempt(() async {
         final store = await container.read(entityStoreProvider.future);
         final legs = await container.read(legRepositoryProvider.future);

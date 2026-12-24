@@ -33,7 +33,8 @@ abstract interface class OpenField {
 /// does not go away by itself. Here the error shows at once, then the offer
 /// that is still good comes back, also when it is the offer that has failed.
 ///
-/// A text that could not be saved stays in its field.
+/// A text that could not be saved stays in its field, and [leave] asks before
+/// it goes away.
 class Messages {
   /// Of the whole app: a message outlives the page or the sheet it is about.
   final key = GlobalKey<ScaffoldMessengerState>();
@@ -42,6 +43,11 @@ class Messages {
   SnackBar? _offer;
   Object? _offerOf;
   final _fields = <OpenField>{};
+  bool _asking = false;
+
+  /// True while [leave] saves and asks: the question takes the focus, and the
+  /// field that loses it has just been tried.
+  bool get asking => _asking;
 
   /// Makes [change]: true once it is saved; otherwise false, and says so.
   Future<bool> attempt(Future<void> Function() change) => _attempt(change);
@@ -200,10 +206,15 @@ class Messages {
   /// [field] is on the screen: [saveFields] saves it.
   void open(OpenField field) => _fields.add(field);
 
-  /// [field] goes away: saves what is written in it.
-  Future<void> closed(OpenField field) {
+  /// [field] goes away by itself, too late to ask: saves what is written in
+  /// it, or says that it is lost.
+  Future<void> closed(OpenField field) async {
     _fields.remove(field);
-    return field.save();
+    try {
+      if (!await field.save()) _sayOf((l10n) => l10n.textNotSaved);
+    } on StateError {
+      // Its stop was deleted, with the day for example: the text goes too.
+    }
   }
 
   Iterable<OpenField> _fieldsOf(Object? of) =>
@@ -225,6 +236,53 @@ class Messages {
       field.giveUp();
     }
   }
+
+  /// Before the open fields, or only those [of] something, go away: true if
+  /// nothing is lost, or if the user says to leave what cannot be saved.
+  Future<bool> leave(BuildContext context, {Object? of}) async {
+    // Already asking: the answer closes, or not, what is there.
+    if (_asking) return false;
+    _asking = true;
+    try {
+      if (await saveFields(of: of)) return true;
+      if (!context.mounted) return false;
+      // The question says it.
+      _forgetText();
+      final body = AppLocalizations.of(context).textNotSaved;
+      if (!await askToLeave(context, body)) return false;
+      giveUp(of: of);
+      return true;
+    } finally {
+      _asking = false;
+    }
+  }
+}
+
+/// Asks whether to leave what is not saved, as [body] says.
+Future<bool> askToLeave(BuildContext context, String body) async {
+  final l10n = AppLocalizations.of(context);
+  final leave = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      // Large text on a small screen.
+      scrollable: true,
+      title: Text(l10n.editRouteLeaveTitle),
+      content: Text(body),
+      actions: [
+        TextButton(
+          key: const Key('editRouteLeave'),
+          onPressed: () => Navigator.of(dialog).pop(true),
+          child: Text(l10n.editRouteLeave),
+        ),
+        FilledButton(
+          key: const Key('editRouteStay'),
+          onPressed: () => Navigator.of(dialog).pop(false),
+          child: Text(l10n.editRouteStay),
+        ),
+      ],
+    ),
+  );
+  return leave ?? false;
 }
 
 /// At least 48 pixels to touch also on a desktop, where Flutter makes buttons

@@ -191,6 +191,7 @@
   "datesChangeDelete": "Eliminale",
   "changeError": "Non sono riuscito a salvare la modifica. Riprova.",
   "changeNotSaved": "Non sono riuscito a salvare la modifica.",
+  "textNotSaved": "Quello che hai scritto non è stato salvato.",
   "dayStartsAt": "Inizia alle {time}",
   "dayStart": "Inizio della giornata",
   "dayLegsWithoutDuration": "{count, plural, =1{1 tratta senza durata: gli orari non la contano} other{{count} tratte senza durata: gli orari non le contano}}",

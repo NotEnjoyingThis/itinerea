@@ -24,7 +24,15 @@ IconData layerIcon(PoiLayer layer) => switch (layer) {
 /// from and what is missing.
 class LayersButton extends StatefulWidget {
   /// Creates the button; [onToggle] turns a layer on or off.
-  const LayersButton({required this.on, required this.onToggle, super.key});
+  const LayersButton({
+    required this.menu,
+    required this.on,
+    required this.onToggle,
+    super.key,
+  });
+
+  /// Opens and closes the list.
+  final MenuController menu;
 
   /// The layers that are on.
   final Set<PoiLayer> on;
@@ -40,7 +48,6 @@ class _LayersButtonState extends State<LayersButton> {
   /// How wide the list may be.
   static const double _width = 320;
 
-  final _menu = MenuController();
   bool _open = false;
 
   void _opened(bool open) {
@@ -48,13 +55,13 @@ class _LayersButtonState extends State<LayersButton> {
   }
 
   void _toggleMenu() {
-    if (_menu.isOpen) return _menu.close();
+    if (widget.menu.isOpen) return widget.menu.close();
     final button = context.findRenderObject()! as RenderBox;
     final left = button.localToGlobal(Offset.zero).dx;
     final last = MediaQuery.sizeOf(context).width - 8 - _width;
     // Under the button, but clear of the edge of the screen: on a phone the
     // package would put the list against it.
-    _menu.open(
+    widget.menu.open(
       position: Offset(max(8, min(left, last)) - left, button.size.height),
     );
   }
@@ -67,10 +74,10 @@ class _LayersButtonState extends State<LayersButton> {
       // The list is not a page of its own: "back" on Android closes it.
       canPop: !_open,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) _menu.close();
+        if (!popped) widget.menu.close();
       },
       child: MenuAnchor(
-        controller: _menu,
+        controller: widget.menu,
         semanticLabel: l10n.mapLayers,
         // Long names go to a new line on a narrow screen.
         crossAxisUnconstrained: false,

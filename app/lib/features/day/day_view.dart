@@ -265,6 +265,8 @@ class DayViewState extends ConsumerState<DayView> {
   Future<void> moveToDay(DayStop stop, DaySummary target) async {
     final dayId = _dayId;
     if (target.id == dayId) return;
+    // Its details close once it has left the day.
+    if (!await _messages.leave(context, of: stop.slotId) || !mounted) return;
     await _run(() async {
       // A position past the end means "at the end".
       await (await _stops).moveStop(

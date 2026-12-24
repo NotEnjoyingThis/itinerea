@@ -80,35 +80,53 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   MapPlace? _openPlace;
   // Stops added from the map.
   final _addedOnMap = <EntityId>{};
+  final _layersMenu = MenuController();
 
   EntityId get _tripId => widget.tripId;
 
-  void _selectDay(int index) {
+  /// Before the open details go away: false if the user stays on a text that
+  /// cannot be saved.
+  Future<bool> _leaveDetails() async =>
+      await ref.read(messagesProvider).leave(context) && mounted;
+
+  Future<void> _selectDay(int index) async {
+    if (!await _leaveDetails()) return;
     setState(() => _dayIndex = index);
-    _closeDetails();
+    await _closeDetails();
   }
 
   /// Shows the details of one thing, in place of any other: of a stop or of
   /// a leg of [day] beside it, on wide screens, or of [place] on the map.
-  void _showDetails({
+  Future<void> _showDetails({
     EntityId? slot,
     (EntityId, EntityId)? leg,
     EntityId? day,
     MapPlace? place,
-  }) => setState(() {
-    _openSlot = slot;
-    _openLeg = leg;
-    _openDay = day;
-    _openPlace = place;
-  });
+  }) async {
+    // The same again: nothing goes away.
+    final shown = (_openSlot, _openLeg, _openDay, _openPlace);
+    if ((slot, leg, day, place) == shown) return;
+    if (!await _leaveDetails()) return;
+    setState(() {
+      _openSlot = slot;
+      _openLeg = leg;
+      _openDay = day;
+      _openPlace = place;
+    });
+  }
 
-  void _closeDetails() => _showDetails();
+  Future<void> _closeDetails() => _showDetails();
 
   /// Opens the card of [place] on the map, or closes it with null.
-  void _showPlace(MapPlace? place) {
+  Future<void> _showPlace(MapPlace? place) async {
+    await _showDetails(place: place);
     // A message at the bottom would hide the buttons of the card.
-    if (place != null) ref.read(messagesProvider).withdraw();
-    _showDetails(place: place);
+    if (mounted && _openPlace != null) ref.read(messagesProvider).withdraw();
+  }
+
+  Future<void> _leaveTrip() async {
+    final navigator = Navigator.of(context);
+    if (await _leaveDetails()) navigator.pop();
   }
 
   /// Adds [place] to the day open or, with [askDay], to another one. Its
@@ -119,7 +137,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       askDay: askDay,
       onAdded: _addedOnMap.add,
     );
-    if (mounted && (added ?? false)) _closeDetails();
+    if (mounted && (added ?? false)) await _closeDetails();
   }
 
   /// A stop dragged onto a day of the column (flow FL9 on a desktop): it
@@ -131,11 +149,11 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   /// Shows from the bottom, on phones, the details of a stop or of a leg of
   /// [day], above the keyboard, while the day still has it ([isThere]):
   /// otherwise they would stay open, and empty. [panel] gets what closes
-  /// them.
+  /// them, which gives false if the user stays.
   Future<void> _showSheet(
     DaySummary day, {
     required bool Function(List<DayStop> stops) isThere,
-    required Widget Function(VoidCallback close) panel,
+    required Widget Function(Future<bool> Function() close) panel,
   }) => showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -145,33 +163,46 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       builder: (context, ref, _) {
         final sheet = ModalRoute.of(context)!;
         final navigator = Navigator.of(context);
+        Future<bool> close() async {
+          final left = await ref.read(messagesProvider).leave(context);
+          if (!left || !sheet.isCurrent) return false;
+          navigator.pop();
+          return true;
+        }
+
         ref.listen(dayStopsProvider(day.id), (_, stops) {
           final now = stops.value;
           if (now == null || isThere(now) || !sheet.isActive) return;
           if (sheet.isCurrent) return navigator.pop();
           navigator.removeRoute(sheet);
         });
-        return Padding(
-          // Stay above the keyboard.
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped) unawaited(close());
+          },
+          child: Padding(
+            // Stay above the keyboard.
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
             ),
-            // The messages of the app show here too, not only behind.
-            child: Scaffold(
-              backgroundColor: Colors.transparent,
-              resizeToAvoidBottomInset: false,
-              // A Scaffold keeps Esc for its drawer: here it closes this.
-              body: Actions(
-                actions: {
-                  DismissIntent: CallbackAction<DismissIntent>(
-                    onInvoke: (_) => navigator.pop(),
-                  ),
-                },
-                child: panel(navigator.pop),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+              ),
+              // The messages of the app show here too, not only behind.
+              child: Scaffold(
+                backgroundColor: Colors.transparent,
+                resizeToAvoidBottomInset: false,
+                // A Scaffold keeps Esc for its drawer: here it closes this.
+                body: Actions(
+                  actions: {
+                    DismissIntent: CallbackAction<DismissIntent>(
+                      onInvoke: (_) => close(),
+                    ),
+                  },
+                  child: panel(close),
+                ),
               ),
             ),
           ),
@@ -184,7 +215,8 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     if (WindowSize.of(context) != WindowSize.compact) {
       return _showDetails(slot: stop.slotId, day: day.id);
     }
-    _closeDetails();
+    await _closeDetails();
+    if (!mounted) return;
     await _showSheet(
       day,
       isThere: (stops) => stops.hasStop(stop.slotId),
@@ -194,9 +226,9 @@ class _TripScreenState extends ConsumerState<TripScreen> {
         slotId: stop.slotId,
         currency: currency,
         onClose: close,
-        onMove: (stop) {
-          close();
-          unawaited(_dayView.currentState?.moveToAnotherDay(stop));
+        onMove: (stop) async {
+          if (!await close()) return;
+          await _dayView.currentState?.moveToAnotherDay(stop);
         },
         // They close once the stop has left the day, if it can be deleted.
         onDelete: (stop) => unawaited(_dayView.currentState?.deleteStop(stop)),
@@ -213,7 +245,8 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     if (WindowSize.of(context) != WindowSize.compact) {
       return _showDetails(leg: (from, to), day: day.id);
     }
-    _closeDetails();
+    await _closeDetails();
+    if (!mounted) return;
     await _showSheet(
       day,
       isThere: (stops) => stops.hasLeg(from, to),
@@ -372,6 +405,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       openPlace: _openPlace,
       onOpenPlace: _showPlace,
       onAddPlace: _addPlace,
+      layersMenu: _layersMenu,
       addedHere: _addedOnMap,
     );
     final mapAndDetails = Stack(fit: StackFit.expand, children: [map, details]);
@@ -380,7 +414,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       appBar: AppBar(
         // Leaves the trip even with the card of a place open: only the
         // "back" of the system closes that first.
-        leading: BackButton(onPressed: () => Navigator.of(context).pop()),
+        leading: BackButton(onPressed: _leaveTrip),
         title: Text(summary.name),
         actions: [
           PopupMenuButton<VoidCallback>(
@@ -522,14 +556,18 @@ class _TripScreenState extends ConsumerState<TripScreen> {
         ),
       },
     );
+    final placeOpen = _openPlace != null && (wide || _mapShown);
+    final detailsOpen = wide && panel != null;
     return PopScope(
-      canPop: _openPlace == null || !(wide || _mapShown),
+      canPop: !placeOpen && !detailsOpen,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && _openPlace != null) _closeDetails();
+        // The list of the layers, if open, closes by itself, and alone.
+        if (popped || _layersMenu.isOpen) return;
+        unawaited(placeOpen ? _closeDetails() : _leaveTrip());
       },
       child: CallbackShortcuts(
         bindings: {
-          if (_openPlace != null || (wide && panel != null))
+          if (_openPlace != null || detailsOpen)
             const SingleActivator(LogicalKeyboardKey.escape): _closeDetails,
         },
         // Esc works also when nothing has the focus.

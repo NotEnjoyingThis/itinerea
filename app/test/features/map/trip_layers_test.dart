@@ -23,6 +23,7 @@ import 'package:itinerea/core/providers/map_places.dart';
 import 'package:itinerea/features/day/add_stop_sheet.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/map/place_card.dart';
 import 'package:itinerea/features/map/trip_map.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
@@ -285,6 +286,28 @@ void main() {
       expect(find.byType(TripMap), findsOneWidget);
       expect(find.bySemanticsLabel('Layers of the map: 2 on'), findsOneWidget);
       semantics.dispose();
+    });
+
+    testWidgets('"back" closes its list alone, not also what is open beside '
+        'it', (tester) async {
+      await createTrip();
+      await openMap(tester, size: _desktop);
+      await toggleLayers(tester, [PoiLayer.hotels]);
+
+      for (final (open, details) in [
+        (find.byKey(Key('stop-${duomo.value}')), find.byType(StopDetailPanel)),
+        (marker(_hotel), find.byType(PlaceCard)),
+      ]) {
+        await tester.tap(open);
+        await tester.pumpAndSettle();
+        await tapKey(tester, 'mapLayers');
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CheckboxMenuButton), findsNothing);
+        expect(details, findsOneWidget);
+      }
     });
 
     for (final size in [_phone, const Size(320, 640), _desktop]) {

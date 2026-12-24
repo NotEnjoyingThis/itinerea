@@ -1245,10 +1245,13 @@ void main() {
         });
       }
 
-      testWidgets('but not a text that is not valid', (tester) async {
+      testWidgets('but not a text that is not valid: the app asks', (
+        tester,
+      ) async {
         await write(tester, '  ', field: 'stopName');
 
         await tapKey(tester, 'closeStopDetail');
+        await tapKey(tester, 'editRouteLeave');
 
         expect(find.byType(StopDetailPanel), findsNothing);
         expect((await duomo()).name, 'Duomo');

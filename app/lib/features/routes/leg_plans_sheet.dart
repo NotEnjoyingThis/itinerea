@@ -89,6 +89,9 @@ class LegPlansSheet extends ConsumerWidget {
     // The sheet closes first: a second tap cannot close what is behind it.
     Future<void> use(DayLeg plan) async {
       navigator.pop();
+      // What is written in the details is of the plan in use until now.
+      final of = (current.from.slotId, current.to.slotId);
+      if (!await messages.leave(navigator.context, of: of)) return;
       await change((legs) => legs.setActivePlan(plan.legId!));
     }
 

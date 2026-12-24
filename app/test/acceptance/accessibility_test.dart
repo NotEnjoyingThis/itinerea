@@ -559,6 +559,11 @@ void main() {
       expect(find.byType(AddStopSheet), findsOneWidget);
     },
     'a text not saved': writeInVain,
+    'the question before leaving it': (tester) async {
+      await writeInVain(tester);
+      await tapKey(tester, 'closeStopDetail');
+      expect(find.byKey(const Key('editRouteLeave')), findsOneWidget);
+    },
     'a stop not added': (tester) async {
       await openTrip(tester);
       await tapKey(tester, 'addStop');
