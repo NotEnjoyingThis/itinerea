@@ -47,6 +47,7 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
   // Grows with every search and every change that makes its answer useless:
   // an answer to an older one is dropped.
   int _search = 0;
+  // Until the request ends, also when nobody waits for its answer any more.
   bool _searching = false;
   // The row whose place is searched; null when it is the text of the field.
   PlaceSnapshot? _row;
@@ -63,14 +64,19 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
     }
   }
 
-  /// Drops the search under way and what is shown of the last one.
+  /// Drops the answer under way and what is shown of the last one.
   void _forget() {
     _search++;
-    _searching = false;
     _row = null;
     _places = null;
     _failure = null;
   }
+
+  /// What was found, or is being searched, is no longer the text of the
+  /// field. The search of a row goes on.
+  void _fieldChanged() => setState(() {
+    if (_row == null) _forget();
+  });
 
   Future<void> _find(String text, {PlaceSnapshot? row}) async {
     if (_searching || text.trim().isEmpty) return;
@@ -93,9 +99,10 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
     } on Exception {
       failure = ServiceFailureKind.badResponse;
     }
-    if (!mounted || search != _search) return;
+    if (!mounted) return;
     setState(() {
       _searching = false;
+      if (search != _search) return;
       _places = places;
       _failure = failure;
     });
@@ -104,7 +111,7 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
   void _add(PlaceSnapshot place) {
     widget.onEdit((list) => [...list, place]);
     widget.field.clear();
-    setState(_forget);
+    _fieldChanged();
   }
 
   void _addNameOnly() {
@@ -137,7 +144,10 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
     );
     _offerRestore(
       AppLocalizations.of(context).destinationRemoved(place.name),
-      (list) => [...list]..insert(min(index, list.length), place),
+      // Still there if it could not be removed.
+      (list) => list.any((item) => identical(item, place))
+          ? list
+          : ([...list]..insert(min(index, list.length), place)),
     );
   }
 
@@ -151,7 +161,7 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
       return others..insert(min(to, others.length), place);
     });
     // The places found under a row belong to where it was.
-    if (_row != null) setState(_forget);
+    if (identical(_row, place)) setState(_forget);
   }
 
   void _offerRestore(String message, DestinationsEdit restore) {
@@ -303,10 +313,7 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
               ),
             ),
           ),
-          // What was found, or is being searched, is no longer this text.
-          onChanged: (_) => setState(() {
-            if (_row == null) _forget();
-          }),
+          onChanged: (_) => _fieldChanged(),
           onSubmitted: (text) => unawaited(_find(text)),
         ),
         _results(),

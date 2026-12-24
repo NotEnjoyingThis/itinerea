@@ -133,6 +133,10 @@ void main() {
   });
 
   group('the destinations of a trip', () {
+    List<String> names(List<PlaceSnapshot> places) => [
+      for (final place in places) place.name,
+    ];
+
     test('show a change at once, and keep every change', () async {
       final (id, _) = await trip([_at('Tokyo', 35.6)]);
       final provider = tripDestinationsProvider(id);
@@ -144,9 +148,6 @@ void main() {
         destinations.change((list) => [...list, _at('Kyoto', 35)]),
         destinations.change((list) => [...list, _at('Osaka', 34.6)]),
       ]);
-      List<String> names(List<PlaceSnapshot> places) => [
-        for (final place in places) place.name,
-      ];
       expect(names(container.read(provider).requireValue), [
         'Tokyo',
         'Kyoto',
@@ -156,6 +157,30 @@ void main() {
 
       final stored = await container.read(tripProvider(id).future);
       expect(names(stored!.destinations), ['Tokyo', 'Kyoto', 'Osaka']);
+    });
+
+    test('undo a change that cannot be saved, not the next ones', () async {
+      final (id, _) = await trip([_at('Tokyo', 35.6), _at('Osaka', 34.6)]);
+      final provider = tripDestinationsProvider(id);
+      await container.read(provider.future);
+      final destinations = container.read(provider.notifier);
+      // Only a list without Kyoto cannot be saved.
+      final database = await container.read(dataDatabaseProvider.future);
+      await database.customStatement(
+        'CREATE TRIGGER broken BEFORE INSERT ON operation_rows '
+        "WHEN NEW.fields NOT LIKE '%Kyoto%' "
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+
+      final removed = destinations.change((list) => list.sublist(1));
+      final added = destinations.change((list) => [...list, _at('Kyoto', 35)]);
+      await expectLater(removed, throwsException);
+      await added;
+
+      const expected = ['Tokyo', 'Osaka', 'Kyoto'];
+      expect(names(container.read(provider).requireValue), expected);
+      final stored = await container.read(tripProvider(id).future);
+      expect(names(stored!.destinations), expected);
     });
   });
 }

@@ -142,6 +142,28 @@ void main() {
       expect((await repository.trips()).single.name, 'Toscana in moto');
     });
 
+    test('changing them keeps what cannot even be shown', () async {
+      const nameless = {
+        'coordinates': {'lat': 35.0, 'lon': 135.7},
+      };
+      final id = await oldTrip([
+        nameless,
+        {'name': 'Firenze'},
+        'text',
+      ]);
+
+      await repository.setDestinations(id, const [
+        PlaceSnapshot(name: 'Siena'),
+      ]);
+
+      expect((await repository.trip(id))!.destinations.single.name, 'Siena');
+      expect((await store.read(id))!.fields['destinations'], [
+        {'name': 'Siena'},
+        nameless,
+        'text',
+      ]);
+    });
+
     test('changing them writes that field and nothing else', () async {
       final id = await repository.createTrip(
         draft(startDate: start, type: SegmentType.itinerary),

@@ -291,18 +291,11 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
     List<PlaceSuggestion> places = const [];
     ServiceFailureKind? failure;
     try {
-      final service = ref.read(placeSearchProvider);
-      final day = (tripId: widget.tripId, dayId: widget.dayId);
-      places = await service.search(
-        query,
-        language: language,
-        near: await ref.read(stopSearchStartProvider(day).future),
-      );
+      places = await ref
+          .read(placeSearchProvider)
+          .search(query, language: language, near: await _start());
     } on ServiceFailure catch (error) {
       failure = error.kind;
-    } on Exception {
-      // The data of the trip could not be read: the search must not hang.
-      failure = ServiceFailureKind.badResponse;
     }
     if (!mounted || search != _search) return;
     setState(() {
@@ -311,6 +304,19 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
       _places = places;
       _failure = failure;
     });
+  }
+
+  /// Where the search starts from. It only helps: data that cannot be read,
+  /// and are tried again for a while, do not keep the search waiting.
+  Future<PlaceSnapshot?> _start() async {
+    final day = (tripId: widget.tripId, dayId: widget.dayId);
+    try {
+      return await ref
+          .read(stopSearchStartProvider(day).future)
+          .timeout(const Duration(seconds: 2));
+    } on Exception {
+      return null;
+    }
   }
 
   void _addNameOnly() {

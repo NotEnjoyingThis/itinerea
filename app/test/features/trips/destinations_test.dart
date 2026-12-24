@@ -5,9 +5,11 @@
 // database in memory; Nominatim and Photon are answered by a fake.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
@@ -17,6 +19,7 @@ import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/net/http_transport.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_destinations_screen.dart';
+import 'package:itinerea/features/trips/trip_list.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/features/trips/trip_screen.dart';
@@ -38,6 +41,26 @@ const _osaka = PlaceSnapshot(
   coordinates: Coordinates(lat: 34.69, lon: 135.5),
   extentKm: 14,
 );
+
+/// Its first change to the destinations ends when [disk] does.
+class _StuckOnce extends TripRepository {
+  _StuckOnce(super.store, this.disk);
+
+  final Future<void> disk;
+  bool _stuck = false;
+
+  @override
+  Future<void> setDestinations(
+    EntityId tripId,
+    List<PlaceSnapshot> destinations,
+  ) async {
+    if (!_stuck) {
+      _stuck = true;
+      await disk;
+    }
+    await super.setDestinations(tripId, destinations);
+  }
+}
 
 void main() {
   late DataDatabase database;
@@ -74,6 +97,7 @@ void main() {
   Future<void> start(
     WidgetTester tester, {
     Locale locale = const Locale('en'),
+    List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -83,6 +107,7 @@ void main() {
       database: database,
       transport: transport,
       systemLocale: locale,
+      overrides: overrides,
     );
   }
 
@@ -112,6 +137,7 @@ void main() {
     WidgetTester tester,
     List<PlaceSnapshot> destinations, {
     Locale locale = const Locale('en'),
+    List<Override> overrides = const [],
   }) async {
     final id = await (await repository()).createTrip(
       TripDraft(
@@ -123,7 +149,7 @@ void main() {
         currency: 'JPY',
       ),
     );
-    await start(tester, locale: locale);
+    await start(tester, locale: locale, overrides: overrides);
     await tapKey(tester, 'trip-${id.value}');
     await tapKey(tester, 'tripMenu');
     await tapKey(tester, 'tripDestinations');
@@ -148,6 +174,14 @@ void main() {
     final answer = Completer<TransportResponse>();
     transport.handler = (_) => answer.future;
     return answer;
+  }
+
+  /// Lets the app go on during a search: with its progress on the screen
+  /// nothing would settle.
+  Future<void> pumpBusy(WidgetTester tester) async {
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
   }
 
   Future<void> goBack(WidgetTester tester) async {
@@ -326,6 +360,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(shown(tester), ['Nara']);
     });
+
+    testWidgets('"Restore" works also after "Next"', (tester) async {
+      await openNewTrip(tester);
+      await write(tester, 'Nara');
+      await tapKey(tester, 'destinationAddName');
+      await tapKey(tester, 'destinationRemove-0');
+      await write(tester, 'Kyoto');
+      await tapKey(tester, 'newTripNext');
+
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'newTripCreate');
+
+      expect(await savedNames(), ['Nara', 'Kyoto']);
+    });
+
+    testWidgets('spaces around a name go away, and alone are no name', (
+      tester,
+    ) async {
+      await openNewTrip(tester);
+      await write(tester, '  Siena ');
+      await tapKey(tester, 'destinationAddName');
+      await write(tester, '   ');
+      expect(onSearch(tester), isNull);
+      await create(tester);
+
+      expect(await savedNames(), ['Siena']);
+    });
   });
 
   group('from the menu of a trip', () {
@@ -412,6 +474,49 @@ void main() {
           CustomSemanticsAction.getAction(id)!.label,
       ];
       expect(moves, contains('Move up'));
+      tester.semantics.customAction(
+        find.semantics.byLabel(RegExp('^Tokyo')),
+        const CustomSemanticsAction(label: 'Move up'),
+      );
+      await tester.pumpAndSettle();
+      expect(await savedNames(), ['Casa di Aiko', 'Tokyo', 'Osaka']);
+      semantics.dispose();
+    });
+
+    testWidgets('"Restore" goes away by itself, not with a screen reader', (
+      tester,
+    ) async {
+      await openPage(tester, const [_tokyo, _osaka]);
+      await tapKey(tester, 'destinationRemove-0');
+      await tester.pump(const Duration(seconds: 9));
+      expect(find.text('Restore'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text('Restore'), findsNothing);
+
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'destinationRemove-0');
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('Restore'), findsOneWidget);
+    });
+
+    testWidgets('a screen reader hears how many places were found', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await openPage(tester, const []);
+      await search(tester, 'kyoto');
+
+      expect(
+        tester.getSemantics(find.byKey(const Key('placeSearchAttribution'))),
+        isSemantics(
+          label: '1 place found\n© OpenStreetMap contributors',
+          isLiveRegion: true,
+        ),
+      );
       semantics.dispose();
     });
 
@@ -437,6 +542,34 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('"Tokyo" removed'), findsNothing);
+    });
+
+    testWidgets('"Restore" before a removal fails gives no second one', (
+      tester,
+    ) async {
+      final disk = Completer<void>();
+      await openPage(
+        tester,
+        const [_tokyo, _osaka],
+        overrides: [
+          tripRepositoryProvider.overrideWith(
+            (ref) async =>
+                _StuckOnce(await EntityStore.open(database), disk.future),
+          ),
+        ],
+      );
+      await tapKey(tester, 'destinationRemove-0');
+      expect(shown(tester), ['Osaka']);
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      expect(shown(tester), ['Tokyo', 'Osaka']);
+
+      disk.completeError(const FileSystemException('disk full'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(shown(tester), ['Tokyo', 'Osaka']);
+      expect(await savedNames(), ['Tokyo', 'Osaka']);
     });
   });
 
@@ -504,6 +637,29 @@ void main() {
       expect(transport.requests, hasLength(1));
     });
 
+    testWidgets('comes back with "Restore" where its place is by then', (
+      tester,
+    ) async {
+      await openPage(tester, const [
+        PlaceSnapshot(name: 'kyoto'),
+        _tokyo,
+        _osaka,
+      ]);
+      await tapKey(tester, 'destinationFind-0');
+      await tapKey(tester, 'placeSuggestion-0');
+      await tester.timedDrag(
+        find.byKey(const Key('destinationDrag-0')),
+        const Offset(0, 400),
+        const Duration(milliseconds: 300),
+      );
+      await tester.pumpAndSettle();
+      expect(shown(tester), ['Tokyo', 'Osaka', 'Kyoto']);
+
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      expect(await savedNames(), ['Tokyo', 'Osaka', 'kyoto']);
+    });
+
     testWidgets('of a trip made before this change stays as it was', (
       tester,
     ) async {
@@ -569,9 +725,12 @@ void main() {
         begin: () => enter(tester),
         meanwhile: () async {
           await write(tester, 'kyoto 2');
-          expect(onSearch(tester), isNotNull, reason: 'another can start');
+          expect(onSearch(tester), isNull, reason: 'one search at a time');
+          await tester.testTextInput.receiveAction(TextInputAction.search);
+          await tester.pump(const Duration(seconds: 2));
         },
       );
+      expect(onSearch(tester), isNotNull);
     });
 
     testWidgets('it was added as only a name', (tester) async {
@@ -581,7 +740,7 @@ void main() {
         begin: () => enter(tester),
         meanwhile: () async {
           await tester.tap(find.byKey(const Key('destinationAddName')));
-          await tester.pumpAndSettle();
+          await pumpBusy(tester);
           expect(shown(tester), ['Tokyo', 'kyoto']);
         },
       );
@@ -609,10 +768,15 @@ void main() {
         begin: () => tester.tap(find.byKey(const Key('destinationFind-1'))),
         meanwhile: () async {
           await tester.tap(find.byKey(const Key('destinationRemove-1')));
-          await tester.pumpAndSettle();
+          await pumpBusy(tester);
           expect(shown(tester), ['Tokyo']);
         },
       );
+      // Nor under the row, once it is back.
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      expect(shown(tester), ['Tokyo', 'Casa di Aiko']);
+      expect(noPlace, findsNothing);
     });
 
     testWidgets('its row was moved', (tester) async {
@@ -626,11 +790,49 @@ void main() {
             const Offset(0, 300),
             const Duration(milliseconds: 300),
           );
-          await tester.pumpAndSettle();
+          await pumpBusy(tester);
           expect(shown(tester), ['Tokyo', 'Casa di Aiko']);
         },
       );
     });
+  });
+
+  group('the search of a row goes on', () {
+    for (final (what, meanwhile, names) in [
+      (
+        'while another is added',
+        (WidgetTester tester) async {
+          await write(tester, 'Nara');
+          await tester.tap(find.byKey(const Key('destinationAddName')));
+        },
+        ['Kyoto', 'Tokyo', 'Osaka', 'Nara'],
+      ),
+      (
+        'while another is moved',
+        (WidgetTester tester) => tester.timedDrag(
+          find.byKey(const Key('destinationDrag-1')),
+          const Offset(0, 300),
+          const Duration(milliseconds: 300),
+        ),
+        ['Kyoto', 'Osaka', 'Tokyo'],
+      ),
+    ]) {
+      testWidgets(what, (tester) async {
+        await openPage(tester, const [_aiko, _tokyo, _osaka]);
+        final answer = holdAnswer();
+        await tester.tap(find.byKey(const Key('destinationFind-0')));
+        await tester.pump();
+
+        await meanwhile(tester);
+        await pumpBusy(tester);
+        answer.complete(jsonAnswer([nominatimKyoto]));
+        await tester.pumpAndSettle();
+        await tapKey(tester, 'placeSuggestion-0');
+
+        expect(shown(tester), names);
+        expect(await savedNames(), names);
+      });
+    }
   });
 
   testWidgets('in Italian the page speaks Italian and asks Italian names', (

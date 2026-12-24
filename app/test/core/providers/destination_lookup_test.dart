@@ -46,6 +46,17 @@ void main() {
     expect(again.single.category, 'boundary:administrative');
   });
 
+  test('the places found are given also if they cannot be kept', () async {
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE INSERT ON cache_rows '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+
+    final found = await lookup().search('Kyoto', language: 'it');
+
+    expect(found.single.place.name, 'Kyoto');
+  });
+
   test('spaces inside the text do not make another search', () async {
     await lookup().search('Cinque Terre', language: 'it');
     await lookup().search('cinque   terre', language: 'it');

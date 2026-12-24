@@ -5,6 +5,7 @@
 // on a database in memory; Photon and Nominatim are answered by a fake.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -18,6 +19,7 @@ import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_providers.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,6 +29,10 @@ import '../../support/osm_samples.dart';
 import '../../support/test_app.dart';
 
 const _hours = 'Tu-Su 08:15-18:30; Mo off; Jan 1 off; Dec 25 off';
+const _duomo = PlaceSnapshot(
+  name: 'Duomo di Firenze',
+  coordinates: Coordinates(lat: 43.773145, lon: 11.255963),
+);
 
 void main() {
   late DataDatabase database;
@@ -162,17 +168,45 @@ void main() {
     });
 
     testWidgets('prefers places near the stops of the day', (tester) async {
-      final trip = await createTrip(
-        at: [
-          const PlaceSnapshot(
-            name: 'Duomo di Firenze',
-            coordinates: Coordinates(lat: 43.773145, lon: 11.255963),
-          ),
-        ],
-      );
+      final trip = await createTrip(at: const [_duomo]);
       await openTrip(tester, trip.trip);
 
       await tapKey(tester, 'addStop');
+      await type(tester, 'Uffizi');
+
+      final query = transport.requests.single.queryParameters;
+      expect(query['lat'], '43.77');
+      expect(query['lon'], '11.26');
+    });
+
+    testWidgets('looks everywhere if where to start cannot be read', (
+      tester,
+    ) async {
+      final trip = await createTrip(at: const [_duomo]);
+      await openTrip(
+        tester,
+        trip.trip,
+        overrides: [
+          stopSearchStartProvider.overrideWith(
+            (ref, day) async => throw const FileSystemException('disk error'),
+          ),
+        ],
+      );
+
+      await tapKey(tester, 'addStop');
+      await type(tester, 'Uffizi');
+
+      expect(find.text('Galleria degli Uffizi'), findsOneWidget);
+      expect(transport.requests.single.queryParameters, isNot(contains('lat')));
+    });
+
+    testWidgets('prefers places near the day also for a plan', (tester) async {
+      final trip = await createTrip(at: const [_duomo]);
+      await openTrip(tester, trip.trip);
+      await openDetails(tester, 'Duomo di Firenze');
+
+      await tapKey(tester, 'stopPlans');
+      await tapKey(tester, 'addPlan');
       await type(tester, 'Uffizi');
 
       final query = transport.requests.single.queryParameters;
@@ -455,8 +489,12 @@ void main() {
   });
 
   group('finding the place of a free stop', () {
-    Future<DaySummary> freeStop(WidgetTester tester, String name) async {
-      final trip = await createTrip();
+    Future<DaySummary> freeStop(
+      WidgetTester tester,
+      String name, {
+      List<PlaceSnapshot> after = const [],
+    }) async {
+      final trip = await createTrip(at: after);
       await (await stops()).addStop(
         tripId: trip.trip,
         dayId: trip.day.id,
@@ -500,6 +538,16 @@ void main() {
       expect(field(tester, 'stopOpeningHours'), _hours);
       expect(find.byKey(const Key('stopFindPlace')), findsNothing);
       expect(transport.requests.map((uri) => uri.path), ['/api/', '/lookup']);
+    });
+
+    testWidgets('it is searched near the day', (tester) async {
+      await freeStop(tester, 'Uffizi', after: const [_duomo]);
+
+      await tapKey(tester, 'stopFindPlace');
+
+      final query = transport.requests.single.queryParameters;
+      expect(query['lat'], '43.77');
+      expect(query['lon'], '11.26');
     });
 
     testWidgets('the day stays in view while its legs are read again', (

@@ -19,8 +19,9 @@ class CacheEntry {
 }
 
 /// Reads and writes the values of the cache database (PRD 8.5) as JSON, by
-/// kind and key. A value that cannot be read counts as missing: everything
-/// in the cache can be downloaded again.
+/// kind and key. A value that cannot be read counts as missing, and one that
+/// cannot be saved is no error: everything in the cache can be downloaded
+/// again.
 class CacheStore {
   /// Creates the store on [_db].
   const CacheStore(this._db);
@@ -56,15 +57,18 @@ class CacheStore {
     Object? value, {
     required DateTime fetchedAt,
     DateTime? expiresAt,
-  }) => _db
-      .into(_db.cacheRows)
-      .insertOnConflictUpdate(
-        CacheRowsCompanion.insert(
-          kind: kind,
-          cacheKey: key,
-          value: jsonEncode(value),
-          fetchedAtMillis: fetchedAt.millisecondsSinceEpoch,
-          expiresAtMillis: Value(expiresAt?.millisecondsSinceEpoch),
-        ),
-      );
+  }) async {
+    final row = CacheRowsCompanion.insert(
+      kind: kind,
+      cacheKey: key,
+      value: jsonEncode(value),
+      fetchedAtMillis: fetchedAt.millisecondsSinceEpoch,
+      expiresAtMillis: Value(expiresAt?.millisecondsSinceEpoch),
+    );
+    try {
+      await _db.into(_db.cacheRows).insertOnConflictUpdate(row);
+    } on Exception {
+      // The disk may be full: what was just downloaded is good all the same.
+    }
+  }
 }

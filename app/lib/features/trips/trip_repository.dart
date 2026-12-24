@@ -424,8 +424,17 @@ class TripRepository {
   Future<void> setDestinations(
     EntityId tripId,
     List<PlaceSnapshot> destinations,
-  ) => _store.set(tripId, {
-    'destinations': [for (final place in destinations) place.toJson()],
+  ) => _store.atomically(() async {
+    final saved = (await _store.read(tripId))?.fields['destinations'];
+    await _store.set(tripId, {
+      'destinations': [
+        for (final place in destinations) place.toJson(),
+        // What this version cannot show is not lost (PRD 8.1).
+        if (saved case final List<Object?> places)
+          for (final place in places)
+            if (_destination(place) == null) place,
+      ],
+    });
   });
 
   /// Sets by hand the time zone of one day.
@@ -525,7 +534,8 @@ class TripRepository {
   );
 
   /// A destination as it was saved. One that cannot be read never hides the
-  /// trip: it shows its name, and the rest is written back as it was.
+  /// trip: it shows its name, and the rest is written back as it was. Null
+  /// without a name.
   static PlaceSnapshot? _destination(Object? value) {
     if (value case {'name': final String name}) {
       final json = value.cast<String, Object?>();

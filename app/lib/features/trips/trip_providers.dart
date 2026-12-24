@@ -38,8 +38,8 @@ final tripDestinationsProvider =
     >(TripDestinations.new);
 
 /// Changes the destinations of a trip: a change shows at once and is saved
-/// after it. It lasts longer than the screen that shows the list, so that
-/// "Restore" works also once that is closed.
+/// after it, one at a time. It lasts longer than the screen that shows the
+/// list, so that "Restore" works also once that is closed.
 // TODO(M6 F1.13): read the list again when a synchronised change arrives.
 class TripDestinations extends AsyncNotifier<List<PlaceSnapshot>> {
   /// Creates the changes to the destinations of the trip [tripId].
@@ -48,28 +48,45 @@ class TripDestinations extends AsyncNotifier<List<PlaceSnapshot>> {
   /// The trip.
   final EntityId tripId;
 
+  // The list shown is the saved one with the changes still to save on top.
+  late List<PlaceSnapshot> _saved;
+  final _unsaved = <DestinationsEdit>[];
+  Future<void> _queue = Future<void>.value();
+
   @override
   Future<List<PlaceSnapshot>> build() async {
     final trips = await ref.watch(tripRepositoryProvider.future);
-    return (await trips.trip(tripId))?.destinations ?? const [];
+    return _saved = (await trips.trip(tripId))?.destinations ?? const [];
   }
 
-  /// Applies [edit] to the list as it is now and saves it. If it cannot be
-  /// saved, goes back to what is saved and throws.
-  Future<void> change(DestinationsEdit edit) async {
-    final destinations = edit(state.requireValue);
-    state = AsyncData(destinations);
+  /// Applies [edit] to the list and saves it. If it cannot be saved it is
+  /// undone, without the changes made after it, and this throws.
+  Future<void> change(DestinationsEdit edit) {
+    _unsaved.add(edit);
+    _show();
+    final result = _queue.then((_) => _save(edit));
+    // A failed change must not stop the ones after it.
+    _queue = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  Future<void> _save(DestinationsEdit edit) async {
+    final destinations = edit(_saved);
     try {
       final trips = await ref.read(tripRepositoryProvider.future);
       await trips.setDestinations(tripId, destinations);
-    } on Exception {
-      ref.invalidateSelf();
-      rethrow;
+      _saved = destinations;
+    } finally {
+      _unsaved.removeAt(0);
+      _show();
     }
     ref
       ..invalidate(tripProvider(tripId))
       ..invalidate(tripSummariesProvider);
   }
+
+  void _show() =>
+      state = AsyncData(_unsaved.fold(_saved, (list, edit) => edit(list)));
 }
 
 /// Reads and writes stops on the database of this device.
