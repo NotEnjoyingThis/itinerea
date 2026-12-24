@@ -21,7 +21,7 @@ dependencies:
   flutter_timezone: 5.1.1
   intl: ^0.20.3
   latlong2: ^0.10.1
-  material_ui: ^1.1.0
+  material_ui: ^1.14.0
   path_provider: ^2.1.6
   timezone: 0.11.2
   # Only core/net/open_link.dart uses it: it opens links outside the app.
