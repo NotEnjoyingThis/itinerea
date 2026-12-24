@@ -10,7 +10,9 @@ import '../../core/models/ids.dart';
 import '../../core/models/stop.dart';
 import '../../core/models/time.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/commit_field.dart';
 import '../../core/widgets/honesty_label.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../day/day_schedule.dart';
 import '../day/leg_repository.dart';
@@ -105,18 +107,17 @@ class LegPanel extends ConsumerWidget {
 
     // Taken now: a field also saves when it loses the focus, which happens
     // while the panel is being closed, and by then this widget may be gone.
-    final messenger = ScaffoldMessenger.of(context);
+    final messages = ref.read(messagesProvider);
     final container = ProviderScope.containerOf(context, listen: false);
 
-    Future<void> change(
+    Future<bool> change(
       Future<void> Function(LegRepository legs) action,
     ) async {
-      try {
-        await action(await container.read(legRepositoryProvider.future));
-      } on Exception {
-        messenger.showSnackBar(SnackBar(content: Text(l10n.changeError)));
-      }
+      final saved = await messages.attempt(
+        () async => action(await container.read(legRepositoryProvider.future)),
+      );
       container.invalidate(dayLegsProvider(dayId));
+      return saved;
     }
 
     // A new means removes what was entered by hand for the old one, with
@@ -129,27 +130,16 @@ class LegPanel extends ConsumerWidget {
         mode: chosen,
       );
       if (previous == null) return;
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              previous.manualDuration == ManualDuration.none
-                  ? l10n.legDepartureCleared
-                  : l10n.legDurationCleared,
-            ),
-            action: SnackBarAction(
-              label: l10n.actionRestore,
-              onPressed: () => change(
-                (legs) => legs.restore(
-                  tripId: tripId,
-                  dayId: dayId,
-                  previous: previous,
-                ),
-              ),
-            ),
-          ),
-        );
+      messages.offer(
+        previous.manualDuration == ManualDuration.none
+            ? l10n.legDepartureCleared
+            : l10n.legDurationCleared,
+        undo: () async {
+          final legs = await container.read(legRepositoryProvider.future);
+          await legs.restore(tripId: tripId, dayId: dayId, previous: previous);
+          container.invalidate(dayLegsProvider(dayId));
+        },
+      );
     });
 
     Future<void> chooseDeparture() async {
@@ -169,7 +159,7 @@ class LegPanel extends ConsumerWidget {
     final manualLabel = manualDurationLabel(l10n, leg);
     return SingleChildScrollView(
       key: Key('legDetail-${fromSlotId.value}-${toSlotId.value}'),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, messageRoom(context)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -552,7 +542,7 @@ class _RouteSection extends StatelessWidget {
 /// The duration of a leg in hours and minutes, saved when the user leaves
 /// both fields or presses "done"; empty fields remove it. Wrong values stay
 /// in the fields with the reason, without saving (docs/DESIGN.md, 6).
-class _DurationFields extends StatefulWidget {
+class _DurationFields extends ConsumerStatefulWidget {
   const _DurationFields({
     required this.minutes,
     required this.onCommit,
@@ -562,35 +552,23 @@ class _DurationFields extends StatefulWidget {
   /// The saved duration, in minutes; null when there is none.
   final int? minutes;
 
-  /// Saves a new duration, or removes it with null.
-  final Future<void> Function(int? minutes) onCommit;
+  /// Saves a new duration, or removes it with null: true once it is saved.
+  final Future<bool> Function(int? minutes) onCommit;
 
   @override
-  State<_DurationFields> createState() => _DurationFieldsState();
+  ConsumerState<_DurationFields> createState() => _DurationFieldsState();
 }
 
-class _DurationFieldsState extends State<_DurationFields> {
-  late final _hours = TextEditingController(text: _hoursOf(widget.minutes));
-  late final _minutes = TextEditingController(text: _minutesOf(widget.minutes));
-  late final _hoursFocus = FocusNode()..addListener(_onFocusChange);
-  late final _minutesFocus = FocusNode()..addListener(_onFocusChange);
-  // True while the user is in one of the fields. Once they go away their
-  // focus no longer says it.
-  var _editing = false;
+class _DurationFieldsState extends CommitFieldState<_DurationFields, int?> {
   late AppLocalizations _l10n;
-  String? _error;
-  // Duration being saved: "done" on the keyboard and the loss of focus that
-  // follows it must not save it twice.
-  ({int? minutes})? _saving;
-  // How many saves are running: [_saving] ends with the last of them,
-  // whatever the order they end in.
-  var _running = 0;
 
-  static String _hoursOf(int? minutes) =>
-      minutes == null ? '' : '${minutes ~/ 60}';
+  LegPanel get _panel => context.findAncestorWidgetOfExactType()!;
 
-  static String _minutesOf(int? minutes) =>
-      minutes == null ? '' : '${minutes % 60}';
+  @override
+  Object? get of => (_panel.fromSlotId, _panel.toSlotId);
+
+  @override
+  Object? get source => ref.read(dayLegsProvider(_panel.dayId)).value;
 
   @override
   void didChangeDependencies() {
@@ -599,96 +577,48 @@ class _DurationFieldsState extends State<_DurationFields> {
   }
 
   @override
-  void didUpdateWidget(_DurationFields old) {
-    super.didUpdateWidget(old);
-    if (widget.minutes == old.minutes) return;
-    if (_saving?.minutes == widget.minutes) _saving = null;
-    // A change that arrived from elsewhere shows up, unless the user is
-    // typing here.
-    if (!_editing) {
-      _hours.text = _hoursOf(widget.minutes);
-      _minutes.text = _minutesOf(widget.minutes);
-      _saving = null;
+  int? storedIn(_DurationFields widget) => widget.minutes;
+
+  @override
+  List<String> textsOf(int? value) =>
+      value == null ? const ['', ''] : ['${value ~/ 60}', '${value % 60}'];
+
+  @override
+  (int?, String?) read(List<String> texts) {
+    final [hoursText, minutesText] = [for (final text in texts) text.trim()];
+    if (hoursText.isEmpty && minutesText.isEmpty) return (null, null);
+    final hours = int.tryParse(hoursText.isEmpty ? '0' : hoursText) ?? 0;
+    final minutes = int.tryParse(minutesText.isEmpty ? '0' : minutesText);
+    if (minutes == null || minutes > 59) return (null, _l10n.legMinutesWrong);
+    final total = hours * 60 + minutes;
+    if (total > LegRepository.maxDurationMin) {
+      return (null, _l10n.legDurationTooLong);
     }
+    return (total, null);
   }
 
   @override
-  void dispose() {
-    // The details closed around the user: beside the day they go at once,
-    // before the fields lose the focus.
-    if (_editing) unawaited(_commit(closing: true));
-    for (final focus in [_hoursFocus, _minutesFocus]) {
-      focus
-        ..removeListener(_onFocusChange)
-        ..dispose();
-    }
-    _hours.dispose();
-    _minutes.dispose();
-    super.dispose();
-  }
+  Future<bool> send(int? value) => widget.onCommit(value);
 
-  // Going from one field to the other is not leaving the duration.
-  void _onFocusChange() {
-    _editing = _hoursFocus.hasFocus || _minutesFocus.hasFocus;
-    if (!_editing) unawaited(_commit());
-  }
-
-  Future<void> _commit({bool closing = false}) async {
-    final hoursText = _hours.text.trim();
-    final minutesText = _minutes.text.trim();
-    int? total;
-    String? error;
-    if (hoursText.isNotEmpty || minutesText.isNotEmpty) {
-      final hours = int.tryParse(hoursText.isEmpty ? '0' : hoursText) ?? 0;
-      final minutes = int.tryParse(minutesText.isEmpty ? '0' : minutesText);
-      if (minutes == null || minutes > 59) {
-        error = _l10n.legMinutesWrong;
-      } else if (hours * 60 + minutes > LegRepository.maxDurationMin) {
-        error = _l10n.legDurationTooLong;
-      } else {
-        total = hours * 60 + minutes;
-      }
-    }
-    if (mounted && !closing) setState(() => _error = error);
-    // The duration the leg is getting: the one being saved, otherwise the
-    // saved one. Only another one is saved, and the last one entered wins.
-    final current = switch (_saving) {
-      (minutes: final saving) => saving,
-      null => widget.minutes,
-    };
-    if (error != null || total == current) return;
-    _saving = (minutes: total);
-    _running++;
-    try {
-      await widget.onCommit(total);
-    } finally {
-      // Saved or not: after an error the same duration can be saved again.
-      // A save that ends while another runs leaves that one pending.
-      if (--_running == 0) _saving = null;
-    }
-  }
-
-  Widget _field({
-    required Key key,
-    required TextEditingController controller,
-    required FocusNode focus,
-    required String label,
-  }) => TextField(
-    key: key,
-    controller: controller,
-    focusNode: focus,
-    keyboardType: TextInputType.number,
-    inputFormatters: [
-      FilteringTextInputFormatter.digitsOnly,
-      LengthLimitingTextInputFormatter(2),
-    ],
-    textInputAction: TextInputAction.done,
-    decoration: InputDecoration(
-      labelText: label,
-      border: const OutlineInputBorder(),
-    ),
-    onSubmitted: (_) => _commit(),
-  );
+  Widget _field({required Key key, required int box, required String label}) =>
+      TextField(
+        key: key,
+        controller: boxes[box].text,
+        focusNode: boxes[box].focus,
+        keyboardType: TextInputType.number,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(2),
+        ],
+        textInputAction: TextInputAction.done,
+        decoration: InputDecoration(
+          labelText: label,
+          // The red border: the line under the fields says why.
+          error: notSaved ? const SizedBox.shrink() : null,
+          border: const OutlineInputBorder(),
+        ),
+        onSubmitted: (_) => save(),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -702,8 +632,7 @@ class _DurationFieldsState extends State<_DurationFields> {
             Expanded(
               child: _field(
                 key: const Key('legHours'),
-                controller: _hours,
-                focus: _hoursFocus,
+                box: 0,
                 label: l10n.legHours,
               ),
             ),
@@ -711,24 +640,24 @@ class _DurationFieldsState extends State<_DurationFields> {
             Expanded(
               child: _field(
                 key: const Key('legMinutes'),
-                controller: _minutes,
-                focus: _minutesFocus,
+                box: 1,
                 label: l10n.legMinutes,
               ),
             ),
           ],
         ),
-        if (_error case final String error)
+        if (problem case final String problem)
           Padding(
             padding: const EdgeInsets.only(top: 4, left: 12),
             child: Text(
-              error,
+              problem,
               key: const Key('legDurationError'),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.error,
               ),
             ),
           ),
+        if (notSaved) NotSaved(onRetry: save),
       ],
     );
   }

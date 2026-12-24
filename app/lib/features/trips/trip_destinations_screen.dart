@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/ids.dart';
 import '../../core/theme/window_size.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import 'destinations_editor.dart';
 import 'trip_providers.dart';
@@ -51,7 +52,8 @@ class _TripDestinationsScreenState
             : Align(
                 alignment: Alignment.topCenter,
                 child: SingleChildScrollView(
-                  padding: EdgeInsets.all(WindowSize.of(context).margin),
+                  padding: EdgeInsets.all(WindowSize.of(context).margin)
+                      .copyWith(bottom: messageRoom(context)),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 520),
                     child: DestinationsEditor(

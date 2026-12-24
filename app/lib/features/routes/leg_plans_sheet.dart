@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/ids.dart';
 import '../../core/models/stop.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../day/leg_repository.dart';
 import '../day/leg_row.dart';
 import '../day/plans_list.dart';
+import '../day/schedule_text.dart';
 import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 
@@ -20,23 +22,13 @@ Future<void> showLegPlans(
   required EntityId dayId,
   required DayLeg leg,
   required SegmentInfo segment,
-}) {
-  // Of who opens the sheet: on phones the details of a leg have their own,
-  // and a message of the app would stay behind them.
-  final messenger = ScaffoldMessenger.of(context);
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => LegPlansSheet(
-      tripId: tripId,
-      dayId: dayId,
-      leg: leg,
-      segment: segment,
-      messenger: messenger,
-    ),
-  );
-}
+}) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  builder: (_) =>
+      LegPlansSheet(tripId: tripId, dayId: dayId, leg: leg, segment: segment),
+);
 
 /// The plans of a leg, A to D (F1.6): each one with its means and how long it
 /// takes. A tap puts one in use and closes the sheet, as for the plans of a
@@ -48,7 +40,6 @@ class LegPlansSheet extends ConsumerWidget {
     required this.dayId,
     required this.leg,
     required this.segment,
-    required this.messenger,
     super.key,
   });
 
@@ -63,9 +54,6 @@ class LegPlansSheet extends ConsumerWidget {
 
   /// Segment of the day, for the means of a plan nobody chose.
   final SegmentInfo segment;
-
-  /// Where the messages show.
-  final ScaffoldMessengerState messenger;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -83,6 +71,7 @@ class LegPlansSheet extends ConsumerWidget {
     final plans = [current, ...current.alternatives]
       ..sort((a, b) => a.plan.index.compareTo(b.plan.index));
     // Taken now: the actions go on after the sheet is closed.
+    final messages = ref.read(messagesProvider);
     final navigator = Navigator.of(context);
     final container = ProviderScope.containerOf(context, listen: false);
 
@@ -90,20 +79,19 @@ class LegPlansSheet extends ConsumerWidget {
     Future<bool> change(
       Future<void> Function(LegRepository legs) action,
     ) async {
-      try {
-        await action(await container.read(legRepositoryProvider.future));
-        return true;
-      } on Exception {
-        messenger.showSnackBar(SnackBar(content: Text(l10n.changeError)));
-        return false;
-      } finally {
-        container.invalidate(dayLegsProvider(dayId));
-      }
+      final saved = await messages.attempt(
+        () async => action(await container.read(legRepositoryProvider.future)),
+      );
+      container.invalidate(dayLegsProvider(dayId));
+      return saved;
     }
 
     // The sheet closes first: a second tap cannot close what is behind it.
     Future<void> use(DayLeg plan) async {
       navigator.pop();
+      // What is written in the details is of the plan in use until now.
+      final of = (current.from.slotId, current.to.slotId);
+      if (!await messages.leave(navigator.context, of: of)) return;
       await change((legs) => legs.setActivePlan(plan.legId!));
     }
 
@@ -111,36 +99,35 @@ class LegPlansSheet extends ConsumerWidget {
       navigator.pop();
       if (!await change((legs) => legs.deletePlan(plan.legId!))) return;
       showPlanRemoved(
-        messenger,
+        messages,
         l10n,
         plan.plan,
         restore: () async {
-          var full = false;
-          await change(
-            (legs) async => full = !await legs.restorePlan(plan.legId!),
-          );
-          return !full;
+          final legs = await container.read(legRepositoryProvider.future);
+          final restored = await legs.restorePlan(plan.legId!);
+          container.invalidate(dayLegsProvider(dayId));
+          return restored;
         },
       );
     }
 
-    Future<void> add() async {
-      final mode = await showModalBottomSheet<LegMode>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) => const _ModeSheet(),
+    Future<void> save(LegMode mode) async {
+      final legs = await container.read(legRepositoryProvider.future);
+      await legs.addPlan(
+        tripId: tripId,
+        dayId: dayId,
+        leg: current,
+        mode: mode,
       );
-      if (mode == null) return;
-      await change(
-        (legs) => legs.addPlan(
-          tripId: tripId,
-          dayId: dayId,
-          leg: current,
-          mode: mode,
-        ),
-      );
+      container.invalidate(dayLegsProvider(dayId));
     }
+
+    Future<void> add() => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _ModeSheet(onAdd: save),
+    );
 
     PlanTile tile(DayLeg plan) {
       final mode = plan.modeIn(segment);
@@ -180,34 +167,67 @@ class LegPlansSheet extends ConsumerWidget {
   }
 }
 
-/// The means of the alternative to add.
-class _ModeSheet extends StatelessWidget {
-  const _ModeSheet();
+/// The means of the alternative to add. It closes once [onAdd] has saved it;
+/// if that throws, it says so and the user can try again.
+class _ModeSheet extends ConsumerStatefulWidget {
+  const _ModeSheet({required this.onAdd});
+
+  final Future<void> Function(LegMode mode) onAdd;
+
+  @override
+  ConsumerState<_ModeSheet> createState() => _ModeSheetState();
+}
+
+class _ModeSheetState extends ConsumerState<_ModeSheet> {
+  bool _saving = false;
+  Widget? _problem;
+
+  Future<void> _save(LegMode mode) async {
+    // A second tap while the first one is being saved.
+    if (_saving) return;
+    _saving = true;
+    final closed = await ref
+        .read(messagesProvider)
+        .attemptAndClose(context, () => widget.onAdd(mode));
+    if (closed) return;
+    setState(() {
+      _saving = false;
+      _problem = SaveProblem(AppLocalizations.of(context).changeError);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(l10n.planAdd, style: theme.textTheme.titleMedium),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      l10n.planAdd,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(l10n.legMode, style: theme.textTheme.labelSmall),
+                  const SizedBox(height: 4),
+                  LegModeChips(keyPrefix: 'newPlanMode', onSelected: _save),
+                ],
+              ),
             ),
-            const SizedBox(height: 16),
-            Text(l10n.legMode, style: theme.textTheme.labelSmall),
-            const SizedBox(height: 4),
-            LegModeChips(
-              keyPrefix: 'newPlanMode',
-              onSelected: Navigator.of(context).pop,
-            ),
-          ],
-        ),
+          ),
+          ?_problem,
+        ],
       ),
     );
   }

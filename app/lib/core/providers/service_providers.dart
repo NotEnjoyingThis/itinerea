@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/cache_store.dart';
 import '../database/database_providers.dart';
+import '../models/ids.dart';
 import '../models/place.dart';
 import '../net/http_transport.dart';
 import '../net/throttle.dart';
@@ -102,3 +103,14 @@ final cachedPlaceDetailsProvider = FutureProvider.family<PlaceDetails?, String>(
   (ref, osmId) async =>
       (await ref.watch(placeDetailsLookupProvider.future)).cached(osmId),
 );
+
+/// Whether those details could not be saved in the stop at `slotId`, which
+/// then is not up to their date (PRD T4).
+final unsavedPlaceDetailsProvider =
+    FutureProvider.family<bool, ({EntityId slotId, String osmId})>((
+      ref,
+      stop,
+    ) async {
+      final lookup = await ref.watch(placeDetailsLookupProvider.future);
+      return await lookup.unsaved(stop.slotId, stop.osmId) != null;
+    });

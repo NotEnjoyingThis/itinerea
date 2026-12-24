@@ -10,12 +10,15 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:itinerea/core/database/cache_database.dart';
+import 'package:itinerea/core/database/cache_store.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/core/providers/place_details_lookup.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
@@ -77,6 +80,7 @@ void main() {
     WidgetTester tester,
     EntityId trip, {
     Locale locale = const Locale('en'),
+    CacheDatabase? cache,
     List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -85,6 +89,7 @@ void main() {
     await pumpItinerea(
       tester,
       database: database,
+      cache: cache,
       transport: transport,
       systemLocale: locale,
       overrides: overrides,
@@ -491,6 +496,105 @@ void main() {
 
       expect(find.byKey(const Key('stopOpeningHours')), findsNothing);
       expect(find.byKey(const Key('placeDetailsRefresh')), findsNothing);
+    });
+  });
+
+  group('opening hours and contacts downloaded but not saved', () {
+    final error = find.text('The hours and contacts could not be saved.');
+    final date = find.textContaining('From OpenStreetMap, updated on');
+    late CacheDatabase cache;
+
+    setUp(() => cache = CacheDatabase(NativeDatabase.memory()));
+    tearDown(() => cache.close());
+
+    // Only the hours of the Uffizi.
+    const ofHours = "NEW.fields LIKE '%Tu-Su%'";
+
+    /// How many times Nominatim was asked for the details of a place.
+    int lookups() =>
+        transport.requests.where((uri) => uri.path == '/lookup').length;
+
+    void expectNotSaved(WidgetTester tester) {
+      expect(error, findsOneWidget);
+      expect(field(tester, 'stopOpeningHours'), isEmpty);
+      // They are not the hours of this stop: no date, nothing to update.
+      expect(date, findsNothing);
+      expect(find.byKey(const Key('placeDetailsRefresh')), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+
+    Future<void> tryAgain(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Try again'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('are written again without asking for them, also after the '
+        'app was closed', (tester) async {
+      final trip = await createTrip();
+      await openTrip(tester, trip.trip, cache: cache);
+      await tapKey(tester, 'addFirstStop');
+      await type(tester, 'Uffizi');
+      await breakDisk(database, when: ofHours);
+      await tapKey(tester, 'placeSuggestion-0');
+      await tester.pumpAndSettle();
+      await openDetails(tester, 'Galleria degli Uffizi');
+      expectNotSaved(tester);
+      await tryAgain(tester);
+      expectNotSaved(tester);
+
+      await tester.pumpWidget(const SizedBox());
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Galleria degli Uffizi');
+      expectNotSaved(tester);
+      await repairDisk(database);
+      await tryAgain(tester);
+
+      expect(error, findsNothing);
+      expect(field(tester, 'stopOpeningHours'), _hours);
+      expect((await stored(trip.day)).place!.openingHours, _hours);
+      expect(date, findsOneWidget);
+      expect(lookups(), 1);
+    });
+
+    testWidgets('after an update still take the place of the old ones, not '
+        'of what the user wrote', (tester) async {
+      const old = PlaceSnapshot(
+        name: 'Galleria degli Uffizi',
+        coordinates: Coordinates(lat: 43.7683, lon: 11.2558),
+        osmId: 'W477279033',
+        openingHours: 'Mo-Fr 09:00-17:00',
+        phone: '+39 333 1234567',
+      );
+      final before = DateTime.now().subtract(const Duration(days: 2));
+      await CacheStore(cache).write(
+        PlaceDetailsLookup.cacheKind,
+        old.osmId!,
+        PlaceDetails(
+          fetchedAt: before,
+          openingHours: old.openingHours,
+        ).toJson(),
+        fetchedAt: before,
+      );
+      final trip = await createTrip(at: [old]);
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, old.name);
+      await breakDisk(database, when: ofHours);
+
+      // Without an answer to wait for, its progress would never end.
+      await tapKey(tester, 'placeDetailsRefresh');
+      expect(error, findsOneWidget);
+      expect(date, findsNothing);
+      expect(field(tester, 'stopOpeningHours'), old.openingHours);
+      await repairDisk(database);
+      await tryAgain(tester);
+
+      final place = (await stored(trip.day)).place!;
+      expect(place.openingHours, _hours);
+      expect(place.phone, old.phone);
+      expect(error, findsNothing);
+      expect(lookups(), 1);
     });
   });
 

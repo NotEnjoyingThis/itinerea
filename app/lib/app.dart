@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/settings/app_settings.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/messages.dart';
 import 'features/trips/trips_home_screen.dart';
 import 'l10n/generated/app_localizations.dart';
 
@@ -18,6 +19,7 @@ class ItinereaApp extends ConsumerWidget {
     return MaterialApp(
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: ref.watch(messagesProvider).key,
       locale: ref.watch(localeProvider),
       supportedLocales: AppLocalizations.supportedLocales,
       // Not AppLocalizations.localizationsDelegates: that list carries the

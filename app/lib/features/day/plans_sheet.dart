@@ -3,8 +3,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/database/database_providers.dart';
 import '../../core/models/ids.dart';
 import '../../core/models/stop.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../trips/trip_providers.dart';
 import 'add_stop_sheet.dart';
@@ -60,7 +62,7 @@ class PlansSheet extends ConsumerWidget {
         dayStops.where((other) => other.slotId == slotId).firstOrNull ?? stop;
     final language = Localizations.localeOf(context).languageCode;
     // Taken now: the actions go on after the sheet is closed.
-    final messenger = ScaffoldMessenger.of(context);
+    final messages = ref.read(messagesProvider);
     final navigator = Navigator.of(context);
     final container = ProviderScope.containerOf(context, listen: false);
 
@@ -137,28 +139,30 @@ class PlansSheet extends ConsumerWidget {
         );
         if (calculateAgain == null) return;
       }
-      await (await stops()).setActivePlan(slotId, plan.plan);
-      if (calculateAgain) {
-        // Forgotten rather than asked again: the day calculates the new one
-        // also after a "Retry", or the next time it is opened.
-        final legs = await container.read(legRepositoryProvider.future);
-        for (final leg in edited) {
-          await legs.clearRoute(leg);
-        }
-      }
-      refresh();
+      final forgotten = calculateAgain ? edited : const <DayLeg>[];
+      if (!navigator.mounted) return;
+      // The sheet closes first: a second tap cannot close what is behind it.
       navigator.pop();
+      // What is written in the details is of the plan in use until now.
+      if (!await messages.leave(navigator.context, of: slotId)) return;
+      await messages.attempt(() async {
+        final store = await container.read(entityStoreProvider.future);
+        final legs = await container.read(legRepositoryProvider.future);
+        final saved = await stops();
+        // Together: never a plan with the routes of another.
+        await store.atomically(() async {
+          await saved.setActivePlan(slotId, plan.plan);
+          // Forgotten rather than asked again: the day calculates the new one
+          // also after a "Retry", or the next time it is opened.
+          for (final leg in forgotten) {
+            await legs.clearRoute(leg);
+          }
+        });
+      });
+      refresh();
     }
 
-    Future<void> add() async {
-      final choice = await showModalBottomSheet<NewStop>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) =>
-            AddStopSheet(tripId: tripId, dayId: dayId, title: l10n.planAdd),
-      );
-      if (choice == null) return;
+    Future<void> save(NewStop choice) async {
       await (await stops()).addPlan(
         tripId: tripId,
         slotId: slotId,
@@ -176,12 +180,27 @@ class PlansSheet extends ConsumerWidget {
       }
     }
 
+    Future<void> add() => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => AddStopSheet(
+        tripId: tripId,
+        dayId: dayId,
+        title: l10n.planAdd,
+        onAdd: save,
+      ),
+    );
+
     Future<void> remove(DayStop plan) async {
-      await (await stops()).deletePlan(plan.stopId);
-      refresh();
       navigator.pop();
+      final removed = await messages.attempt(
+        () async => (await stops()).deletePlan(plan.stopId),
+      );
+      refresh();
+      if (!removed) return;
       showPlanRemoved(
-        messenger,
+        messages,
         l10n,
         plan.plan,
         restore: () async {

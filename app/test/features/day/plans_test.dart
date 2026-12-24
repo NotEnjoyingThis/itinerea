@@ -216,7 +216,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('There are already 4 plans: remove one to restore this one'),
+      find.text('There are already 4 plans: this one cannot be restored.'),
       findsOneWidget,
     );
     expect(await letters(trip.cliffs), ['a', 'b', 'c', 'd']);

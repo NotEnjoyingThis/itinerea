@@ -202,14 +202,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Nothing can be saved any more, until [repairDisk].
-  Future<void> breakDisk() => database.customStatement(
-    'CREATE TRIGGER broken BEFORE INSERT ON operation_rows '
-    "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-  );
-
-  Future<void> repairDisk() => database.customStatement('DROP TRIGGER broken');
-
   /// An error is on the screen: waits until it goes away by itself.
   Future<void> readError(WidgetTester tester) async {
     expect(notSaved, findsOneWidget);
@@ -409,6 +401,23 @@ void main() {
       expect(await savedNames(), ['Nara', 'Kyoto']);
     });
 
+    testWidgets('closed, it takes "Restore" away, with a screen reader too', (
+      tester,
+    ) async {
+      useScreenReader(tester);
+      await openNewTrip(tester);
+      await write(tester, 'Nara');
+      await tapKey(tester, 'destinationAddName');
+      await tapKey(tester, 'destinationRemove-0');
+      expect(find.text('Restore'), findsOneWidget);
+
+      await goBack(tester);
+
+      expect(find.byKey(const Key('createFirstTrip')), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('spaces around a name go away, and alone are no name', (
       tester,
     ) async {
@@ -561,13 +570,116 @@ void main() {
       tester,
     ) async {
       await openPage(tester, const [_tokyo, _osaka]);
-      await breakDisk();
+      await breakDisk(database);
 
       await tapKey(tester, 'destinationRemove-0');
 
       expect(shown(tester), ['Tokyo', 'Osaka']);
       expect(notSaved, findsOneWidget);
       expect(find.text('"Tokyo" removed'), findsNothing);
+    });
+
+    group('one that cannot be saved can be added again:', () {
+      String written(WidgetTester tester) => tester
+          .widget<TextField>(find.byKey(const Key('destinationName')))
+          .controller!
+          .text;
+
+      testWidgets('a name stays in the field', (tester) async {
+        await openPage(tester, const [_tokyo]);
+        await write(tester, 'Nara');
+        await breakDisk(database);
+
+        await tapKey(tester, 'destinationAddName');
+
+        expect(notSaved, findsOneWidget);
+        expect(shown(tester), ['Tokyo']);
+        expect(written(tester), 'Nara');
+        await repairDisk(database);
+        await tapKey(tester, 'destinationAddName');
+        expect(written(tester), isEmpty);
+        expect(await savedNames(), ['Tokyo', 'Nara']);
+      });
+
+      testWidgets('a place stays among those found', (tester) async {
+        await openPage(tester, const [_tokyo]);
+        await search(tester, 'Kyoto');
+        await breakDisk(database);
+
+        await tapKey(tester, 'placeSuggestion-0');
+
+        expect(notSaved, findsOneWidget);
+        expect(written(tester), 'Kyoto');
+        await repairDisk(database);
+        await tapKey(tester, 'placeSuggestion-0');
+        expect(await savedNames(), ['Tokyo', 'Kyoto']);
+        expect(noPlace, findsNothing);
+        expect(transport.requests, hasLength(1));
+      });
+
+      testWidgets('the place of a name stays under it', (tester) async {
+        await openPage(tester, const [_aiko, _tokyo]);
+        await tapKey(tester, 'destinationFind-0');
+        await breakDisk(database);
+
+        await tapKey(tester, 'placeSuggestion-0');
+
+        expect(notSaved, findsOneWidget);
+        expect(shown(tester), ['Casa di Aiko', 'Tokyo']);
+        await repairDisk(database);
+        await tapKey(tester, 'placeSuggestion-0');
+        expect(await savedNames(), ['Kyoto', 'Tokyo']);
+        expect(transport.requests, hasLength(1));
+      });
+
+      testWidgets('but not over what is written meanwhile', (tester) async {
+        final disk = Completer<void>();
+        await openSlowPage(tester, const [_tokyo], [disk]);
+        await write(tester, 'Nara');
+        await tapKey(tester, 'destinationAddName');
+        await write(tester, 'Osaka');
+
+        disk.completeError(const FileSystemException('disk full'));
+        await tester.pumpAndSettle();
+
+        expect(notSaved, findsOneWidget);
+        expect(written(tester), 'Osaka');
+      });
+
+      testWidgets('but not over the places found meanwhile for a name', (
+        tester,
+      ) async {
+        final disk = Completer<void>();
+        await openSlowPage(tester, const [_aiko], [disk]);
+        await search(tester, 'Kyoto');
+        await tapKey(tester, 'placeSuggestion-0');
+        await tapKey(tester, 'destinationFind-0');
+
+        disk.completeError(const FileSystemException('disk full'));
+        await tester.pumpAndSettle();
+
+        expect(notSaved, findsOneWidget);
+        expect(written(tester), isEmpty);
+        await tapKey(tester, 'placeSuggestion-0');
+        expect(await savedNames(), ['Kyoto']);
+      });
+
+      testWidgets('nor the place of a name over those of another search', (
+        tester,
+      ) async {
+        final disk = Completer<void>();
+        await openSlowPage(tester, const [_aiko], [disk]);
+        await tapKey(tester, 'destinationFind-0');
+        await tapKey(tester, 'placeSuggestion-0');
+        await search(tester, 'Kyoto');
+
+        disk.completeError(const FileSystemException('disk full'));
+        await tester.pumpAndSettle();
+
+        expect(notSaved, findsOneWidget);
+        await tapKey(tester, 'placeSuggestion-0');
+        expect(await savedNames(), ['Casa di Aiko', 'Kyoto']);
+      });
     });
 
     testWidgets('"removed" is said only once it is saved', (tester) async {
@@ -605,9 +717,9 @@ void main() {
       expect(find.text('"Tokyo" removed'), findsOneWidget);
 
       // One that fails while "Restore" is there.
-      await breakDisk();
+      await breakDisk(database);
       await tapKey(tester, 'destinationRemove-0');
-      await repairDisk();
+      await repairDisk(database);
       await readError(tester);
       await tester.tap(find.text('Restore'));
       await tester.pumpAndSettle();
@@ -627,7 +739,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(notSaved, findsOneWidget);
 
-      await breakDisk();
+      await breakDisk(database);
       await tapKey(tester, 'destinationRemove-1');
       expect(shown(tester), ['Casa di Aiko', 'Osaka']);
       await readError(tester);
@@ -642,7 +754,7 @@ void main() {
         if (screenReader) useScreenReader(tester);
         await openPage(tester, const [_tokyo, _aiko, _osaka]);
         await tapKey(tester, 'destinationRemove-0');
-        await breakDisk();
+        await breakDisk(database);
         await tapKey(tester, 'destinationRemove-1');
         expect(notSaved, findsOneWidget);
 
@@ -659,12 +771,12 @@ void main() {
         if (screenReader) useScreenReader(tester);
         await openPage(tester, const [_tokyo, _aiko, _osaka]);
         await tapKey(tester, 'destinationRemove-0');
-        await breakDisk();
+        await breakDisk(database);
         await tapKey(tester, 'destinationRemove-1');
         expect(notSaved, findsOneWidget);
 
         // Tried again while the error is still there.
-        await repairDisk();
+        await repairDisk(database);
         await tapKey(tester, 'destinationRemove-1');
         expect(notSaved, findsNothing);
         expect(find.text('"Osaka" removed'), findsOneWidget);
@@ -717,7 +829,7 @@ void main() {
       expect(shown(tester), ['Tokyo', 'Osaka']);
 
       // Its message is still on its way out.
-      await breakDisk();
+      await breakDisk(database);
       await tester.tap(find.byKey(const Key('destinationRemove-1')));
       await tester.pumpAndSettle();
       await readError(tester);

@@ -17,6 +17,8 @@ import '../../core/models/web_address.dart';
 import '../../core/net/http_transport.dart';
 import '../../core/providers/service_providers.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/commit_field.dart';
+import '../../core/widgets/messages.dart';
 import '../../core/widgets/open_link_buttons.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../navigate/navigator_links.dart';
@@ -119,34 +121,27 @@ class StopDetailPanel extends ConsumerWidget {
     // Taken now, not when the change is saved: a field also saves when it
     // loses the focus, which happens while the panel is being closed, and
     // by then this widget may be gone.
-    final messenger = ScaffoldMessenger.of(context);
+    final messages = ref.read(messagesProvider);
     final container = ProviderScope.containerOf(context, listen: false);
 
-    Future<void> change(
+    Future<bool> change(
       Future<void> Function(StopRepository stops) action,
     ) async {
-      try {
-        await action(await container.read(stopRepositoryProvider.future));
-      } on Exception {
-        messenger.showSnackBar(SnackBar(content: Text(l10n.changeError)));
-      }
+      final saved = await messages.attempt(
+        () async => action(await container.read(stopRepositoryProvider.future)),
+      );
       container.invalidate(dayStopsProvider(dayId));
+      return saved;
     }
 
     final language = Localizations.localeOf(context).languageCode;
 
     // "Find the place" (F1.2): the stop keeps its name and gets the place,
     // then its hours and contacts as when a place is added.
-    Future<void> findPlace() async {
-      final place = (await showModalBottomSheet<NewStop>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) =>
-            AddStopSheet(tripId: tripId, dayId: dayId, name: stop.name),
-      ))?.place;
-      if (place == null) return;
-      await change((stops) => stops.setPlace(stop.stopId, place));
+    Future<void> setPlace(PlaceSnapshot place) async {
+      final stops = await container.read(stopRepositoryProvider.future);
+      await stops.setPlace(stop.stopId, place);
+      container.invalidate(dayStopsProvider(dayId));
       if (place.osmId case final String osmId) {
         fillPlaceDetailsLater(
           container,
@@ -156,6 +151,18 @@ class StopDetailPanel extends ConsumerWidget {
         );
       }
     }
+
+    Future<void> findPlace() => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => AddStopSheet(
+        tripId: tripId,
+        dayId: dayId,
+        name: stop.name,
+        onAdd: (stop) => setPlace(stop.place!),
+      ),
+    );
 
     // A time chosen by hand fixes the stop there (F1.3).
     Future<void> chooseTime(int start) async {
@@ -175,10 +182,19 @@ class StopDetailPanel extends ConsumerWidget {
 
     final digits =
         NumberFormat.simpleCurrency(name: currency).decimalDigits ?? 2;
+    // Read now: a field also saves while it goes away.
+    final separator = NumberFormat.decimalPattern(
+      Localizations.localeOf(context).toString(),
+    ).symbols.DECIMAL_SEP;
+    String costText(int amountMinor) => MoneyText.format(
+      amountMinor,
+      decimalDigits: digits,
+      separator: separator,
+    );
 
     return SingleChildScrollView(
       key: Key('stopDetail-${slotId.value}'),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, messageRoom(context)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -404,15 +420,14 @@ class StopDetailPanel extends ConsumerWidget {
             keyboard: const TextInputType.numberWithOptions(decimal: true),
             formatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
             value: switch (stop.estimatedCost) {
-              final Money cost => MoneyText.format(
-                cost.amountMinor,
-                decimalDigits: digits,
-                separator: NumberFormat.decimalPattern(
-                  Localizations.localeOf(context).toString(),
-                ).symbols.DECIMAL_SEP,
-              ),
+              final Money cost => costText(cost.amountMinor),
               null => '',
             },
+            tidy: (text) =>
+                switch (MoneyText.parse(text, decimalDigits: digits)) {
+                  final int amount => costText(amount),
+                  null => text.trim(),
+                },
             validate: (text) =>
                 text.trim().isEmpty ||
                     MoneyText.parse(text, decimalDigits: digits) != null
@@ -436,6 +451,7 @@ class StopDetailPanel extends ConsumerWidget {
             key: const Key('stopNote'),
             label: l10n.stopNote,
             value: stop.note,
+            tidy: (text) => text,
             lines: 3,
             capitalization: TextCapitalization.sentences,
             onCommit: (text) => change(
@@ -476,7 +492,7 @@ class StopDetailPanel extends ConsumerWidget {
             key: const Key('stopLinkAdd'),
             label: l10n.stopLinkAdd,
             value: '',
-            clearOnCommit: true,
+            clears: true,
             keyboard: TextInputType.url,
             validate: (text) =>
                 text.trim().isEmpty || parseWebAddress(text) != null
@@ -484,8 +500,8 @@ class StopDetailPanel extends ConsumerWidget {
                 : l10n.stopLinkInvalid,
             onCommit: (text) async {
               final link = parseWebAddress(text);
-              if (link == null || stop.links.contains(link)) return;
-              await change(
+              if (link == null || stop.links.contains(link)) return true;
+              return change(
                 (stops) => stops.setLinks(stop.stopId, [...stop.links, link]),
               );
             },
@@ -537,7 +553,7 @@ class _PlaceInfo extends ConsumerStatefulWidget {
   final DayStop stop;
   final PlaceSnapshot place;
   final HoursCheck hours;
-  final Future<void> Function(
+  final Future<bool> Function(
     Future<void> Function(StopRepository stops) action,
   )
   change;
@@ -550,7 +566,9 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
   bool _loading = false;
   ServiceFailureKind? _failure;
 
-  Future<void> _refresh(String osmId) async {
+  /// Downloads the details again or, without [download], saves those already
+  /// on this device.
+  Future<void> _refresh(String osmId, {required bool download}) async {
     final container = ProviderScope.containerOf(context, listen: false);
     final language = Localizations.localeOf(context).languageCode;
     setState(() {
@@ -564,10 +582,12 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
         slotId: widget.stop.slotId,
         osmId: osmId,
         language: language,
-        refresh: true,
+        refresh: download,
       );
     } on ServiceFailure catch (error) {
       failure = error.kind;
+    } on Exception {
+      // Not saved: said below, also the next time the details are open.
     }
     if (!mounted) return;
     setState(() {
@@ -587,10 +607,21 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
     final known = osmId == null
         ? null
         : ref.watch(cachedPlaceDetailsProvider(osmId)).value;
+    // Null while it is read.
+    final unsaved = osmId == null
+        ? null
+        : ref
+              .watch(
+                unsavedPlaceDetailsProvider((
+                  slotId: stop.slotId,
+                  osmId: osmId,
+                )),
+              )
+              .value;
     final quiet = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final source = known == null || lookup == null
+    final source = known == null || lookup == null || (unsaved ?? true)
         ? null
         : placeDetailsSource(context, known, old: lookup.isOld(known));
     final message = switch (_failure) {
@@ -639,6 +670,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
           key: const Key('stopWebsite'),
           label: l10n.placeWebsite,
           value: place.website ?? '',
+          tidy: (text) => '${parseWebAddress(text) ?? text.trim()}',
           keyboard: TextInputType.url,
           formatters: limit,
           action: OpenWebButton.forText,
@@ -662,14 +694,22 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
                 style: quiet,
               ),
             ),
+          if (!_loading && (unsaved ?? false))
+            NotSaved(
+              text: l10n.placeDetailsNotSaved,
+              live: true,
+              onRetry: () => _refresh(osmId, download: false),
+            )
           // Downloaded less than a day ago: asking again is not offered, the
           // date above says why (PRD 5.6, repeated queries).
-          if (_loading || (lookup?.canRefresh(known) ?? false))
+          else if (_loading || (lookup?.canRefresh(known) ?? false))
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(
                 key: const Key('placeDetailsRefresh'),
-                onPressed: _loading ? null : () => _refresh(osmId),
+                onPressed: _loading
+                    ? null
+                    : () => _refresh(osmId, download: true),
                 icon: _loading
                     ? const SizedBox.square(
                         dimension: 18,
@@ -693,14 +733,13 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
   }
 }
 
-/// A text field that saves when the user is done with it: on "done" on the
-/// keyboard or when the field loses the focus, and only if the text changed
-/// and is valid.
-class _CommitField extends StatefulWidget {
+/// A text field that saves when the user is done with it.
+class _CommitField extends ConsumerStatefulWidget {
   const _CommitField({
     required this.label,
     required this.value,
     required this.onCommit,
+    this.tidy = _trimmed,
     this.validate,
     this.helper,
     this.suffix,
@@ -708,14 +747,20 @@ class _CommitField extends StatefulWidget {
     this.keyboard,
     this.formatters,
     this.capitalization = TextCapitalization.none,
-    this.clearOnCommit = false,
+    this.clears = false,
     this.action,
     super.key,
   });
 
   final String label;
   final String value;
-  final Future<void> Function(String text) onCommit;
+
+  /// Saves the text: true once it is saved.
+  final Future<bool> Function(String text) onCommit;
+
+  /// What is saved of the text: the same value written in another way is not
+  /// a change.
+  final String Function(String text) tidy;
   final String? Function(String text)? validate;
   final String? helper;
   final String? suffix;
@@ -723,99 +768,64 @@ class _CommitField extends StatefulWidget {
   final TextInputType? keyboard;
   final List<TextInputFormatter>? formatters;
   final TextCapitalization capitalization;
-  final bool clearOnCommit;
+
+  /// Whether it empties itself once its text is saved.
+  final bool clears;
 
   /// A button at the end of the field for the text in it now, saved or not;
   /// null for none.
   final Widget? Function(String text)? action;
 
+  static String _trimmed(String text) => text.trim();
+
   @override
-  State<_CommitField> createState() => _CommitFieldState();
+  ConsumerState<_CommitField> createState() => _CommitFieldState();
 }
 
-class _CommitFieldState extends State<_CommitField> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.value,
+class _CommitFieldState extends CommitFieldState<_CommitField, String> {
+  StopDetailPanel get _panel => context.findAncestorWidgetOfExactType()!;
+
+  @override
+  Object? get of => _panel.slotId;
+
+  @override
+  Object? get source => ref.read(dayStopsProvider(_panel.dayId)).value;
+
+  @override
+  String storedIn(_CommitField widget) => widget.value;
+
+  @override
+  List<String> textsOf(String value) => [value];
+
+  @override
+  (String, String?) read(List<String> texts) =>
+      (widget.tidy(texts.single), widget.validate?.call(texts.single));
+
+  @override
+  // As written: the limits of what is saved are on that.
+  Future<bool> send(String value) => widget.onCommit(boxes.single.text.text);
+
+  @override
+  bool get clears => widget.clears;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      switch (widget.action) {
+        null => _field(null),
+        final action => ValueListenableBuilder(
+          valueListenable: boxes.single.text,
+          builder: (context, value, _) => _field(action(value.text)),
+        ),
+      },
+      if (notSaved) NotSaved(onRetry: save),
+    ],
   );
-  late final FocusNode _focus = FocusNode()..addListener(_onFocusChange);
-  // True while the user is in the field. Once the field goes away [_focus]
-  // no longer says it.
-  var _editing = false;
-  String? _error;
-  // Text being saved: "done" on the keyboard and the loss of focus that
-  // follows it must not save it twice.
-  String? _saving;
-  // How many saves are running: [_saving] ends with the last of them,
-  // whatever the order they end in.
-  var _running = 0;
-
-  @override
-  void didUpdateWidget(_CommitField old) {
-    super.didUpdateWidget(old);
-    // A change that arrived from elsewhere (another device, an undo) shows
-    // up, unless the user is typing here.
-    if (widget.value == old.value) return;
-    // The text being saved has arrived: nothing is pending any more.
-    if (widget.value == _saving) _saving = null;
-    if (!_focus.hasFocus) {
-      _controller.text = widget.value;
-      _saving = null;
-    }
-  }
-
-  @override
-  void dispose() {
-    // The details closed around the user: beside the day they go at once,
-    // before the field loses the focus.
-    if (_editing) unawaited(_commit(closing: true));
-    _focus
-      ..removeListener(_onFocusChange)
-      ..dispose();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _onFocusChange() {
-    _editing = _focus.hasFocus;
-    if (!_editing) unawaited(_commit());
-  }
-
-  Future<void> _commit({bool closing = false}) async {
-    final text = _controller.text;
-    final error = widget.validate?.call(text);
-    if (mounted && !closing) setState(() => _error = error);
-    // Nothing new: the text being saved, or the saved one while none is.
-    // The last text entered wins; a field that empties itself (a new link)
-    // never saves its empty text.
-    final unchanged =
-        text == _saving ||
-        (text == widget.value && (_saving == null || widget.clearOnCommit));
-    if (error != null || unchanged) return;
-    _saving = text;
-    _running++;
-    if (widget.clearOnCommit) _controller.clear();
-    try {
-      await widget.onCommit(text);
-    } finally {
-      // Saved or not, the same text may be saved again: after an error, or
-      // in a field that empties itself (a new link). A save that ends while
-      // another runs leaves that one pending.
-      if (--_running == 0) _saving = null;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => switch (widget.action) {
-    null => _field(null),
-    final action => ValueListenableBuilder(
-      valueListenable: _controller,
-      builder: (context, value, _) => _field(action(value.text)),
-    ),
-  };
 
   Widget _field(Widget? action) => TextField(
-    controller: _controller,
-    focusNode: _focus,
+    controller: boxes.single.text,
+    focusNode: boxes.single.focus,
     minLines: widget.lines,
     maxLines: widget.lines == 1 ? 1 : 8,
     keyboardType: widget.keyboard,
@@ -830,9 +840,11 @@ class _CommitFieldState extends State<_CommitField> {
       helperMaxLines: 2,
       suffixText: widget.suffix,
       suffixIcon: action,
-      errorText: _error,
+      errorText: problem,
+      // The red border: the line under the field says why.
+      error: notSaved ? const SizedBox.shrink() : null,
       border: const OutlineInputBorder(),
     ),
-    onSubmitted: (_) => _commit(),
+    onSubmitted: (_) => save(),
   );
 }

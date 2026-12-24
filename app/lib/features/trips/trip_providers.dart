@@ -151,8 +151,8 @@ final stopPlansProvider = FutureProvider.family<List<DayStop>, EntityId>(
 /// Refreshes everything shown about a trip after its dates, its time zone or
 /// its segments changed. The stops of every day are read again too: days
 /// may have been removed and their stops moved.
-void refreshTrip(WidgetRef ref, EntityId tripId) {
-  ref
+void refreshTrip(ProviderContainer container, EntityId tripId) {
+  container
     ..invalidate(tripSummariesProvider)
     ..invalidate(tripProvider(tripId))
     ..invalidate(tripDaysProvider(tripId))

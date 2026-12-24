@@ -675,6 +675,10 @@
   "@actionRestore": {
     "description": "Button that brings back what was just deleted."
   },
+  "messageClose": "Close the message",
+  "@messageClose": {
+    "description": "Label of the cross that closes a message at the bottom of the screen, for screen readers and tooltips."
+  },
   "actionUndo": "Undo",
   "@actionUndo": {
     "description": "Button in a message at the bottom: takes back what was just done, for example a place added to a day."
@@ -887,6 +891,10 @@
   "@placeDetailsFailed": {
     "description": "Shown when the service of opening hours and contacts gives an error. No technical codes."
   },
+  "placeDetailsNotSaved": "The hours and contacts could not be saved.",
+  "@placeDetailsNotSaved": {
+    "description": "Under the opening hours and contacts of a stop, when they were downloaded but could not be saved in the stop. The button beside it is \"Try again\"."
+  },
   "stopAlternatives": "{count, plural, =1{1 alternative, change plan} other{{count} alternatives, change plan}}",
   "@stopAlternatives": {
     "description": "Screen reader label of the chip that shows how many alternative plans a stop has; tapping it opens the plans.",
@@ -922,6 +930,14 @@
   "changeError": "The change could not be saved. Try again.",
   "@changeError": {
     "description": "Shown when saving a change fails. No technical codes."
+  },
+  "changeNotSaved": "The change could not be saved.",
+  "@changeNotSaved": {
+    "description": "Under a field, or in a sheet, that still has what could not be saved. The button beside it is \"Try again\"."
+  },
+  "textNotSaved": "What you wrote has not been saved.",
+  "@textNotSaved": {
+    "description": "In the question asked before closing the details of a stop or of a leg with a text that could not be saved; also a message, when they closed by themselves."
   },
   "dayStartsAt": "Starts at {time}",
   "@dayStartsAt": {
@@ -1387,7 +1403,7 @@
       }
     }
   },
-  "planRestoreFull": "There are already 4 plans: remove one to restore this one",
+  "planRestoreFull": "There are already 4 plans: this one cannot be restored.",
   "@planRestoreFull": {
     "description": "Shown when a removed plan cannot come back because the stop or the leg has 4 plans again."
   },
@@ -2093,7 +2109,7 @@
   },
   "editRouteLeaveTitle": "Leave without saving?",
   "@editRouteLeaveTitle": {
-    "description": "Title of the question asked when the user closes the screen with changes to the route not saved."
+    "description": "Title of the question asked when the user closes something with changes not saved: the route of a leg, or a text in the details of a stop or of a leg."
   },
   "editRouteLeaveBody": "Your changes to the route are not saved.",
   "@editRouteLeaveBody": {
@@ -2101,11 +2117,11 @@
   },
   "editRouteStay": "Keep editing",
   "@editRouteStay": {
-    "description": "Answer to the question asked before leaving the changes to a route: stay on the screen."
+    "description": "Answer to the question asked before losing changes not saved: do not close."
   },
   "editRouteLeave": "Leave",
   "@editRouteLeave": {
-    "description": "Answer to the question asked before leaving the changes to a route: close the screen without saving them."
+    "description": "Answer to the question asked before losing changes not saved: close without saving them."
   },
   "planRouteEditedTitle": "Route edited by hand",
   "@planRouteEditedTitle": {

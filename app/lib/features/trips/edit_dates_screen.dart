@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/ids.dart';
 import '../../core/theme/window_size.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import 'trip_dates_editor.dart';
 import 'trip_list.dart';
@@ -35,7 +36,7 @@ class _EditDatesScreenState extends ConsumerState<EditDatesScreen> {
     setState(() => _tried = true);
     if (dates.isIncomplete) return;
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
+    final messages = ref.read(messagesProvider);
     final navigator = Navigator.of(context);
     setState(() => _saving = true);
     try {
@@ -88,12 +89,16 @@ class _EditDatesScreenState extends ConsumerState<EditDatesScreen> {
         removedStops: choice,
       );
       if (!mounted) return;
-      refreshTrip(ref, widget.tripId);
+      refreshTrip(
+        ProviderScope.containerOf(context, listen: false),
+        widget.tripId,
+      );
       navigator.pop();
-    } on Exception {
+    } on Object catch (error, stack) {
+      reportMistake(error, stack);
       if (!mounted) return;
       setState(() => _saving = false);
-      messenger.showSnackBar(SnackBar(content: Text(l10n.changeError)));
+      messages.say(l10n.changeError);
     }
   }
 
@@ -108,47 +113,39 @@ class _EditDatesScreenState extends ConsumerState<EditDatesScreen> {
             ? null
             : TripDates.of(start: trip.startDate, dayCount: trip.dayCount));
 
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.tripEditDates)),
-      body: SafeArea(
-        child: dates == null
-            ? const Center(child: CircularProgressIndicator())
-            : Column(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.all(margin),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 520),
-                          child: TripDatesEditor(
-                            value: dates,
-                            showProblems: _tried,
-                            onChanged: (value) =>
-                                setState(() => _dates = value),
-                          ),
-                        ),
+    return BusyPage(
+      busy: _saving,
+      child: Scaffold(
+        appBar: AppBar(title: Text(l10n.tripEditDates)),
+        body: SafeArea(
+          child: dates == null
+              ? const Center(child: CircularProgressIndicator())
+              : Align(
+                  alignment: Alignment.topCenter,
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.all(margin),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: TripDatesEditor(
+                        value: dates,
+                        showProblems: _tried,
+                        onChanged: (value) => setState(() => _dates = value),
                       ),
                     ),
                   ),
-                  const Divider(),
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: margin,
-                      vertical: 12,
-                    ),
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: FilledButton(
-                        key: const Key('datesSave'),
-                        onPressed: _saving ? null : () => _save(dates),
-                        child: Text(l10n.actionSave),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+        ),
+        bottomNavigationBar: BottomButtons(
+          child: Align(
+            alignment: Alignment.centerRight,
+            heightFactor: 1,
+            child: FilledButton(
+              key: const Key('datesSave'),
+              onPressed: _saving || dates == null ? null : () => _save(dates),
+              child: Text(l10n.actionSave),
+            ),
+          ),
+        ),
       ),
     );
   }

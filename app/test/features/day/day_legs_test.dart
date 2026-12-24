@@ -218,7 +218,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(
-      find.text('The change could not be saved. Try again.'),
+      find.text('The change could not be saved. Try again.').hitTestable(),
       findsOneWidget,
     );
     expect((await storedLegs()).first.durationMin, isNull);
@@ -396,7 +396,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.text('Restore'));
+    await tester.tap(find.text('Restore').hitTestable());
     await tester.pumpAndSettle();
 
     saved = (await storedLegs()).first;

@@ -15,6 +15,7 @@ import '../../core/providers/providers.dart';
 import '../../core/providers/service_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/window_size.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../day/leg_repository.dart';
 import '../day/leg_row.dart';
@@ -40,9 +41,7 @@ Future<void> openEditRoute(
   required int number,
 }) async {
   final l10n = AppLocalizations.of(context);
-  // Of who opens the screen: on phones the details of a leg have their own,
-  // and a message of the app would stay behind them.
-  final messenger = ScaffoldMessenger.of(context);
+  final container = ProviderScope.containerOf(context, listen: false);
   final plan = await Navigator.of(context).push(
     MaterialPageRoute<Plan>(
       builder: (_) => EditRouteScreen(
@@ -55,9 +54,7 @@ Future<void> openEditRoute(
     ),
   );
   if (plan == null) return;
-  messenger.showSnackBar(
-    SnackBar(content: Text(l10n.editRouteSavedAsPlan(plan.letter))),
-  );
+  container.read(messagesProvider).say(l10n.editRouteSavedAsPlan(plan.letter));
 }
 
 /// The editing of the route of a leg (S07, F1.5): the user drags it on the
@@ -112,6 +109,8 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   // Where the map offers "Go through here".
   Coordinates? _tapped;
   bool _saving = false;
+  // Says that the route was not saved, until it is or something changes.
+  Widget? _notSaved;
 
   @override
   void initState() {
@@ -181,6 +180,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
       _edit = next;
       _problem = null;
       _tapped = null;
+      _notSaved = null;
     });
     unawaited(_calculate());
   }
@@ -193,35 +193,15 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   Future<void> _askToLeave() async {
     // The screen closes by itself once saved.
     if (_saving) return;
-    final l10n = AppLocalizations.of(context);
     final navigator = Navigator.of(context);
-    final leave = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(l10n.editRouteLeaveTitle),
-        content: Text(l10n.editRouteLeaveBody),
-        actions: [
-          TextButton(
-            key: const Key('editRouteLeave'),
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: Text(l10n.editRouteLeave),
-          ),
-          FilledButton(
-            key: const Key('editRouteStay'),
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: Text(l10n.editRouteStay),
-          ),
-        ],
-      ),
-    );
-    if ((leave ?? false) && mounted) navigator.pop();
+    final body = AppLocalizations.of(context).editRouteLeaveBody;
+    if (await askToLeave(context, body) && mounted) navigator.pop();
   }
 
   /// Saves the route in the plan of the leg, or in a new one that is not put
   /// in use ([asPlan], F1.6), and closes the screen.
   Future<void> _save({bool asPlan = false}) async {
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final container = ProviderScope.containerOf(context, listen: false);
     final step = _edit.current;
@@ -259,14 +239,17 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
         );
       }
       if (!saved) problem = l10n.editRouteLegChanged;
-    } on Exception {
+    } on Object catch (error, stack) {
+      reportMistake(error, stack);
       problem = l10n.changeError;
     }
     container.invalidate(dayLegsProvider(widget.dayId));
     if (!mounted) return;
     if (problem == null) return navigator.pop(plan);
-    setState(() => _saving = false);
-    messenger.showSnackBar(SnackBar(content: Text(problem)));
+    setState(() {
+      _saving = false;
+      _notSaved = SaveProblem(problem!);
+    });
   }
 
   /// Why the route is missing. With waypoints it may be because of one of
@@ -338,7 +321,8 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   }
 
   /// What the user reads and does beside the map. Its buttons stay in sight
-  /// when [pinned]; otherwise they are at the end of the rest.
+  /// when [pinned]; otherwise they are at the end of the rest. What could not
+  /// be saved is always in sight.
   Widget _panel(BuildContext context, {required bool pinned}) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
@@ -353,6 +337,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     final plansFull = leg.alternatives.length + 1 >= Plan.values.length;
     final buttons = [
       const Divider(height: 1),
+      if (pinned) ?_notSaved,
       Padding(
         padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
         child: Wrap(
@@ -387,6 +372,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!pinned) ?_notSaved,
         Expanded(
           child: SingleChildScrollView(
             key: const Key('editRoutePanel'),
@@ -498,35 +484,42 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
       // With large text on a small screen the buttons alone would fill it.
       pinned: (compact ? panelHeight : height) >= textScale * 240,
     );
-    return PopScope<void>(
-      canPop: !_edit.changed && !_saving,
-      onPopInvokedWithResult: (popped, _) {
-        if (!popped) unawaited(_askToLeave());
-      },
-      child: CallbackShortcuts(
-        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _escape},
-        // Esc works also when nothing has the focus.
-        child: FocusScope(
-          autofocus: true,
-          child: Scaffold(
-            body: SafeArea(
-              child: compact
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: map),
-                        const Divider(height: 1),
-                        SizedBox(height: panelHeight, child: panel),
-                      ],
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(width: _panelWidth, child: panel),
-                        const VerticalDivider(width: 1),
-                        Expanded(child: map),
-                      ],
-                    ),
+    return BusyPage(
+      busy: _saving,
+      child: PopScope<void>(
+        canPop: !_edit.changed,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) unawaited(_askToLeave());
+        },
+        child: CallbackShortcuts(
+          bindings: {const SingleActivator(LogicalKeyboardKey.escape): _escape},
+          // Esc works also when nothing has the focus.
+          child: FocusScope(
+            autofocus: true,
+            // The messages of the app wait: "Restore" would cover "Save", or
+            // the credits of the map.
+            child: ScaffoldMessenger(
+              child: Scaffold(
+                body: SafeArea(
+                  child: compact
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: map),
+                            const Divider(height: 1),
+                            SizedBox(height: panelHeight, child: panel),
+                          ],
+                        )
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(width: _panelWidth, child: panel),
+                            const VerticalDivider(width: 1),
+                            Expanded(child: map),
+                          ],
+                        ),
+                ),
+              ),
             ),
           ),
         ),

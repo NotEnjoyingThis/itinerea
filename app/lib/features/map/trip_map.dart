@@ -320,6 +320,7 @@ class TripMap extends ConsumerStatefulWidget {
     required this.onOpenDay,
     required this.onOpenPlace,
     required this.onAddPlace,
+    required this.layersMenu,
     this.selectedSlot,
     this.selectedLeg,
     this.openPlace,
@@ -358,6 +359,9 @@ class TripMap extends ConsumerStatefulWidget {
   /// Adds a place to the open day or, with `askDay`, to another one.
   final Future<void> Function(PlaceSnapshot place, {required bool askDay})
   onAddPlace;
+
+  /// The list of the layers, for who handles "back" around the map.
+  final MenuController layersMenu;
 
   /// Stops added from this map: it does not frame the day again for them,
   /// so that the user can add more places around.
@@ -962,6 +966,7 @@ class _TripMapState extends ConsumerState<TripMap>
                           ),
                           _Floating(
                             child: LayersButton(
+                              menu: widget.layersMenu,
                               on: _layers.on,
                               onToggle: _toggleLayer,
                             ),

@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart' hide Route;
 import '../../core/models/ids.dart';
 import '../../core/models/route.dart';
 import '../../core/models/stop.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../day/schedule_text.dart';
 import '../trips/trip_list.dart';
 import '../trips/trip_providers.dart';
 
@@ -23,7 +25,7 @@ Future<void> showTripRoutePreferences(BuildContext context, EntityId tripId) =>
 /// The route preferences of a trip (F1.5): the roads its legs by car and
 /// by motorbike avoid, unless a leg has its own. Each one is saved as soon
 /// as it changes; the routes of a day are calculated again when it is open.
-class TripRoutePreferences extends ConsumerWidget {
+class TripRoutePreferences extends ConsumerStatefulWidget {
   /// Creates the preferences of [tripId].
   const TripRoutePreferences({required this.tripId, super.key});
 
@@ -31,7 +33,17 @@ class TripRoutePreferences extends ConsumerWidget {
   final EntityId tripId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TripRoutePreferences> createState() =>
+      _TripRoutePreferencesState();
+}
+
+class _TripRoutePreferencesState extends ConsumerState<TripRoutePreferences> {
+  // Says that the last change is not saved, until one is.
+  Widget? _problem;
+
+  @override
+  Widget build(BuildContext context) {
+    final tripId = widget.tripId;
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final quiet = theme.textTheme.bodySmall?.copyWith(
@@ -41,20 +53,21 @@ class TripRoutePreferences extends ConsumerWidget {
     if (trip == null) return const SizedBox.shrink();
     final profile = trip.routeProfile;
     // Taken now: the sheet may be closed while a change is being saved.
-    final messenger = ScaffoldMessenger.of(context);
+    final messages = ref.read(messagesProvider);
     final container = ProviderScope.containerOf(context, listen: false);
 
     Future<void> save(RouteProfile changed) async {
-      try {
+      final saved = await messages.attempt(() async {
         final trips = await container.read(tripRepositoryProvider.future);
         await trips.setRouteProfile(tripId, changed);
-      } on Exception {
-        messenger.showSnackBar(SnackBar(content: Text(l10n.changeError)));
-      }
+      });
       container
         ..invalidate(tripProvider(tripId))
         // Every day of the trip: their legs follow the trip.
         ..invalidate(dayLegsProvider);
+      if (!mounted) return;
+      // The sheet covers the message.
+      setState(() => _problem = saved ? null : SaveProblem(l10n.changeError));
     }
 
     Widget avoid(Key key, String label, bool value, RouteProfile changed) =>
@@ -66,7 +79,7 @@ class TripRoutePreferences extends ConsumerWidget {
           onChanged: (_) => save(changed),
         );
 
-    return SingleChildScrollView(
+    final preferences = SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -105,6 +118,13 @@ class TripRoutePreferences extends ConsumerWidget {
           Text(l10n.tripRoutePreferencesCurvy, style: quiet),
         ],
       ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: preferences),
+        ?_problem,
+      ],
     );
   }
 }

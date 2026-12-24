@@ -42,7 +42,8 @@ String placeDetailsFailure(AppLocalizations l10n, ServiceFailureKind failure) =>
 ///
 /// Takes the container rather than a widget: the answer may arrive after
 /// the screen that asked is gone. Returns true if the stop changed. Throws
-/// a ServiceFailure when the service cannot answer.
+/// a ServiceFailure when the service cannot answer. What could not be saved
+/// is kept in mind: calling this again saves it, without asking the service.
 Future<bool> fillPlaceDetails(
   ProviderContainer container, {
   required EntityId slotId,
@@ -56,22 +57,34 @@ Future<bool> fillPlaceDetails(
     language: language,
     refresh: refresh,
   );
-  final stops = await container.read(stopRepositoryProvider.future);
-  final changed = await stops.applyPlaceDetails(
-    slotId,
-    osmId: osmId,
-    details: details,
-    previous: previous,
-  );
-  container.invalidate(cachedPlaceDetailsProvider(osmId));
-  // Every day: the stop may have moved to another one in the meantime.
-  if (changed) container.invalidate(dayStopsProvider);
-  return changed;
+  // After an error the stop still has the details of before it.
+  final unsaved = await lookup.unsaved(slotId, osmId);
+  final old = unsaved == null ? previous : unsaved.previous;
+  try {
+    final stops = await container.read(stopRepositoryProvider.future);
+    final changed = await stops.applyPlaceDetails(
+      slotId,
+      osmId: osmId,
+      details: details,
+      previous: old,
+    );
+    if (unsaved != null) await lookup.setUnsaved(slotId, osmId, null);
+    // Every day: the stop may have moved to another one in the meantime.
+    if (changed) container.invalidate(dayStopsProvider);
+    return changed;
+  } on Exception {
+    await lookup.setUnsaved(slotId, osmId, (previous: old));
+    rethrow;
+  } finally {
+    container
+      ..invalidate(cachedPlaceDetailsProvider(osmId))
+      ..invalidate(unsavedPlaceDetailsProvider((slotId: slotId, osmId: osmId)));
+  }
 }
 
 /// Starts [fillPlaceDetails] without waiting, for a place the user has just
-/// chosen. The stop is complete without the details, so a service that
-/// fails says nothing here: the details of the stop offer to try again.
+/// chosen. The stop is complete without the details, so an error says nothing
+/// here: the details of the stop offer to try again.
 void fillPlaceDetailsLater(
   ProviderContainer container, {
   required EntityId slotId,
@@ -83,5 +96,5 @@ void fillPlaceDetailsLater(
     slotId: slotId,
     osmId: osmId,
     language: language,
-  ).catchError((Object _) => false, test: (error) => error is ServiceFailure),
+  ).catchError((Object _) => false, test: (error) => error is Exception),
 );

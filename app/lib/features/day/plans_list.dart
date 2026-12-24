@@ -3,6 +3,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/stop.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 
 /// The plans A to D of a stop or of a leg, in their sheet (F1.6): the
@@ -127,21 +128,13 @@ class PlanTile extends StatelessWidget {
 /// Says that [plan] was removed, with "Restore" (PRD 9.5): [restore] returns
 /// false when there are 4 plans again, and the message says why.
 void showPlanRemoved(
-  ScaffoldMessengerState messenger,
+  Messages messages,
   AppLocalizations l10n,
   Plan plan, {
   required Future<bool> Function() restore,
-}) => messenger
-  ..hideCurrentSnackBar()
-  ..showSnackBar(
-    SnackBar(
-      content: Text(l10n.planRemoved(plan.letter)),
-      action: SnackBarAction(
-        label: l10n.actionRestore,
-        onPressed: () async {
-          if (await restore()) return;
-          messenger.showSnackBar(SnackBar(content: Text(l10n.planRestoreFull)));
-        },
-      ),
-    ),
-  );
+}) => messages.offer(
+  l10n.planRemoved(plan.letter),
+  undo: () async {
+    if (!await restore()) messages.say(l10n.planRestoreFull);
+  },
+);

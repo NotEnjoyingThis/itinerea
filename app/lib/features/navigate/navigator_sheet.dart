@@ -112,7 +112,12 @@ class _NavigatorSheetState extends ConsumerState<NavigatorSheet> {
     final outcome = await ref.read(linkOpenerProvider).openNavigator(link);
     _opening = false;
     final opened = outcome == OpenOutcome.opened;
-    if (mounted) setState(() => _failed = opened ? null : app);
+    if (mounted) {
+      setState(() {
+        _failed = opened ? null : app;
+        _notSaved = false;
+      });
+    }
     return opened;
   }
 

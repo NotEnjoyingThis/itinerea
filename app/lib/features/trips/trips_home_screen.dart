@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models/time.dart';
 import '../../core/theme/window_size.dart';
 import '../../core/time/timezones.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../scaffold/scaffold_catalog_screen.dart';
 import '../settings/settings_screen.dart';
@@ -139,7 +140,7 @@ class _TripList extends StatelessWidget {
     };
 
     return ListView(
-      padding: const EdgeInsets.only(top: 8, bottom: 88),
+      padding: EdgeInsets.only(top: 8, bottom: messageRoom(context)),
       children: [
         // What matters during the trip, one tap from the start (PRD 7.4).
         for (final trip in groups.first.$2)

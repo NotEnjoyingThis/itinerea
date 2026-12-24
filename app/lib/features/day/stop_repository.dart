@@ -322,7 +322,7 @@ class StopRepository {
       _store.atomically(() async {
         final stop = await _store.read(stopId);
         if (stop == null || stop.isDeleted) {
-          throw StateError('Stop ${stopId.value} does not exist');
+          throw EntityGoneError(stopId);
         }
         await _store.set(stopId, {
           'place': place.toJson(),
@@ -385,7 +385,7 @@ class StopRepository {
   }) => _store.atomically(() async {
     final stop = await _store.read(stopId);
     if (stop == null || stop.isDeleted) {
-      throw StateError('Stop ${stopId.value} does not exist');
+      throw EntityGoneError(stopId);
     }
     if (stop.fields['noteId'] case final String noteId) {
       await _store.set(EntityId(noteId), {'text': text});
@@ -427,29 +427,35 @@ class StopRepository {
     }
   });
 
-  /// Brings back a deleted stop where it was, with the plans it had when it
-  /// was deleted (PRD 9.5, "Restore"). A plan removed earlier stays removed.
-  Future<void> restoreStop(EntityId slotId) => _store.atomically(() async {
-    final slot = await _store.read(slotId);
-    if (slot == null || !slot.isDeleted) {
-      throw StateError('Stop ${slotId.value} is not deleted');
-    }
-    final deletedAt = slot.deletedHlc!;
-    final plans = await _store.list(
-      EntityKinds.stop,
-      parentId: slotId,
-      includeDeleted: true,
-    );
-    await _store.restore(slotId);
-    for (final stop in plans) {
-      final deleted = stop.deletedHlc;
-      if (stop.isDeleted &&
-          deleted != null &&
-          deleted.compareTo(deletedAt) > 0) {
-        await _store.restore(stop.id);
-      }
-    }
-  });
+  /// Brings back a deleted stop where it was, or at the end of [toDayId],
+  /// with the plans it had when it was deleted (PRD 9.5, "Restore"). A plan
+  /// removed earlier stays removed.
+  Future<void> restoreStop(EntityId slotId, {EntityId? toDayId}) =>
+      _store.atomically(() async {
+        final slot = await _store.read(slotId);
+        if (slot == null || !slot.isDeleted) {
+          throw StateError('Stop ${slotId.value} is not deleted');
+        }
+        final deletedAt = slot.deletedHlc!;
+        final plans = await _store.list(
+          EntityKinds.stop,
+          parentId: slotId,
+          includeDeleted: true,
+        );
+        await _store.restore(slotId);
+        for (final stop in plans) {
+          final deleted = stop.deletedHlc;
+          if (stop.isDeleted &&
+              deleted != null &&
+              deleted.compareTo(deletedAt) > 0) {
+            await _store.restore(stop.id);
+          }
+        }
+        if (toDayId != null) {
+          // A position past the end means "at the end".
+          await moveStop(slotId, toDayId: toDayId, toIndex: 1 << 20);
+        }
+      });
 
   Future<void> _updatePlace(
     EntityId stopId,
@@ -457,7 +463,7 @@ class StopRepository {
   ) => _store.atomically(() async {
     final stop = await _store.read(stopId);
     if (stop == null || stop.isDeleted) {
-      throw StateError('Stop ${stopId.value} does not exist');
+      throw EntityGoneError(stopId);
     }
     final place = _placeIn(stop);
     if (place == null) {
