@@ -19,23 +19,29 @@ class CacheEntry {
 }
 
 /// Reads and writes the values of the cache database (PRD 8.5) as JSON, by
-/// kind and key. A value that cannot be read counts as missing: everything
-/// in the cache can be downloaded again.
+/// kind and key. Neither fails, on a full disk or with a damaged file:
+/// everything in the cache can be downloaded again.
 class CacheStore {
   /// Creates the store on [_db].
-  const CacheStore(this._db);
+  CacheStore(this._db);
 
   final CacheDatabase _db;
 
-  /// The value of [kind] saved under [key], or null.
+  // What could not be saved: known until the app closes, so that it is shown
+  // and not downloaded again and again.
+  final _unsaved = <(String, String), CacheEntry>{};
+
+  /// The value of [kind] saved under [key]; null if there is none or it
+  /// cannot be read.
   Future<CacheEntry?> read(String kind, String key) async {
-    final row =
-        await (_db.select(
-              _db.cacheRows,
-            )..where((row) => row.kind.equals(kind) & row.cacheKey.equals(key)))
-            .getSingleOrNull();
-    if (row == null) return null;
+    if (_unsaved[(kind, key)] case final entry?) return entry;
     try {
+      final row =
+          await (_db.select(_db.cacheRows)..where(
+                (row) => row.kind.equals(kind) & row.cacheKey.equals(key),
+              ))
+              .getSingleOrNull();
+      if (row == null) return null;
       return CacheEntry(
         value: jsonDecode(row.value),
         fetchedAt: DateTime.fromMillisecondsSinceEpoch(
@@ -43,7 +49,7 @@ class CacheStore {
           isUtc: true,
         ),
       );
-    } on FormatException {
+    } on Exception {
       return null;
     }
   }
@@ -56,15 +62,23 @@ class CacheStore {
     Object? value, {
     required DateTime fetchedAt,
     DateTime? expiresAt,
-  }) => _db
-      .into(_db.cacheRows)
-      .insertOnConflictUpdate(
-        CacheRowsCompanion.insert(
-          kind: kind,
-          cacheKey: key,
-          value: jsonEncode(value),
-          fetchedAtMillis: fetchedAt.millisecondsSinceEpoch,
-          expiresAtMillis: Value(expiresAt?.millisecondsSinceEpoch),
-        ),
+  }) async {
+    final json = jsonEncode(value);
+    final row = CacheRowsCompanion.insert(
+      kind: kind,
+      cacheKey: key,
+      value: json,
+      fetchedAtMillis: fetchedAt.millisecondsSinceEpoch,
+      expiresAtMillis: Value(expiresAt?.millisecondsSinceEpoch),
+    );
+    try {
+      await _db.into(_db.cacheRows).insertOnConflictUpdate(row);
+      _unsaved.remove((kind, key));
+    } on Exception {
+      _unsaved[(kind, key)] = CacheEntry(
+        value: jsonDecode(json),
+        fetchedAt: fetchedAt,
       );
+    }
+  }
 }

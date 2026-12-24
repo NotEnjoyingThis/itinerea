@@ -11,8 +11,10 @@ import 'dart:math' as math;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
+import 'package:itinerea/core/database/database_providers.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
@@ -676,6 +678,28 @@ void main() {
       expect(onCard('24/7'), findsOneWidget);
       await waitForDetails(tester);
       expect(asked(), ['N2']);
+    });
+
+    testWidgets('shows them also if this device cannot keep them', (
+      tester,
+    ) async {
+      await createTrip();
+      await openMap(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FlutterMap)),
+        listen: false,
+      );
+      final cache = await container.read(cacheDatabaseProvider.future);
+      await cache.customStatement(
+        'CREATE TRIGGER full BEFORE INSERT ON cache_rows '
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      await toggleLayers(tester, [PoiLayer.hotels]);
+      await open(tester, _hotel);
+      await waitForDetails(tester);
+
+      expect(onCard('24/7'), findsOneWidget);
+      expect(onCard('From OpenStreetMap, updated on'), findsOneWidget);
     });
 
     testWidgets('its phone and its website open outside the app (F1.12)', (

@@ -137,14 +137,11 @@ class DayViewState extends ConsumerState<DayView> {
 
   /// Opens the "add stop" sheet (flow FL1).
   Future<void> addStop() async {
-    final near = lastPosition(
-      ref.read(dayStopsProvider(_dayId)).value ?? const [],
-    );
     final choice = await showModalBottomSheet<NewStop>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => AddStopSheet(near: near),
+      builder: (_) => AddStopSheet(tripId: widget.tripId, dayId: _dayId),
     );
     if (choice == null || !mounted) return;
     await _run(() => _add(choice, to: _dayId));

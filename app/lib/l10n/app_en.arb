@@ -274,11 +274,72 @@
   },
   "tripDestinations": "Destinations",
   "@tripDestinations": {
-    "description": "Label of the field with the destinations of the trip."
+    "description": "Heading of the destinations of a new trip; menu entry and title of the screen that changes them."
   },
-  "tripDestinationsHint": "For example: Florence, Siena",
-  "@tripDestinationsHint": {
-    "description": "Hint of the destinations field: several places separated by commas."
+  "destinationAdd": "Add a destination",
+  "@destinationAdd": {
+    "description": "Label of the field that adds a destination of the trip: its text is searched, or used as it is."
+  },
+  "destinationAddHelp": "One at a time. Optional: just the name is fine too.",
+  "@destinationAddHelp": {
+    "description": "Help under the field that adds a destination: each text is one destination, commas included, and no destination is required."
+  },
+  "destinationHint": "For example: Florence",
+  "@destinationHint": {
+    "description": "Hint of the field that adds a destination: a single place."
+  },
+  "destinationNameOnly": "Just the name, without a position",
+  "@destinationNameOnly": {
+    "description": "Under a destination that is only text: it is not linked to a place."
+  },
+  "destinationFindPlace": "Find the place of {name}",
+  "@destinationFindPlace": {
+    "description": "What screen readers say for the button \"Find the place\" of a destination that is only text.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Florence"
+      }
+    }
+  },
+  "destinationRemove": "Remove {name}",
+  "@destinationRemove": {
+    "description": "Tooltip and screen reader label of the button that removes a destination.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Florence"
+      }
+    }
+  },
+  "destinationRemoved": "\"{name}\" removed",
+  "@destinationRemoved": {
+    "description": "Confirmation shown after a destination is removed, next to the Restore button.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Florence"
+      }
+    }
+  },
+  "destinationPlaced": "\"{name}\" now has a position",
+  "@destinationPlaced": {
+    "description": "Confirmation shown after a place found takes the place of a destination that was only text, next to the Restore button.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Florence"
+      }
+    }
+  },
+  "placesFound": "{count, plural, =1{1 place found} other{{count} places found}}",
+  "@placesFound": {
+    "description": "What screen readers say when a search of places ends.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "tripDatesKnown": "With dates",
   "@tripDatesKnown": {
@@ -606,6 +667,10 @@
   "@actionDelete": {
     "description": "Button or menu entry that deletes something."
   },
+  "actionSearch": "Search",
+  "@actionSearch": {
+    "description": "Button inside a field: searches the text written there. Keep it short."
+  },
   "actionRestore": "Restore",
   "@actionRestore": {
     "description": "Button that brings back what was just deleted."
@@ -630,7 +695,7 @@
   },
   "stopDragHandle": "Drag to reorder",
   "@stopDragHandle": {
-    "description": "Tooltip and screen reader label of the handle that reorders stops."
+    "description": "Tooltip and screen reader label of the handle that reorders stops or destinations."
   },
   "stopDuration": "Duration",
   "@stopDuration": {
@@ -736,11 +801,11 @@
   },
   "stopAddNameOnly": "Add just the name",
   "@stopAddNameOnly": {
-    "description": "Button: adds a stop with only the name typed, without a place (also works offline)."
+    "description": "Button: adds a stop, or a destination of the trip, with only the name typed, without a place (also works offline)."
   },
   "stopFindPlace": "Find the place",
   "@stopFindPlace": {
-    "description": "Button and title in the details of a stop without a place: searches the place of the stop and links it."
+    "description": "Button and title in the details of a stop without a place, and button of a destination that is only text: searches its place and links it."
   },
   "stopFindPlaceHelp": "The name of the stop stays as it is.",
   "@stopFindPlaceHelp": {

@@ -4,6 +4,7 @@ import '../models/place.dart';
 import '../models/web_address.dart';
 import '../net/http_transport.dart';
 import '../net/throttle.dart';
+import 'nominatim_search.dart';
 import 'providers.dart';
 import 'service_provider.dart';
 
@@ -13,24 +14,18 @@ import 'service_provider.dart';
 ///
 /// Its usage policy (PRD 5.6) allows "an absolute maximum of 1 request per
 /// second", forbids search as you type and periodic requests from apps, and
-/// asks to cache the answers: this class is never used while typing, the
-/// requests go one at a time more than a second apart, and the answers are
+/// asks to cache the answers: this class is never used while typing, its
+/// throttle is the one of every request to Nominatim, and the answers are
 /// kept for 30 days (PlaceDetailsLookup).
 class NominatimPlaceDetails implements PlaceDetailsProvider {
   /// Creates the lookup on the instance at [baseUrl].
   NominatimPlaceDetails({
     required this._transport,
+    required this._throttle,
     Uri? baseUrl,
-    Throttle? throttle,
     DateTime Function()? now,
-  }) : baseUrl = baseUrl ?? defaultBaseUrl,
-       _throttle = throttle ?? Throttle(const Duration(milliseconds: 1100)),
+  }) : baseUrl = baseUrl ?? NominatimDestinationSearch.defaultBaseUrl,
        _now = now ?? DateTime.now;
-
-  /// The public instance of the OpenStreetMap Foundation.
-  static final Uri defaultBaseUrl = Uri.parse(
-    'https://nominatim.openstreetmap.org/',
-  );
 
   static final RegExp _osmId = RegExp(r'^[NWR][1-9][0-9]{0,15}$');
 

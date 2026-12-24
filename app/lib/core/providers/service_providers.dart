@@ -6,7 +6,10 @@ import '../database/cache_store.dart';
 import '../database/database_providers.dart';
 import '../models/place.dart';
 import '../net/http_transport.dart';
+import '../net/throttle.dart';
+import 'destination_lookup.dart';
 import 'nominatim_details.dart';
+import 'nominatim_search.dart';
 import 'openfreemap_map.dart';
 import 'photon_search.dart';
 import 'place_details_lookup.dart';
@@ -28,10 +31,28 @@ final placeSearchProvider = Provider<PlaceSearchProvider>(
   (ref) => PhotonPlaceSearch(transport: ref.watch(httpTransportProvider)),
 );
 
+/// The limit of every request to Nominatim, one for the whole app: at most
+/// one per second, whatever they are for (PRD 5.6).
+final nominatimThrottleProvider = Provider<Throttle>(
+  (ref) => Throttle(const Duration(milliseconds: 1100)),
+);
+
+/// Search of the destinations of a trip, when the user asks for it (F1.1).
+// TODO(M6 F1.15): the service chosen in the settings (PRD 4.6).
+final destinationSearchProvider = Provider<DestinationSearchProvider>(
+  (ref) => NominatimDestinationSearch(
+    transport: ref.watch(httpTransportProvider),
+    throttle: ref.watch(nominatimThrottleProvider),
+  ),
+);
+
 /// Opening hours and contacts of a chosen place (F1.2).
 // TODO(M6 F1.15): the service chosen in the settings (PRD 4.6).
 final placeDetailsProvider = Provider<PlaceDetailsProvider>(
-  (ref) => NominatimPlaceDetails(transport: ref.watch(httpTransportProvider)),
+  (ref) => NominatimPlaceDetails(
+    transport: ref.watch(httpTransportProvider),
+    throttle: ref.watch(nominatimThrottleProvider),
+  ),
 );
 
 /// Route calculation (F1.5). One for the whole app, so that its limits
@@ -57,6 +78,14 @@ final openFreeMapProvider = FutureProvider<OpenFreeMap>((ref) async {
 /// The places of the layers of the map (F1.7), from the tiles that draw it.
 final poiProvider = FutureProvider<PoiProvider>(
   (ref) async => OpenFreeMapPlaces(await ref.watch(openFreeMapProvider.future)),
+);
+
+/// The searches of the destinations, from the cache or from the service.
+final destinationLookupProvider = FutureProvider<DestinationLookup>(
+  (ref) async => DestinationLookup(
+    ref.watch(destinationSearchProvider),
+    CacheStore(await ref.watch(cacheDatabaseProvider.future)),
+  ),
 );
 
 /// Opening hours and contacts, from the cache or from the service.

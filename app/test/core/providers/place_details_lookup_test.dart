@@ -110,6 +110,25 @@ void main() {
     expect(transport.requests, hasLength(2), reason: 'asked again');
   });
 
+  test('details that cannot be saved are known until the app closes', () async {
+    final first = (await load()).details;
+    clock = clock.add(const Duration(days: 40));
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE INSERT ON cache_rows '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+
+    final (details: _, :previous) = await load(refresh: true);
+    expect(previous?.fetchedAt, first.fetchedAt);
+
+    final known = await lookup.cached(uffizi);
+    expect(known!.fetchedAt, clock, reason: 'not the old date');
+    expect(known.phone, '+39 055 294883');
+    expect(lookup.canRefresh(known), isFalse);
+    await load(refresh: true);
+    expect(transport.requests, hasLength(2), reason: 'not twice in a day');
+  });
+
   test('a download dated in the future counts as old', () async {
     await CacheStore(db).write(
       PlaceDetailsLookup.cacheKind,

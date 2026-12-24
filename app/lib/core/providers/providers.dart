@@ -84,19 +84,35 @@ abstract interface class ElevationProvider implements ServiceProvider {
 }
 
 /// Search of places and addresses while the user types (default: Photon,
-/// see photon_search.dart). Never Nominatim: its rules forbid it (PRD 5.6).
+/// see photon_search.dart). Never Nominatim: its rules forbid search while
+/// typing (PRD 5.6).
 abstract interface class PlaceSearchProvider implements ServiceProvider {
   /// Shortest text searched: a shorter one gives no places.
   int get minimumQueryLength;
 
   /// Searches places matching the text typed by the user, in [language]
-  /// when the service can, preferring those near [near].
+  /// when the service can, preferring those near [near], or inside it when
+  /// it is as wide as a region (PlaceSnapshot.extentKm).
   ///
   /// Throws a ServiceFailure when the service cannot answer.
   Future<List<PlaceSuggestion>> search(
     String query, {
     required String language,
-    Coordinates? near,
+    PlaceSnapshot? near,
+  });
+}
+
+/// Search of the destinations of a trip (F1.1), only when the user asks for
+/// it and never while typing (default: Nominatim, see
+/// nominatim_search.dart).
+abstract interface class DestinationSearchProvider implements ServiceProvider {
+  /// Searches the places called [query], named in [language], with how far
+  /// each reaches when the service knows (PlaceSnapshot.extentKm).
+  ///
+  /// Throws a ServiceFailure when the service cannot answer.
+  Future<List<PlaceSuggestion>> search(
+    String query, {
+    required String language,
   });
 }
 

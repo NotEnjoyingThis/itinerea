@@ -56,9 +56,19 @@ void main() {
       expect(place.toJson(), json);
     });
 
+    test('the extent goes through JSON; without it the place is a point', () {
+      const json = {'name': 'Sardegna', 'extentKm': 137};
+
+      expect(PlaceSnapshot.fromJson(json).extentKm, 137);
+      expect(PlaceSnapshot.fromJson(json).toJson(), json);
+      expect(PlaceSnapshot.fromJson(const {'name': 'Siena'}).extentKm, isNull);
+      expect(const PlaceSnapshot(name: 'Siena').toJson(), {'name': 'Siena'});
+    });
+
     test('copyWith replaces, clears with null and keeps the rest', () {
       const place = PlaceSnapshot(
         name: 'Uffizi',
+        extentKm: 3,
         osmId: 'W477279033',
         phone: '+39 055 294883',
         website: 'https://www.uffizi.it',
@@ -71,6 +81,7 @@ void main() {
       expect(changed.website, isNull);
       expect(changed.name, 'Uffizi');
       expect(changed.osmId, 'W477279033');
+      expect(changed.extentKm, 3);
       expect(changed.unknown, {'x': 1});
       expect(changed.toJson().containsKey('website'), isFalse);
     });

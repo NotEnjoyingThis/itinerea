@@ -169,7 +169,7 @@ class _TripList extends StatelessWidget {
                   [
                     when(trip),
                     if (trip.destinations.isNotEmpty)
-                      trip.destinations.join(', '),
+                      trip.destinations.map((place) => place.name).join(', '),
                   ].join(' · '),
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
