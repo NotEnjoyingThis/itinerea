@@ -5,7 +5,7 @@
 
 ## Dove siamo
 
-**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca; il prossimo è il passo 9, la chiusura ([M4 passo per passo](#m4-passo-per-passo)).
+**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca. **Prima del passo 9, la chiusura, si corregge un bug:** l'app può non dire che una modifica non è stata salvata ([M4 passo per passo](#m4-passo-per-passo)).
 
 Con M3 l'app pianifica un viaggio senza mappa: viaggi e giorni, tappe trovate con la ricerca dei luoghi, orari automatici con avvisi, orari fissi, piani A–D delle tappe e la card "Oggi".
 
@@ -48,6 +48,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | 6 | Livelli della mappa e "Aggiungi al giorno…" (F1.7) | **Concluso** il 23/12/2026 (PR n. 39) |
 | 7 | "Apri nel navigatore" (F1.12), con "Naviga" nella card "Oggi" (FL5) e "Naviga fin qui" nel dettaglio di una tappa (S04); telefono, sito e link che si aprono fuori dall'app, anche nella scheda di un luogo sulla mappa (F1.7) | **Concluso** il 23/12/2026 (PR n. 44, e n. 45 con la correzione per OpenStreetMap), con 10 delle 13 prove a mano riuscite sull'emulatore Android; le altre 3 si completano nel passo 9 |
 | 8 | Destinazioni del viaggio scelte con la ricerca (F1.1), in "Nuovo viaggio" e dal menu del viaggio; la prima con una posizione dà un punto di partenza alla ricerca delle tappe (F1.2) | **Concluso** il 24/12/2026 (PR n. 50) |
+| Prima del 9 | **Bug da correggere:** l'app può non dire che una modifica non è stata salvata. L'errore resta dietro "Ripristina" o dietro un foglio aperto, oppure manca (punto aperto del 24/12/2026 in [`DECISIONS.md`](DECISIONS.md)) | Da fare |
 | 9 | Chiusura di M4 | Da fare |
 
 **Che cosa comprende il passo 9:**
