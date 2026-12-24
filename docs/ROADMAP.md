@@ -5,7 +5,7 @@
 
 ## Dove siamo
 
-**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca. **Prima del passo 9, la chiusura, restano da correggere tre bug.** Il principale: lo stesso luogo in due tappe può mostrare orari vecchi come appena aggiornati ([M4 passo per passo](#m4-passo-per-passo)).
+**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca. **Prima del passo 9, la chiusura, restano da correggere quattro bug.** Il principale: lo stesso luogo in due tappe può mostrare orari vecchi come appena aggiornati ([M4 passo per passo](#m4-passo-per-passo)).
 
 Con M3 l'app pianifica un viaggio senza mappa: viaggi e giorni, tappe trovate con la ricerca dei luoghi, orari automatici con avvisi, orari fissi, piani A–D delle tappe e la card "Oggi".
 
@@ -50,7 +50,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | 8 | Destinazioni del viaggio scelte con la ricerca (F1.1), in "Nuovo viaggio" e dal menu del viaggio; la prima con una posizione dà un punto di partenza alla ricerca delle tappe (F1.2) | **Concluso** il 24/12/2026 (PR n. 50) |
 | Prima del 9 | **Bug:** l'app poteva non dire che una modifica non era stata salvata, e perdere ciò che l'utente aveva scritto. Ora l'errore si vede subito e il testo resta (PRD 9.5) | **Corretto** il 24/12/2026 |
 | Prima del 9 | **Bug da correggere:** se lo stesso luogo è in due tappe e si aggiornano gli orari da una, l'altra tiene quelli vecchi ma dice che sono aggiornati oggi (punto aperto del 24/12/2026 in [`DECISIONS.md`](DECISIONS.md)) | Da fare |
-| Prima del 9 | **Altri due bug, nella stessa chat, un commit ciascuno:** un sito salvato oltre 500 caratteri si taglia quando lo si modifica; dopo la ricerca di una destinazione le frecce della tastiera possono agire sulla pagina coperta ([`DECISIONS.md`](DECISIONS.md), 24/12/2026) | Da fare |
+| Prima del 9 | **Altri tre bug, nella stessa chat, un commit ciascuno:** un sito salvato oltre 500 caratteri si taglia quando lo si modifica; dopo la ricerca di una destinazione le frecce della tastiera possono agire sulla pagina coperta; una tratta può dire "0 m di sterrato" ([`DECISIONS.md`](DECISIONS.md), 24/12/2026) | Da fare |
 | 9 | Chiusura di M4 | Da fare |
 
 **Che cosa comprende il passo 9:**
@@ -153,6 +153,7 @@ L'elenco completo, con il motivo di ognuna, è nei **punti aperti** di [`DECISIO
 | M6 (F1.13) | Con i backup di Itinerea pronti, valutare se riammettere il passaggio diretto dei dati tra telefoni Android, con un nuovo ID del dispositivo (PRD 4.3) |
 | M6 (F1.15) | Quando le impostazioni si salvano, valutare se ricordare i livelli della mappa accesi |
 | Beta (M6), **passo 1 di M6** | Nuovo servizio per la ricerca delle tappe e modo di cambiare servizio senza aggiornare l'app (R17, R18): **senza, la beta non esce**. Prima, la risposta di Transitous (testo pronto in DECISIONS, lo invia l'utente) |
+| M6 (F1.13) | Rivedere le pagine che aspettano la fine di un salvataggio: se non finisse mai, resterebbero bloccate |
 | M6 (F1.13) | Decidere se basta che, tra due modifiche offline delle destinazioni, vinca l'ultima |
 | Beta (M6) | Email di contatto pubblica del progetto; avviso su GitHub Discussions di Valhalla; chiedere a OpenFreeMap se un'app può tenere le tile già viste (30 giorni, 100 MB; il testo è pronto in PRD 5.6); misurare la mappa su un PC Linux con scheda grafica (un tester lancia la misura automatica del prototipo 1); quando la CI compila la release, controllare anche su quell'APK che il backup di Android sia spento |
 | 1.0 (M7) | Contatto privato per il codice di condotta |
