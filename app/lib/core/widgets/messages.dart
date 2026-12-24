@@ -71,9 +71,9 @@ class Messages {
     try {
       await change();
       return true;
-    } on EntityGoneError {
-      rethrow;
     } on Object catch (error, stack) {
+      // Of a stop deleted meanwhile there is nothing left to save.
+      if (error is EntityGoneError && used == null) return true;
       reportMistake(error, stack);
       _offer ??= used;
       _sayOf((l10n) => l10n.changeError);
@@ -222,16 +222,7 @@ class Messages {
   /// it, or says that it is lost.
   Future<void> closed(OpenField field) async {
     _fields.remove(field);
-    if (!await _saveField(field)) _sayOf((l10n) => l10n.textNotSaved);
-  }
-
-  Future<bool> _saveField(OpenField field) async {
-    try {
-      return await field.save();
-    } on EntityGoneError {
-      // Its stop was deleted, with the day for example: the text goes too.
-      return true;
-    }
+    if (!await field.save()) _sayOf((l10n) => l10n.textNotSaved);
   }
 
   Iterable<OpenField> _fieldsOf(Object? of) =>
@@ -241,7 +232,7 @@ class Messages {
   /// something; false if one cannot be.
   Future<bool> saveFields({Object? of}) async {
     final saved = await Future.wait([
-      for (final field in _fieldsOf(of)) _saveField(field),
+      for (final field in _fieldsOf(of)) field.save(),
     ]);
     return !saved.contains(false);
   }

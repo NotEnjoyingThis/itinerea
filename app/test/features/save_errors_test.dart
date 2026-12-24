@@ -924,6 +924,40 @@ void main() {
     });
   });
 
+  group('a stop deleted while the disk is slow', () {
+    testWidgets('closes the search of its place', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await openStop(tester, 0);
+      final answer = disk.answer = Completer<void>();
+      await tapKey(tester, 'stopDelete');
+      await tapKey(tester, 'stopFindPlace');
+      answer.complete();
+      await tester.pumpAndSettle();
+
+      await tapKey(tester, 'placeSuggestion-0');
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('newStopName')), findsNothing);
+      expect(await names(), ['Duomo', 'Pitti']);
+    });
+
+    testWidgets('is not back in the list if it is dragged', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      final answer = disk.answer = Completer<void>();
+      await deleteStop(tester, 'Pitti');
+      await drag(tester, 'drag-${slots[2].value}', const Offset(0, -80));
+      answer.complete();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(await names(), ['Uffizi', 'Duomo']);
+      expect(shows('stop-${slots[2].value}'), isFalse);
+      expect(messages(tester), ['"Pitti" deleted']);
+    });
+  });
+
   group('the screen shows what is saved:', () {
     for (final (how, leave, comeBack) in <_Leave>[
       (
@@ -1113,6 +1147,25 @@ void main() {
         await tester.enterText(find.byKey(const Key('legHours')), '');
 
         await tapKey(tester, 'legMode-bus');
+        expect(textOf(tester, 'legMinutes'), isEmpty);
+        await tapKey(tester, 'closeLegDetail');
+
+        expect((await firstLeg()).durationMin, isNull);
+      });
+
+      testWidgets('so also after minutes that came back by themselves, on '
+          '$device', (tester) async {
+        await createTrip();
+        await enterDuration();
+        await openTrip(tester, size: size);
+        await tapKey(tester, legKey(0, 1));
+        await tapKey(tester, 'legMode-bus');
+        await touch(tester, 'legMinutes');
+        await tester.enterText(find.byKey(const Key('legMinutes')), '20');
+
+        await tapMessage(tester, 'Restore');
+        expect((await firstLeg()).durationMin, 20);
+        await tapKey(tester, 'legMode-tram');
         expect(textOf(tester, 'legMinutes'), isEmpty);
         await tapKey(tester, 'closeLegDetail');
 

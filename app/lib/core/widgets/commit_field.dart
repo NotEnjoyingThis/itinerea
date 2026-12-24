@@ -116,6 +116,7 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
     if (same || listEquals(_texts, _settled)) _show(stored);
     _sent = null;
     if (_holds(stored)) {
+      _settled = _texts;
       problem = null;
       notSaved = false;
     }
