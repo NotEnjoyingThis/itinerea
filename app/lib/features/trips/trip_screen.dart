@@ -81,6 +81,8 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   // Stops added from the map.
   final _addedOnMap = <EntityId>{};
   final _layersMenu = MenuController();
+  // Until it is known whether the trip closes.
+  bool _leaving = false;
 
   EntityId get _tripId => widget.tripId;
 
@@ -125,10 +127,15 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   }
 
   Future<void> _leaveTrip() async {
+    if (_leaving) return;
+    final page = ModalRoute.of(context)!;
     final navigator = Navigator.of(context);
-    if (!await _leaveDetails() || !mounted) return;
-    closeAbove(context);
-    navigator.pop();
+    setState(() => _leaving = true);
+    try {
+      if (await _leaveDetails() && page.isCurrent) navigator.pop();
+    } finally {
+      if (mounted) setState(() => _leaving = false);
+    }
   }
 
   /// Adds [place] to the day open or, with [askDay], to another one. Its
@@ -561,20 +568,23 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     );
     final placeOpen = _openPlace != null && (wide || _mapShown);
     final detailsOpen = wide && panel != null;
-    return PopScope(
-      canPop: !placeOpen && !detailsOpen,
-      onPopInvokedWithResult: (popped, _) {
-        // The list of the layers, if open, closes by itself, and alone.
-        if (popped || _layersMenu.isOpen) return;
-        unawaited(placeOpen ? _closeDetails() : _leaveTrip());
-      },
-      child: CallbackShortcuts(
-        bindings: {
-          if (_openPlace != null || detailsOpen)
-            const SingleActivator(LogicalKeyboardKey.escape): _closeDetails,
+    return BusyPage(
+      busy: _leaving,
+      child: PopScope(
+        canPop: !placeOpen && !detailsOpen,
+        onPopInvokedWithResult: (popped, _) {
+          // The list of the layers, if open, closes by itself, and alone.
+          if (popped || _layersMenu.isOpen) return;
+          unawaited(placeOpen ? _closeDetails() : _leaveTrip());
         },
-        // Esc works also when nothing has the focus.
-        child: FocusScope(autofocus: true, child: screen),
+        child: CallbackShortcuts(
+          bindings: {
+            if (_openPlace != null || detailsOpen)
+              const SingleActivator(LogicalKeyboardKey.escape): _closeDetails,
+          },
+          // Esc works also when nothing has the focus.
+          child: FocusScope(autofocus: true, child: screen),
+        ),
       ),
     );
   }

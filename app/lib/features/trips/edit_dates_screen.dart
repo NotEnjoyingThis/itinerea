@@ -93,7 +93,6 @@ class _EditDatesScreenState extends ConsumerState<EditDatesScreen> {
         ProviderScope.containerOf(context, listen: false),
         widget.tripId,
       );
-      closeAbove(context);
       navigator.pop();
     } on Exception {
       if (!mounted) return;
@@ -113,35 +112,37 @@ class _EditDatesScreenState extends ConsumerState<EditDatesScreen> {
             ? null
             : TripDates.of(start: trip.startDate, dayCount: trip.dayCount));
 
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.tripEditDates)),
-      body: SafeArea(
-        child: dates == null
-            ? const Center(child: CircularProgressIndicator())
-            : Align(
-                alignment: Alignment.topCenter,
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.all(margin),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 520),
-                    child: TripDatesEditor(
-                      value: dates,
-                      showProblems: _tried,
-                      onChanged: (value) => setState(() => _dates = value),
+    return BusyPage(
+      busy: _saving,
+      child: Scaffold(
+        appBar: AppBar(title: Text(l10n.tripEditDates)),
+        body: SafeArea(
+          child: dates == null
+              ? const Center(child: CircularProgressIndicator())
+              : Align(
+                  alignment: Alignment.topCenter,
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.all(margin),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: TripDatesEditor(
+                        value: dates,
+                        showProblems: _tried,
+                        onChanged: (value) => setState(() => _dates = value),
+                      ),
                     ),
                   ),
                 ),
-              ),
-      ),
-      bottomNavigationBar: BottomButtons(
-        saving: _saving,
-        child: Align(
-          alignment: Alignment.centerRight,
-          heightFactor: 1,
-          child: FilledButton(
-            key: const Key('datesSave'),
-            onPressed: _saving || dates == null ? null : () => _save(dates),
-            child: Text(l10n.actionSave),
+        ),
+        bottomNavigationBar: BottomButtons(
+          child: Align(
+            alignment: Alignment.centerRight,
+            heightFactor: 1,
+            child: FilledButton(
+              key: const Key('datesSave'),
+              onPressed: _saving || dates == null ? null : () => _save(dates),
+              child: Text(l10n.actionSave),
+            ),
           ),
         ),
       ),

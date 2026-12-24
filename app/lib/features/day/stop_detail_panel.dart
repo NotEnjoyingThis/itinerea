@@ -802,7 +802,8 @@ class _CommitFieldState extends CommitFieldState<_CommitField, String> {
       (widget.tidy(texts.single), widget.validate?.call(texts.single));
 
   @override
-  Future<bool> send(String value) => widget.onCommit(value);
+  // As written: the limits of what is saved are on that.
+  Future<bool> send(String value) => widget.onCommit(boxes.single.text.text);
 
   @override
   bool get clears => widget.clears;

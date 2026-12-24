@@ -244,10 +244,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     }
     container.invalidate(dayLegsProvider(widget.dayId));
     if (!mounted) return;
-    if (problem == null) {
-      closeAbove(context);
-      return navigator.pop(plan);
-    }
+    if (problem == null) return navigator.pop(plan);
     setState(() {
       _saving = false;
       _notSaved = SaveProblem(problem!);
@@ -486,38 +483,41 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
       // With large text on a small screen the buttons alone would fill it.
       pinned: (compact ? panelHeight : height) >= textScale * 240,
     );
-    return PopScope<void>(
-      canPop: !_edit.changed && !_saving,
-      onPopInvokedWithResult: (popped, _) {
-        if (!popped) unawaited(_askToLeave());
-      },
-      child: CallbackShortcuts(
-        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _escape},
-        // Esc works also when nothing has the focus.
-        child: FocusScope(
-          autofocus: true,
-          // The messages of the app wait: "Restore" would cover "Save", or
-          // the credits of the map.
-          child: ScaffoldMessenger(
-            child: Scaffold(
-              body: SafeArea(
-                child: compact
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: map),
-                          const Divider(height: 1),
-                          SizedBox(height: panelHeight, child: panel),
-                        ],
-                      )
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(width: _panelWidth, child: panel),
-                          const VerticalDivider(width: 1),
-                          Expanded(child: map),
-                        ],
-                      ),
+    return BusyPage(
+      busy: _saving,
+      child: PopScope<void>(
+        canPop: !_edit.changed,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) unawaited(_askToLeave());
+        },
+        child: CallbackShortcuts(
+          bindings: {const SingleActivator(LogicalKeyboardKey.escape): _escape},
+          // Esc works also when nothing has the focus.
+          child: FocusScope(
+            autofocus: true,
+            // The messages of the app wait: "Restore" would cover "Save", or
+            // the credits of the map.
+            child: ScaffoldMessenger(
+              child: Scaffold(
+                body: SafeArea(
+                  child: compact
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: map),
+                            const Divider(height: 1),
+                            SizedBox(height: panelHeight, child: panel),
+                          ],
+                        )
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(width: _panelWidth, child: panel),
+                            const VerticalDivider(width: 1),
+                            Expanded(child: map),
+                          ],
+                        ),
+                ),
               ),
             ),
           ),

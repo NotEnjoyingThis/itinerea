@@ -342,11 +342,32 @@ class NotSaved extends StatelessWidget {
   }
 }
 
-/// Closes what was opened over the page of [context] while it was busy, such
-/// as a calendar: what closes next must be the page.
-void closeAbove(BuildContext context) {
-  final page = ModalRoute.of(context);
-  Navigator.of(context).popUntil((route) => route == page || route.isFirst);
+/// A page that, while [busy] saving, waits to know whether it closes: "back"
+/// does not close it, and it takes no touch and no key. What would open over
+/// it, or change in it, would be lost when it closes.
+class BusyPage extends StatelessWidget {
+  /// Creates the page around [child].
+  const BusyPage({required this.busy, required this.child, super.key});
+
+  /// Whether it is waiting.
+  final bool busy;
+
+  /// The page.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !busy,
+    child: Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      // The cursor stays where it is: the user may go on writing.
+      onKeyEvent: (_, _) =>
+          busy ? KeyEventResult.handled : KeyEventResult.ignored,
+      child: AbsorbPointer(absorbing: busy, child: child),
+    ),
+  );
 }
 
 /// The room to leave at the end of what scrolls, as tall as a message with its
@@ -358,11 +379,7 @@ double messageRoom(BuildContext context) =>
 /// show above them.
 class BottomButtons extends StatelessWidget {
   /// Creates the bar around [child].
-  const BottomButtons({required this.saving, required this.child, super.key});
-
-  /// True while what is on the page is being saved: the page stays until it
-  /// knows, and closes by itself once it is.
-  final bool saving;
+  const BottomButtons({required this.child, super.key});
 
   /// The buttons.
   final Widget child;
@@ -383,7 +400,7 @@ class BottomButtons extends StatelessWidget {
               horizontal: WindowSize.of(context).margin,
               vertical: 12,
             ),
-            child: PopScope(canPop: !saving, child: child),
+            child: child,
           ),
         ],
       ),

@@ -39,6 +39,9 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
   /// True if what is written could not be saved.
   bool notSaved = false;
 
+  // The texts shown last, or saved: others are of the user, to be kept.
+  late List<String> _settled;
+
   // What was sent to be saved last, until it comes back with the widget:
   // "done" on the keyboard and the loss of focus that follows it must not
   // save it twice.
@@ -62,8 +65,10 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
   /// Whether the field empties itself for another text, once one is saved.
   bool get clears => false;
 
+  List<String> get _texts => [for (final box in boxes) box.text.text];
+
   (T, String?) _read() {
-    final texts = [for (final box in boxes) box.text.text];
+    final texts = _texts;
     final stored = storedIn(widget);
     // What is saved is never a mistake of the user, who wrote nothing.
     return listEquals(texts, textsOf(stored)) ? (stored, null) : read(texts);
@@ -75,7 +80,8 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
   }
 
   void _show(T value) {
-    for (final (index, text) in textsOf(value).indexed) {
+    _settled = textsOf(value);
+    for (final (index, text) in _settled.indexed) {
       final box = boxes[index].text;
       // The same text again would lose the cursor.
       if (box.text != text) box.text = text;
@@ -85,6 +91,7 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
   @override
   void initState() {
     super.initState();
+    _settled = textsOf(storedIn(widget));
     _messages = ref.read(messagesProvider)..open(this);
   }
 
@@ -99,12 +106,12 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
     final back =
         sent != null && !sent.running && !identical(source, sent.source);
     if (stored == before && !back) return;
-    // An earlier text: the last one is still being saved.
-    if (sent != null && sent.running && sent.value != stored) return;
+    // Not yet: it is read again once the last text is saved.
+    if (sent != null && sent.running) return;
     // A change that arrived from elsewhere (another plan, an undo) shows up,
     // unless the user wrote what is not saved. Also with the cursor here:
     // otherwise the old value would be saved again when the field is left.
-    if (_holds(sent == null ? before : sent.value)) _show(stored);
+    if (listEquals(_texts, _settled)) _show(stored);
     _sent = null;
     if (_holds(stored)) {
       problem = null;
@@ -144,15 +151,22 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
     });
     if (problem != null) return false;
     final last = _sent;
-    if (last != null && last.value == value) return last.saved;
+    final texts = _texts;
+    if (last != null && last.value == value) {
+      final saved = await last.saved;
+      if (saved) _settled = texts;
+      return saved;
+    }
     // While another text is being saved, the saved one is new: the last one
     // written wins.
     if (last == null && value == storedIn(widget)) {
+      _settled = texts;
       _redraw(() => notSaved = false);
       return true;
     }
     final sent = _sent = _Sent(value, send(value));
     final saved = await sent.saved;
+    if (saved) _settled = texts;
     // The field has gone, or a later text decides.
     if (!mounted || sent != _sent) return saved;
     sent

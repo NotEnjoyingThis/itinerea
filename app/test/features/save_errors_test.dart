@@ -1397,6 +1397,117 @@ void main() {
       await tapKey(tester, 'closeStopDetail');
       expect((await names())[1], 'Duomo');
     });
+
+    testWidgets('also the text of before, not saved after another was', (
+      tester,
+    ) async {
+      await createTrip();
+      await openTrip(tester);
+      await openStop(tester, 1);
+      final first = disk.answer = Completer<void>();
+      await enter(tester, 'stopName', 'Battistero');
+      await enter(tester, 'stopName', 'Duomo');
+      final second = disk.answer = Completer<void>();
+
+      first.complete();
+      await tester.pumpAndSettle();
+      second.completeError(diskFull);
+      await tester.pumpAndSettle();
+
+      expect((await names())[1], 'Battistero');
+      expect(textOf(tester, 'stopName'), 'Duomo');
+      expect(find.text(_notSaved), findsOneWidget);
+    });
+
+    testWidgets('also if the text saved first is read again meanwhile', (
+      tester,
+    ) async {
+      await createTrip();
+      await openTrip(tester);
+      await openStop(tester, 1);
+      final first = disk.answer = Completer<void>();
+      await enter(tester, 'stopName', 'Battistero');
+      await touch(tester, 'stopName');
+      first.complete();
+      // It is being read again, and is not shown yet.
+      await tester.pump();
+      final second = disk.answer = Completer<void>();
+      tester.testTextInput.enterText('Museo');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      second.completeError(diskFull);
+      await tester.pumpAndSettle();
+
+      expect((await names())[1], 'Battistero');
+      expect(textOf(tester, 'stopName'), 'Museo');
+      expect(find.text(_notSaved), findsOneWidget);
+    });
+
+    testWidgets('but the value saved, written in another way, does not stay '
+        'for another plan', (tester) async {
+      await createTrip();
+      await addPlan(1, 'Museo');
+      await openTrip(tester);
+      await openStop(tester, 1);
+      await enter(tester, 'stopName', 'Duomo ');
+
+      await tapKey(tester, 'stopPlans');
+      await tapKey(tester, 'plan-b');
+
+      expect(textOf(tester, 'stopName'), 'Museo');
+      await tapKey(tester, 'closeStopDetail');
+      expect(await planNames(1), ['Duomo', 'Museo']);
+    });
+
+    testWidgets('nor does the value being saved', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await openStop(tester, 1);
+      final answer = disk.answer = Completer<void>();
+      await enter(tester, 'stopName', 'Battistero');
+      await enter(tester, 'stopName', 'Battistero ');
+
+      answer.complete();
+      await tester.pumpAndSettle();
+
+      expect(textOf(tester, 'stopName'), 'Battistero');
+    });
+
+    for (final (field, sent, writing) in [
+      ('stopName', 'Battistero', 'Battistero '),
+      ('stopCost', '25', '25.0'),
+    ]) {
+      testWidgets('and what is being written is not touched: $field', (
+        tester,
+      ) async {
+        await createTrip();
+        await openTrip(tester);
+        await openStop(tester, 1);
+        final answer = disk.answer = Completer<void>();
+        await enter(tester, field, sent);
+        await touch(tester, field);
+        await tester.enterText(find.byKey(Key(field)), writing);
+
+        answer.complete();
+        await tester.pumpAndSettle();
+
+        expect(textOf(tester, field), writing);
+        await expectNothingToSave(tester);
+      });
+    }
+
+    testWidgets('nor a long website, written without https', (tester) async {
+      await createTrip([('Uffizi', null), ('Duomo', _duomo)]);
+      await openTrip(tester);
+      await openStop(tester, 1);
+      final site = 'www.duomo.it/'.padRight(500, 'a');
+
+      await enter(tester, 'stopWebsite', site);
+
+      expect((await stored())[1].place!.website, 'https://$site');
+      await expectNothingToSave(tester);
+    });
   });
 
   group('details with a field not saved', () {
@@ -2016,8 +2127,25 @@ void main() {
     });
   }
 
-  group('a page closes once it is saved, also under', () {
-    testWidgets('a calendar: the dates of a trip', (tester) async {
+  group('a page takes no touch and no key while it saves:', () {
+    /// The button [key], then the keyboard, do not open [what].
+    Future<void> expectClosed(
+      WidgetTester tester,
+      String key,
+      Finder what,
+    ) async {
+      await tester.tap(find.byKey(Key(key)), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(what, findsNothing);
+      for (var i = 0; i < 8; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(what, findsNothing);
+      }
+    }
+
+    testWidgets('the dates of a trip', (tester) async {
       await createTrip();
       final trips = TripRepository(await EntityStore.open(database));
       await trips.changeDates(
@@ -2029,18 +2157,17 @@ void main() {
       await openMenu(tester, 'tripEditDates');
       final answer = disk.answer = Completer<void>();
       await tapKey(tester, 'datesSave');
-      await tapKey(tester, 'tripEndDate');
-      expect(find.byType(DatePickerDialog), findsOneWidget);
+
+      await expectClosed(tester, 'tripEndDate', find.byType(DatePickerDialog));
+      expect(shows('tripEndDate'), isTrue);
 
       answer.complete();
       await tester.pumpAndSettle();
-
-      expect(find.byType(DatePickerDialog), findsNothing);
-      expect(find.byKey(const Key('datesSave')), findsNothing);
+      expect(shows('datesSave'), isFalse);
       expect(find.byType(TripScreen), findsOneWidget);
     });
 
-    testWidgets('the time zones: a new trip', (tester) async {
+    testWidgets('a new trip', (tester) async {
       await createTrip();
       await openTrip(tester);
       await tester.pageBack();
@@ -2053,22 +2180,29 @@ void main() {
       await tapKey(tester, 'newTripNext');
       final answer = disk.answer = Completer<void>();
       await tapKey(tester, 'newTripCreate');
-      await tapKey(tester, 'changeTimezone');
-      expect(find.byType(TimezonePickerScreen), findsOneWidget);
+
+      await expectClosed(
+        tester,
+        'changeTimezone',
+        find.byType(TimezonePickerScreen),
+      );
 
       answer.complete();
       await tester.pumpAndSettle();
-
       expect(find.byType(TripScreen), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(touchable('newTrip'), isTrue);
     });
 
-    for (final full in [false, true]) {
-      testWidgets('a sheet: the trip${full ? ', after "Leave"' : ''}', (
-        tester,
-      ) async {
+    for (final (how, full, answered) in [
+      ('', false, null),
+      (', then "Leave"', true, 'editRouteLeave'),
+      (', then "Keep editing"', true, 'editRouteStay'),
+    ]) {
+      testWidgets('a trip that is left$how', (tester) async {
+        final stays = answered == 'editRouteStay';
+        final sheet = find.byKey(const Key('newStopName'));
         await createTrip();
         await openTrip(tester, size: _desktop);
         await openStop(tester, 1);
@@ -2076,16 +2210,23 @@ void main() {
         final answer = disk.answer = Completer<void>();
         await tester.pageBack();
         await tester.pumpAndSettle();
-        await tapKey(tester, 'addStop');
-        expect(shows('newStopName'), isTrue);
+
+        await expectClosed(tester, 'addStop', sheet);
+        // "Back" again changes nothing.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await expectClosed(tester, 'addStop', sheet);
 
         full ? answer.completeError(diskFull) : answer.complete();
         await tester.pumpAndSettle();
-        if (full) await tapKey(tester, 'editRouteLeave');
+        if (answered != null) await tapKey(tester, answered);
 
-        expect(shows('newStopName'), isFalse);
-        expect(find.byType(TripScreen), findsNothing);
-        expect(touchable('newTrip'), isTrue);
+        expect(find.byType(TripScreen), stays ? findsOneWidget : findsNothing);
+        expect(touchable('newTrip'), !stays);
+        if (!stays) return;
+        expect(textOf(tester, 'stopName'), 'Battistero');
+        await tapKey(tester, 'addStop');
+        expect(shows('newStopName'), isTrue);
       });
     }
   });

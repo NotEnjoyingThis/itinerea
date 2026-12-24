@@ -260,23 +260,27 @@ void main() {
     await openEditor(tester);
   }
 
-  testWidgets('closes once it is saved, also under the menu of a waypoint', (
-    tester,
-  ) async {
+  testWidgets('takes no touch while it saves, then closes', (tester) async {
     await openSaved(tester, waypoints: [_greve]);
     await _drag(tester, _handle(0), const Offset(80, 0));
     routing.answer(50);
     await _settle(tester);
+    final waypoints = _waypoints(tester);
     final answer = disk.answer = Completer<void>();
     await _tap(tester, 'editRouteSave');
-    await tester.tap(_waypoint(0));
+
+    await tester.tap(_waypoint(0), warnIfMissed: false);
     await _settle(tester);
-    expect(find.byKey(const Key('editRouteRemoveWaypoint')), findsOneWidget);
+    expect(find.byKey(const Key('editRouteRemoveWaypoint')), findsNothing);
+    await tester.tap(
+      find.byKey(const Key('editRouteUndo')),
+      warnIfMissed: false,
+    );
+    await _settle(tester);
+    expect(_waypoints(tester), waypoints);
 
     answer.complete();
     await _settle(tester);
-
-    expect(find.byKey(const Key('editRouteRemoveWaypoint')), findsNothing);
     expect(_screen, findsNothing);
     expect(find.byType(TripScreen), findsOneWidget);
   });
