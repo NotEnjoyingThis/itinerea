@@ -943,7 +943,7 @@ void main() {
     });
 
     testWidgets('has nothing more to undo', (tester) async {
-      await createTrip();
+      await createTrip([('Duomo', _duomo)]);
       await openHotel(tester, _phone);
       await tapKey(tester, 'placeAdd');
       final added = (await stored()).last.slotId;
