@@ -494,7 +494,11 @@ void main() {
       await reach(tester, leg);
       await tester.tap(leg);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const Key('legRoutePreferences')));
+      // At the bottom: at the top it would cut the button above it.
+      await Scrollable.ensureVisible(
+        tester.element(find.byKey(const Key('legRoutePreferences'))),
+        alignment: 1,
+      );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('routePreferencesUseTrip')), findsOneWidget);
     },

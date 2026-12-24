@@ -141,6 +141,27 @@ void main() {
         place: at == null ? null : PlaceSnapshot(name: name, coordinates: at),
       );
 
+  /// Adds an alternative of the first leg for each of [modes].
+  Future<void> addLegPlans(List<LegMode> modes) async {
+    for (final mode in modes) {
+      await (await legs()).addPlan(
+        tripId: trip,
+        dayId: days[0],
+        leg: await firstLeg(),
+        mode: mode,
+      );
+    }
+  }
+
+  /// The first leg takes 20 minutes on foot, entered by hand.
+  Future<void> enterDuration() async => (await legs()).setDuration(
+    tripId: trip,
+    dayId: days[0],
+    leg: await firstLeg(),
+    mode: LegMode.walk,
+    minutes: 20,
+  );
+
   Future<void> openTrip(
     WidgetTester tester, {
     Size size = _phone,
@@ -233,6 +254,11 @@ void main() {
     await tapKey(tester, 'menuDeleteStop');
   }
 
+  Future<void> openMenu(WidgetTester tester, String entry) async {
+    await tapKey(tester, 'tripMenu');
+    await tapKey(tester, entry);
+  }
+
   /// What is inside the widget with [key].
   Finder inside(String key, Finder what) =>
       find.descendant(of: find.byKey(Key(key)), matching: what);
@@ -310,6 +336,36 @@ void main() {
           '1 h',
         );
       });
+
+      testWidgets('in the details of a leg on $device', (tester) async {
+        await createTrip();
+        await enterDuration();
+        await openTrip(tester, size: size);
+        await tapKey(tester, legKey(0, 1));
+        await tapKey(tester, 'legMode-bus');
+        await breakDisk(database);
+
+        await tapKey(tester, 'legMode-train');
+
+        await expectError(tester, then: ['Duration entered by hand removed']);
+        expect((await firstLeg()).chosenMode, LegMode.bus);
+      });
+
+      testWidgets('with the alternatives of a leg on $device', (tester) async {
+        await createTrip();
+        await addLegPlans([LegMode.bus, LegMode.taxi]);
+        await openTrip(tester, size: size);
+        final plans = legKey(0, 1).replaceFirst('leg', 'legPlans');
+        await tapKey(tester, plans);
+        await tapKey(tester, 'removePlan-c');
+        await breakDisk(database);
+
+        await tapKey(tester, plans);
+        await tapKey(tester, 'plan-b');
+
+        await expectError(tester, then: ['Plan C removed']);
+        expect((await firstLeg()).plan, Plan.a);
+      });
     }
 
     for (final (what, button) in [
@@ -349,6 +405,54 @@ void main() {
       await enter(tester, 'stopName', 'Battistero');
       expect(inside('stopName', find.text(_notSaved)), findsOneWidget);
       expect(announced(_notSaved), 1);
+    });
+  });
+
+  group('in a sheet, until a change is saved, the error is a line', () {
+    testWidgets('in the route preferences', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await openMenu(tester, 'tripRoutePreferences');
+      bool avoided() => tester
+          .widget<SwitchListTile>(find.byKey(const Key('tripAvoidHighways')))
+          .value;
+      await breakDisk(database);
+
+      await tapKey(tester, 'tripAvoidHighways');
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+
+      expect(find.text(_error).hitTestable(), findsOneWidget);
+      expect(announced(_error), 1);
+      expect(avoided(), isFalse);
+      await repairDisk(database);
+      await tapKey(tester, 'tripAvoidHighways');
+      expect(find.text(_error), findsNothing);
+      expect(avoided(), isTrue);
+    });
+
+    testWidgets('among the means of an alternative, added once', (
+      tester,
+    ) async {
+      await createTrip();
+      await openTrip(tester);
+      await tapKey(tester, legKey(0, 1));
+      await tapKey(tester, 'legPlans');
+      await tapKey(tester, 'addPlan');
+      await breakDisk(database);
+
+      await tapKey(tester, 'newPlanMode-car');
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+
+      expect(find.text(_error).hitTestable(), findsOneWidget);
+      expect(announced(_error), 1);
+      await repairDisk(database);
+      await tester.tap(find.byKey(const Key('newPlanMode-car')));
+      await tester.tap(find.byKey(const Key('newPlanMode-car')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('newPlanMode-car')), findsNothing);
+      expect((await firstLeg()).alternatives, hasLength(1));
     });
   });
 
@@ -400,7 +504,35 @@ void main() {
       );
     });
 
+    testWidgets('an alternative of a leg', (tester) async {
+      await createTrip();
+      await addLegPlans([LegMode.bus]);
+      await openTrip(tester);
+      await tapKey(tester, legKey(0, 1).replaceFirst('leg', 'legPlans'));
+      await tapKey(tester, 'removePlan-b');
+
+      await expectSecondTry(
+        tester,
+        done: 'Plan B removed',
+        back: () async => (await firstLeg()).alternatives.isNotEmpty,
+      );
+    });
+
     for (final (device, size) in _devices) {
+      testWidgets('the means of a leg on $device', (tester) async {
+        await createTrip();
+        await enterDuration();
+        await openTrip(tester, size: size);
+        await tapKey(tester, legKey(0, 1));
+        await tapKey(tester, 'legMode-bus');
+
+        await expectSecondTry(
+          tester,
+          done: 'Duration entered by hand removed',
+          back: () async => (await firstLeg()).durationMin == 20,
+        );
+      });
+
       testWidgets('"Undo" of a place of the map on $device', (tester) async {
         await createTrip([('Duomo', _duomo)]);
         await openHotel(tester, size);
@@ -662,6 +794,23 @@ void main() {
         expect(await planNames(1), ['Duomo', 'Museo']);
       });
 
+      testWidgets('that another means has no minutes, on $device', (
+        tester,
+      ) async {
+        await createTrip();
+        await enterDuration();
+        await openTrip(tester, size: size);
+        await tapKey(tester, legKey(0, 1));
+        await touch(tester, 'legMinutes');
+
+        await tapKey(tester, 'legMode-bus');
+        expect(textOf(tester, 'legMinutes'), isEmpty);
+        await tapKey(tester, 'closeLegDetail');
+
+        expect(find.byType(LegPanel), findsNothing);
+        expect((await firstLeg()).durationMin, isNull);
+      });
+
       testWidgets('the hours that arrive from OpenStreetMap, on $device', (
         tester,
       ) async {
@@ -711,6 +860,24 @@ void main() {
         await scrollToEnd(tester, 'stopDelete');
 
         expect(touchable('stopDelete'), isTrue);
+      });
+
+      testWidgets('the minutes of a leg, just written, on $device', (
+        tester,
+      ) async {
+        await createTrip();
+        await openTrip(tester, size: size);
+        await tapKey(tester, legKey(0, 1));
+        // A means with a timetable.
+        await tapKey(tester, 'legMode-bus');
+        await breakDisk(database);
+
+        await enter(tester, 'legMinutes', '25');
+
+        expect(messages(tester), [_error]);
+        await scrollToEnd(tester, 'legMinutes');
+        expect(touchable('legMinutes'), isTrue);
+        expect(touchable('legDeparture'), isTrue);
       });
     }
   });
@@ -771,6 +938,23 @@ void main() {
         await again(tester, 'stopName');
         expect(mark, findsNothing);
         expect(await names(), ['Uffizi', 'Battistero', 'Pitti']);
+      });
+
+      testWidgets('$how: the minutes of a leg', (tester) async {
+        await createTrip();
+        await openTrip(tester);
+        await tapKey(tester, legKey(0, 1));
+        await breakDisk(database);
+
+        await enter(tester, 'legMinutes', '25');
+        expect(textOf(tester, 'legMinutes'), '25');
+        expect(inside('legDuration', find.text(_notSaved)), findsOneWidget);
+        await expectError(tester);
+
+        await repairDisk(database);
+        await again(tester, 'legMinutes');
+        expect(find.text(_notSaved), findsNothing);
+        expect((await firstLeg()).durationMin, 25);
       });
     }
 

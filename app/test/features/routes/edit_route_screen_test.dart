@@ -909,6 +909,167 @@ void main() {
     });
   });
 
+  group('what could not be saved', () {
+    const error = 'The change could not be saved. Try again.';
+    final save = find.byKey(const Key('editRouteSave'));
+
+    /// [text] is read in the panel, without scrolling and once by a screen
+    /// reader, and nothing is over the map.
+    void expectLine(WidgetTester tester, String text) {
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text(text).hitTestable(), findsOneWidget);
+      expect(announced(text), 1);
+    }
+
+    for (final (device, size) in [
+      ('a phone', _phone),
+      ('a desktop', _desktop),
+    ]) {
+      testWidgets('is said above "Save", not over the map, until something '
+          'changes, on $device', (tester) async {
+        await openSaved(tester, size: size);
+        await _drag(tester, _handle(0), const Offset(60, 0));
+        routing.answer(50);
+        await _settle(tester);
+        await breakDisk(database);
+
+        await _tap(tester, 'editRouteSave');
+        await tester.pump(const Duration(minutes: 1));
+        expectLine(tester, error);
+        expect(
+          tester.getBottomLeft(find.text(error)).dy,
+          lessThanOrEqualTo(tester.getTopLeft(save).dy),
+        );
+
+        await _drag(tester, _waypoint(0), const Offset(0, 30));
+        expect(find.text(error), findsNothing);
+        routing.answer(52);
+        await _settle(tester);
+        await _tap(tester, 'editRouteSave');
+        expectLine(tester, error);
+        await repairDisk(database);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        expect(_screen, findsNothing);
+        expect((await storedLeg()).route!.durationMin, 52);
+      });
+    }
+
+    testWidgets('is said again at every try', (tester) async {
+      await openSaved(tester);
+      await _drag(tester, _handle(0), const Offset(60, 0));
+      routing.answer(50);
+      await _settle(tester);
+      await breakDisk(database);
+      await _tap(tester, 'editRouteSave');
+      final first = tester.getSemantics(find.text(error)).id;
+
+      await _tap(tester, 'editRouteSave');
+
+      // Only what is new is read by itself.
+      expect(tester.getSemantics(find.text(error)).id, isNot(first));
+    });
+
+    testWidgets('is in sight with system text at 200% on a small phone', (
+      tester,
+    ) async {
+      await createTrip();
+      await saveRoute(40);
+      await openTrip(tester, size: const Size(360, 640), textScale: 2);
+      await openEditor(tester);
+      await _drag(tester, _handle(0), const Offset(40, 0));
+      routing.answer(50);
+      await _settle(tester);
+      await breakDisk(database);
+
+      await _tap(tester, 'editRouteSave');
+
+      expectLine(tester, error);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('because the leg changed is said there too', (tester) async {
+      await openSaved(tester);
+      await _drag(tester, _handle(0), const Offset(60, 0));
+      routing.answer(50);
+      await _settle(tester);
+      await (await legs()).setMode(
+        tripId: trip,
+        dayId: day,
+        leg: await storedLeg(),
+        mode: LegMode.bike,
+      );
+
+      await _tap(tester, 'editRouteSave');
+
+      expectLine(
+        tester,
+        'The leg changed meanwhile: the route was not saved. Close and open '
+        'it again.',
+      );
+    });
+  });
+
+  group('with "Restore" on the screen of the trip', () {
+    /// The trip with a saved route, a third stop just deleted and "Restore".
+    Future<void> openDeleted(WidgetTester tester, Size size) async {
+      await createTrip();
+      await saveRoute(40);
+      await StopRepository(await EntityStore.open(database))
+          .addStop(tripId: trip, dayId: day, name: 'Pranzo');
+      await openTrip(tester, size: size);
+      await tester.longPress(find.text('Pranzo'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'menuDeleteStop');
+    }
+
+    final restore = find.text('Restore').hitTestable();
+
+    for (final (device, size) in [
+      ('a phone', _phone),
+      ('a desktop', _desktop),
+    ]) {
+      testWidgets('"Save" stays free, and it comes back on $device', (
+        tester,
+      ) async {
+        await openDeleted(tester, size);
+        expect(restore, findsOneWidget);
+
+        await openEditor(tester);
+        expect(restore, findsNothing);
+        expect(
+          find.byKey(const Key('editRouteSave')).hitTestable(),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('closeEditRoute')));
+        await tester.pumpAndSettle();
+        expect(restore, findsOneWidget);
+      });
+
+      testWidgets('"Saved as plan B" is read at once on $device', (
+        tester,
+      ) async {
+        await openDeleted(tester, size);
+        final leg = await storedLeg();
+        await tapKey(
+          tester,
+          'leg-${leg.from.slotId.value}-${leg.to.slotId.value}',
+        );
+        await _tap(tester, 'legEditRoute');
+        await _drag(tester, _handle(0), const Offset(60, 0));
+        routing.answer(50);
+        await _settle(tester);
+
+        await _tap(tester, 'editRouteSaveAsPlan');
+
+        expect(find.text('Saved as plan B').hitTestable(), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(restore, findsOneWidget);
+      });
+    }
+  });
+
   group('"Save as alternative"', () {
     /// The first leg with an alternative for each of [modes].
     Future<void> addPlans(List<LegMode> modes) async {

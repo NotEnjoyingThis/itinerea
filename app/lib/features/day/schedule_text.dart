@@ -98,6 +98,28 @@ class FreeTimeLine extends StatelessWidget {
   }
 }
 
+/// Why a change could not be saved, at the edge of a sheet or of a panel that
+/// stays open, where no message is seen. A new one for every try: a screen
+/// reader reads it by itself also when the words are the same.
+class SaveProblem extends StatelessWidget {
+  /// Creates the line of [text].
+  SaveProblem(this.text) : super(key: UniqueKey());
+
+  /// The sentence.
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    minimum: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+    child: Semantics(
+      container: true,
+      liveRegion: true,
+      child: WarningLine(text),
+    ),
+  );
+}
+
 /// A warning on one line: the icon and the sentence, never the colour
 /// alone (docs/DESIGN.md).
 class WarningLine extends StatelessWidget {
