@@ -1,11 +1,11 @@
 # Itinerea — Avanzamento
 
 > Questo documento dice **a che punto siamo**. Che cosa va costruito e perché sta in [`PRD.md`](PRD.md); le decisioni prese e i punti aperti stanno in [`DECISIONS.md`](DECISIONS.md).
-> Si aggiorna alla fine di ogni milestone e di ogni passo di quella in corso. Ultimo aggiornamento: **23/12/2026**.
+> Si aggiorna alla fine di ogni milestone e di ogni passo di quella in corso. Ultimo aggiornamento: **24/12/2026**.
 
 ## Dove siamo
 
-**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 7, fino ad "Apri nel navigatore"; il prossimo è il passo 8 ([M4 passo per passo](#m4-passo-per-passo)).
+**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca; il prossimo è il passo 9, la chiusura ([M4 passo per passo](#m4-passo-per-passo)).
 
 Con M3 l'app pianifica un viaggio senza mappa: viaggi e giorni, tappe trovate con la ricerca dei luoghi, orari automatici con avvisi, orari fissi, piani A–D delle tappe e la card "Oggi".
 
@@ -31,7 +31,7 @@ Si procede in ordine: le funzioni di una milestone successiva non si iniziano pr
 | **M3 — Viaggio, giorni e tappe** | **Conclusa** il 05/12/2026 | F1.1, F1.2, F1.3, F1.6 (tappe) | S01–S04 | Si pianifica un viaggio senza mappa |
 | **M4 — Mappa e percorsi** | **In corso** | F1.4, F1.5, F1.6 (tratte), F1.7, F1.12, destinazioni con la ricerca (da F1.1) | S05–S07 | Si pianifica un roadtrip con percorsi e alternative |
 | **M5 — Prenotazioni, biglietti, budget, meteo** | Da fare | F1.8, F1.9, F1.10, F1.11, alloggio della notte (da F1.2) | S08–S12 | Un viaggio completo da usare davvero |
-| **M6 — Sync personale, backup, PDF, impostazioni** | Da fare | F1.13, F1.14, F1.15 | S20, S21 | **v0.1 beta** su GitHub Releases |
+| **M6 — Sync personale, backup, PDF, impostazioni** | Da fare | **Prima di tutto il passo 1** ([M6 passo per passo](#m6-passo-per-passo)); poi F1.13, F1.14, F1.15 | S20, S21 | **v0.1 beta** su GitHub Releases |
 | **M7 — Rilascio 1.0** | Da fare | Correzioni dalla beta, accessibilità, prestazioni, privacy policy, schede degli store | — | **v1.0** |
 
 ### M4 passo per passo
@@ -47,7 +47,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | 5 | Modifica del percorso (S07, F1.5) e piani A–D delle tratte (F1.6) | **Concluso** il 22/12/2026 (PR n. 37 e 38) |
 | 6 | Livelli della mappa e "Aggiungi al giorno…" (F1.7) | **Concluso** il 23/12/2026 (PR n. 39) |
 | 7 | "Apri nel navigatore" (F1.12), con "Naviga" nella card "Oggi" (FL5) e "Naviga fin qui" nel dettaglio di una tappa (S04); telefono, sito e link che si aprono fuori dall'app, anche nella scheda di un luogo sulla mappa (F1.7) | **Concluso** il 23/12/2026 (PR n. 44, e n. 45 con la correzione per OpenStreetMap), con 10 delle 13 prove a mano riuscite sull'emulatore Android; le altre 3 si completano nel passo 9 |
-| 8 | Destinazioni del viaggio scelte con la ricerca dei luoghi (F1.1) | Da fare |
+| 8 | Destinazioni del viaggio scelte con la ricerca (F1.1), in "Nuovo viaggio" e dal menu del viaggio; la prima con una posizione dà un punto di partenza alla ricerca delle tappe (F1.2) | **Concluso** il 24/12/2026 |
 | 9 | Chiusura di M4 | Da fare |
 
 **Che cosa comprende il passo 9:**
@@ -57,7 +57,18 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 - **due bug da correggere, ognuno con un test che lo riproduce:** l'orario di due o più giorni dopo che mostra "(+1)", e "Ricalcola" dimenticato senza connessione (punti aperti di [`DECISIONS.md`](DECISIONS.md));
 - prova a mano dell'utente su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri e le 3 prove rimaste di "Apri nel navigatore" (stesso elenco, con le istruzioni per installare l'app sul telefono senza perdere i viaggi);
 - i dettagli rimasti aperti dal passo 7: l'avviso che copre il campo dei minuti, il testo su OpenStreetMap e due casi senza test (stesso elenco);
+- da decidere se farlo qui o in M5: la mappa di un viaggio senza tappe che si apre sulla prima destinazione (stesso elenco);
 - documenti: PRD, ROADMAP, README e DECISIONS.
+
+### M6 passo per passo
+
+Il piano di M6 si scrive quando la milestone inizia. Un passo è già deciso (23/12/2026):
+
+| Passo | Contenuto | Stato |
+|---|---|---|
+| 1 | **Obbligatorio: senza, la beta non esce.** Nuovo servizio per la ricerca delle tappe (F1.2), perché il Photon pubblico non è adatto a un'app distribuita (PRD 16.1, R18). Nello stesso passo, il modo di cambiare o spegnere un servizio senza aggiornare l'app, come chiede Nominatim (R17). Candidati: Transitous; Nominatim con "Cerca"; Photon installato dall'utente | Da fare |
+
+È il primo perché le Impostazioni (F1.15) dipendono dal servizio scelto.
 
 ### Esiti di M1 in breve
 
@@ -137,6 +148,8 @@ L'elenco completo, con il motivo di ognuna, è nei **punti aperti** di [`DECISIO
 | M6 (F1.13) | Provare Google Drive tra due dispositivi dello stesso account; registrare il client OAuth definitivo; verificare con un test che un dettaglio aperto si chiuda quando una modifica sincronizzata ne sposta o elimina la tappa |
 | M6 (F1.13) | Con i backup di Itinerea pronti, valutare se riammettere il passaggio diretto dei dati tra telefoni Android, con un nuovo ID del dispositivo (PRD 4.3) |
 | M6 (F1.15) | Quando le impostazioni si salvano, valutare se ricordare i livelli della mappa accesi |
+| Beta (M6), **passo 1 di M6** | Nuovo servizio per la ricerca delle tappe e modo di cambiare servizio senza aggiornare l'app (R17, R18): **senza, la beta non esce**. Prima, la risposta di Transitous (testo pronto in DECISIONS, lo invia l'utente) |
+| M6 (F1.13) | Decidere se basta che, tra due modifiche offline delle destinazioni, vinca l'ultima |
 | Beta (M6) | Email di contatto pubblica del progetto; avviso su GitHub Discussions di Valhalla; chiedere a OpenFreeMap se un'app può tenere le tile già viste (30 giorni, 100 MB; il testo è pronto in PRD 5.6); misurare la mappa su un PC Linux con scheda grafica (un tester lancia la misura automatica del prototipo 1); quando la CI compila la release, controllare anche su quell'APK che il backup di Android sia spento |
 | 1.0 (M7) | Contatto privato per il codice di condotta |
 | Inizio della Fase 2 | Provare OneDrive e Dropbox con due account; scegliere la tecnologia del Sync Server; scegliere il formato delle mappe offline; confermare che i luoghi arrivano con le mappe offline, senza un pacchetto a parte; chiedere a OpenFreeMap degli estratti regionali |
