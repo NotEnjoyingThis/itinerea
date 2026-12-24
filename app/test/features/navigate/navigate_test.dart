@@ -297,6 +297,23 @@ void main() {
       expect(find.byType(NavigatorSheet), findsOneWidget);
     });
 
+    testWidgets('then an app that does not open: it says that', (tester) async {
+      final trip = await create([planStop('Uffizi')]);
+      await trip.openApp(tester, overrides: [_failingChoice(_NotSaved.new)]);
+      await tapNavigate(tester, await trip.slot('Uffizi'));
+      await tapKey(tester, 'navigator-waze');
+
+      trip.links.works = false;
+      await tapKey(tester, 'navigator-waze');
+
+      expect(
+        tester
+            .widget<WarningLine>(find.byKey(const Key('navigatorMessage')))
+            .text,
+        'Waze did not open. Choose another app.',
+      );
+    });
+
     testWidgets('a choice that cannot be read: it asks', (tester) async {
       final trip = await create([planStop('Uffizi')]);
       await trip.openApp(tester, overrides: [_failingChoice(_NotRead.new)]);

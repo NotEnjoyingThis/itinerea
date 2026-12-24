@@ -98,7 +98,6 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
 
   Future<void> _create(String deviceTimezone) async {
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final draft = TripDraft(
       type: _type,
@@ -120,9 +119,7 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
       final repository = await ref.read(tripRepositoryProvider.future);
       final tripId = await repository.createTrip(draft);
       ref.invalidate(tripSummariesProvider);
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.tripCreated(draft.name.trim()))),
-      );
+      _messages.say(l10n.tripCreated(draft.name.trim()));
       // The new trip opens on its first day (PRD 7.3, S02).
       unawaited(
         navigator.pushReplacement(
@@ -132,7 +129,7 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
     } on Exception {
       if (!mounted) return;
       setState(() => _saving = false);
-      messenger.showSnackBar(SnackBar(content: Text(l10n.tripCreateError)));
+      _messages.say(l10n.tripCreateError);
     }
   }
 

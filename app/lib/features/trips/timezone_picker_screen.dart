@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/time/timezones.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 
 /// Lets the user choose a time zone by hand, searching by city or region.
@@ -55,6 +56,7 @@ class _TimezonePickerScreenState extends ConsumerState<TimezonePickerScreen> {
               child: zones.isEmpty
                   ? Center(child: Text(l10n.timezoneNone))
                   : ListView.builder(
+                      padding: EdgeInsets.only(bottom: messageRoom(context)),
                       itemCount: zones.length,
                       itemBuilder: (context, index) {
                         final zone = zones[index];

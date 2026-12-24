@@ -388,6 +388,71 @@ void main() {
       });
     }
 
+    testWidgets('in the dates of a trip, where "Save" stays free', (
+      tester,
+    ) async {
+      await createTrip();
+      await openTrip(tester);
+      await deleteStop(tester, 'Uffizi');
+      await openMenu(tester, 'tripEditDates');
+      await tapKey(tester, 'moreDays');
+      expect(messages(tester), ['"Uffizi" deleted']);
+      expect(touchable('datesSave'), isTrue);
+      await breakDisk(database);
+
+      await tapKey(tester, 'datesSave');
+
+      await expectError(tester, then: ['"Uffizi" deleted']);
+      await repairDisk(database);
+      await tapKey(tester, 'datesSave');
+      expect(find.byKey(const Key('day-3')), findsOneWidget);
+    });
+
+    testWidgets('after the time zone of a trip', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await deleteStop(tester, 'Uffizi');
+      await openMenu(tester, 'tripChangeTimezone');
+      await tester.enterText(find.byKey(const Key('timezoneSearch')), 'Dublin');
+      await tester.pumpAndSettle();
+      await breakDisk(database);
+
+      await tapKey(tester, 'timezone-Europe/Dublin');
+
+      await expectError(tester, then: ['"Uffizi" deleted']);
+    });
+
+    testWidgets('in a new trip, where "Next" and "Create" stay free', (
+      tester,
+    ) async {
+      await createTrip();
+      await openTrip(tester);
+      await deleteStop(tester, 'Uffizi');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'newTrip');
+      expect(messages(tester), ['"Uffizi" deleted']);
+      expect(touchable('newTripNext'), isTrue);
+      await tapKey(tester, 'newTripNext');
+      await tester.enterText(find.byKey(const Key('tripName')), 'Siena');
+      await tester.tap(find.text('Number of days only'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'newTripNext');
+      expect(touchable('newTripCreate'), isTrue);
+      await breakDisk(database);
+
+      await tapKey(tester, 'newTripCreate');
+
+      await expectError(
+        tester,
+        error: 'The trip could not be saved. Try again.',
+        then: ['"Uffizi" deleted'],
+      );
+      await repairDisk(database);
+      await tapKey(tester, 'newTripCreate');
+      expect(messages(tester), ['"Siena" created']);
+    });
+
     testWidgets('and a screen reader reads it once, in the details too', (
       tester,
     ) async {
@@ -878,6 +943,34 @@ void main() {
         await scrollToEnd(tester, 'legMinutes');
         expect(touchable('legMinutes'), isTrue);
         expect(touchable('legDeparture'), isTrue);
+      });
+
+      testWidgets('"Add just the name" and the last time zone on $device', (
+        tester,
+      ) async {
+        await createTrip();
+        await TripRepository(await EntityStore.open(database)).setDestinations(
+          trip,
+          [for (var i = 0; i < 12; i++) PlaceSnapshot(name: 'City $i')],
+        );
+        await openTrip(tester, size: size);
+        await deleteStop(tester, 'Uffizi');
+
+        await openMenu(tester, 'tripDestinations');
+        await enter(tester, 'destinationName', 'Nara');
+        await scrollToEnd(tester, 'destinationAddName');
+        expect(messages(tester), ['"Uffizi" deleted']);
+        expect(touchable('destinationAddName'), isTrue);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        await openMenu(tester, 'tripChangeTimezone');
+        await scrollToEnd(
+          tester,
+          'timezone-${tester.widgetList<ListTile>(find.byType(ListTile)).map((tile) => tile.key).whereType<ValueKey<String>>().first.value.substring('timezone-'.length)}',
+        );
+        expect(messages(tester), ['"Uffizi" deleted']);
+        expect(find.byType(ListTile).last.hitTestable(), findsOneWidget);
       });
     }
   });

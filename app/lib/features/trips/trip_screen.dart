@@ -229,20 +229,17 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   }
 
   Future<void> _changeTripTimezone(TripSummary trip) async {
-    final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
+    final messages = ref.read(messagesProvider);
     final picked = await Navigator.of(context).push(
       MaterialPageRoute<String>(
         builder: (_) => TimezonePickerScreen(selected: trip.timezone ?? 'UTC'),
       ),
     );
     if (picked == null) return;
-    try {
+    await messages.attempt(() async {
       final trips = await ref.read(tripRepositoryProvider.future);
       await trips.setTripTimezone(_tripId, picked);
-    } on Exception {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.changeError)));
-    }
+    });
     if (mounted) refreshTrip(ref, _tripId);
   }
 
