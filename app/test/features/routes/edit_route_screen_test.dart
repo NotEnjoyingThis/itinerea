@@ -285,6 +285,31 @@ void main() {
     expect(find.byType(TripScreen), findsOneWidget);
   });
 
+  testWidgets('can be left after a mistake of the app while it saves', (
+    tester,
+  ) async {
+    final mistake = StateError('A mistake');
+    await openSaved(tester);
+    await _drag(tester, _handle(0), const Offset(80, 0));
+    routing.answer(50);
+    await _settle(tester);
+    final answer = disk.answer = Completer<void>();
+    await _tap(tester, 'editRouteSave');
+    answer.completeError(mistake);
+    await _settle(tester);
+    disk.answer = null;
+
+    expect(tester.takeException(), mistake);
+    expect(
+      find.text('The change could not be saved. Try again.').hitTestable(),
+      findsOneWidget,
+    );
+    expect(_enabled(tester, 'editRouteSave'), isTrue);
+    await _tap(tester, 'closeEditRoute');
+    await _tap(tester, 'editRouteLeave');
+    expect(_screen, findsNothing);
+  });
+
   group('opens', () {
     testWidgets('with the saved route and its points, without asking '
         'anything', (tester) async {

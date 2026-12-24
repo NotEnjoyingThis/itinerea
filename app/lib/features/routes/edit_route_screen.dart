@@ -239,7 +239,8 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
         );
       }
       if (!saved) problem = l10n.editRouteLegChanged;
-    } on Exception {
+    } on Object catch (error, stack) {
+      reportMistake(error, stack);
       problem = l10n.changeError;
     }
     container.invalidate(dayLegsProvider(widget.dayId));

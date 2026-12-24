@@ -6,10 +6,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/generated/app_localizations.dart';
+import '../database/entity_store.dart' show EntityGoneError;
 import '../theme/window_size.dart';
 
 /// The messages of the app: nothing else talks at the bottom of the screen.
 final messagesProvider = Provider<Messages>((ref) => Messages());
+
+/// Tells those who make the app of an [error] that is a mistake of the app and
+/// not, as an exception, a failure of the disk or of the network. The user is
+/// told the same of both.
+void reportMistake(Object error, StackTrace stack) {
+  if (error is Exception) return;
+  FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack));
+}
 
 /// A field that saves by itself, while it is on the screen.
 abstract interface class OpenField {
@@ -62,7 +71,10 @@ class Messages {
     try {
       await change();
       return true;
-    } on Exception {
+    } on EntityGoneError {
+      rethrow;
+    } on Object catch (error, stack) {
+      reportMistake(error, stack);
       _offer ??= used;
       _sayOf((l10n) => l10n.changeError);
       return false;
@@ -210,10 +222,15 @@ class Messages {
   /// it, or says that it is lost.
   Future<void> closed(OpenField field) async {
     _fields.remove(field);
+    if (!await _saveField(field)) _sayOf((l10n) => l10n.textNotSaved);
+  }
+
+  Future<bool> _saveField(OpenField field) async {
     try {
-      if (!await field.save()) _sayOf((l10n) => l10n.textNotSaved);
-    } on StateError {
+      return await field.save();
+    } on EntityGoneError {
       // Its stop was deleted, with the day for example: the text goes too.
+      return true;
     }
   }
 
@@ -224,7 +241,7 @@ class Messages {
   /// something; false if one cannot be.
   Future<bool> saveFields({Object? of}) async {
     final saved = await Future.wait([
-      for (final field in _fieldsOf(of)) field.save(),
+      for (final field in _fieldsOf(of)) _saveField(field),
     ]);
     return !saved.contains(false);
   }

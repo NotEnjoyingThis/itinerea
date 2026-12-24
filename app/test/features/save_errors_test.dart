@@ -54,6 +54,9 @@ const _error = 'The change could not be saved. Try again.';
 const _notSaved = 'The change could not be saved.';
 
 const _leaveQuestion = 'Leave without saving?';
+
+/// Not a failure of the disk: a bug of the app.
+final _mistake = StateError('A mistake');
 const _lost = 'What you wrote has not been saved.';
 
 /// Only a new name cannot be saved, or only 25 minutes for a leg.
@@ -2114,17 +2117,30 @@ void main() {
     });
   });
 
-  for (final full in [true, false]) {
-    group('"back" while a page saves waits for it to '
-        '${full ? 'fail' : 'succeed'}:', () {
+  for (final (how, error) in [
+    ('succeed', null),
+    ('fail', diskFull),
+    ('fail as nobody expected', _mistake),
+  ]) {
+    final full = error != null;
+    group('"back" while a page saves waits for it to $how:', () {
       /// Saves with the button [key], and goes "back" before the disk answers.
       Future<void> saveAndGoBack(WidgetTester tester, String key) async {
         final answer = disk.answer = Completer<void>();
         await tapKey(tester, key);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        full ? answer.completeError(diskFull) : answer.complete();
+        full ? answer.completeError(error) : answer.complete();
         await tester.pumpAndSettle();
+        // Those who make the app still see it.
+        expect(tester.takeException(), error == _mistake ? _mistake : isNull);
+      }
+
+      /// "Back" closes the page with the button [key] again.
+      Future<void> expectLeft(WidgetTester tester, String key) async {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(shows(key), isFalse);
       }
 
       testWidgets('the dates of a trip', (tester) async {
@@ -2142,6 +2158,7 @@ void main() {
           find.byKey(const Key('day-3')),
           full ? findsNothing : findsOneWidget,
         );
+        if (full) await expectLeft(tester, 'datesSave');
       });
 
       testWidgets('a new trip', (tester) async {
@@ -2166,6 +2183,7 @@ void main() {
         ]);
         expect(touchable('newTripCreate'), full);
         expect(find.byType(TripScreen), full ? findsNothing : findsOneWidget);
+        if (full) await expectLeft(tester, 'newTripCreate');
       });
     });
   }
@@ -2277,10 +2295,11 @@ void main() {
       expect(find.byType(TripScreen), findsOneWidget);
     });
 
-    for (final (how, full, answered) in [
-      ('', false, null),
-      (', then "Leave"', true, 'editRouteLeave'),
-      (', then "Keep editing"', true, 'editRouteStay'),
+    for (final (how, error, answered) in [
+      ('', null, null),
+      (', then "Leave"', diskFull, 'editRouteLeave'),
+      (', then "Keep editing"', diskFull, 'editRouteStay'),
+      (', after a mistake of the app', _mistake, 'editRouteLeave'),
     ]) {
       testWidgets('a trip that is left$how', (tester) async {
         final stays = answered == 'editRouteStay';
@@ -2299,8 +2318,9 @@ void main() {
         await tester.pumpAndSettle();
         await expectClosed(tester, 'addStop', sheet);
 
-        full ? answer.completeError(diskFull) : answer.complete();
+        error == null ? answer.complete() : answer.completeError(error);
         await tester.pumpAndSettle();
+        expect(tester.takeException(), error == _mistake ? _mistake : isNull);
         if (answered != null) await tapKey(tester, answered);
 
         expect(find.byType(TripScreen), stays ? findsOneWidget : findsNothing);

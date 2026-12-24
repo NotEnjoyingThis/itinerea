@@ -129,7 +129,8 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
           MaterialPageRoute<void>(builder: (_) => TripScreen(tripId: tripId)),
         ),
       );
-    } on Exception {
+    } on Object catch (error, stack) {
+      reportMistake(error, stack);
       if (!mounted) return;
       setState(() => _saving = false);
       _messages.say(l10n.tripCreateError);

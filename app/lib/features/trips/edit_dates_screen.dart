@@ -94,7 +94,8 @@ class _EditDatesScreenState extends ConsumerState<EditDatesScreen> {
         widget.tripId,
       );
       navigator.pop();
-    } on Exception {
+    } on Object catch (error, stack) {
+      reportMistake(error, stack);
       if (!mounted) return;
       setState(() => _saving = false);
       messages.say(l10n.changeError);

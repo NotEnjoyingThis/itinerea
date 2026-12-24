@@ -11,6 +11,12 @@ import '../sync/merge.dart';
 import '../sync/sync_engine.dart';
 import 'data_database.dart';
 
+/// A change to something that does not exist, or that was deleted.
+class EntityGoneError extends StateError {
+  /// Creates the error for the entity [id].
+  EntityGoneError(EntityId id) : super('Entity ${id.value} is gone');
+}
+
 /// An entity as it is stored: its kind, where it belongs and its fields.
 class StoredEntity {
   /// Creates a stored entity.
@@ -413,10 +419,7 @@ class EntityStore {
 
   Future<EntityRow> _existing(EntityId id) async {
     final row = await _row(id);
-    if (row == null) throw StateError('Entity ${id.value} does not exist');
-    if (_toStored(row).isDeleted) {
-      throw StateError('Entity ${id.value} was deleted');
-    }
+    if (row == null || _toStored(row).isDeleted) throw EntityGoneError(id);
     return row;
   }
 

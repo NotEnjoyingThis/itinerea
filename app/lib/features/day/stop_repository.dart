@@ -322,7 +322,7 @@ class StopRepository {
       _store.atomically(() async {
         final stop = await _store.read(stopId);
         if (stop == null || stop.isDeleted) {
-          throw StateError('Stop ${stopId.value} does not exist');
+          throw EntityGoneError(stopId);
         }
         await _store.set(stopId, {
           'place': place.toJson(),
@@ -385,7 +385,7 @@ class StopRepository {
   }) => _store.atomically(() async {
     final stop = await _store.read(stopId);
     if (stop == null || stop.isDeleted) {
-      throw StateError('Stop ${stopId.value} does not exist');
+      throw EntityGoneError(stopId);
     }
     if (stop.fields['noteId'] case final String noteId) {
       await _store.set(EntityId(noteId), {'text': text});
@@ -463,7 +463,7 @@ class StopRepository {
   ) => _store.atomically(() async {
     final stop = await _store.read(stopId);
     if (stop == null || stop.isDeleted) {
-      throw StateError('Stop ${stopId.value} does not exist');
+      throw EntityGoneError(stopId);
     }
     final place = _placeIn(stop);
     if (place == null) {
