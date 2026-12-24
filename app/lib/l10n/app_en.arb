@@ -675,6 +675,10 @@
   "@actionRestore": {
     "description": "Button that brings back what was just deleted."
   },
+  "messageClose": "Close the message",
+  "@messageClose": {
+    "description": "Label of the cross that closes a message at the bottom of the screen, for screen readers and tooltips."
+  },
   "actionUndo": "Undo",
   "@actionUndo": {
     "description": "Button in a message at the bottom: takes back what was just done, for example a place added to a day."

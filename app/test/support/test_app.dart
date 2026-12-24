@@ -122,3 +122,14 @@ Future<void> toggleLayers(WidgetTester tester, List<PoiLayer> layers) async {
   await tester.sendKeyEvent(LogicalKeyboardKey.escape);
   await tester.pumpAndSettle();
 }
+
+/// Makes every change to [database] fail, as on a full disk, until
+/// [repairDisk].
+Future<void> breakDisk(DataDatabase database) => database.customStatement(
+  'CREATE TRIGGER broken BEFORE INSERT ON operation_rows '
+  "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+);
+
+/// Ends [breakDisk].
+Future<void> repairDisk(DataDatabase database) =>
+    database.customStatement('DROP TRIGGER broken');

@@ -10,6 +10,7 @@ import '../../core/models/place.dart';
 import '../../core/models/trip.dart';
 import '../../core/theme/window_size.dart';
 import '../../core/time/timezones.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import 'destinations_editor.dart';
 import 'timezone_picker_screen.dart';
@@ -49,9 +50,18 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
   final _return = TextEditingController();
   bool _returnToSamePlace = true;
   String? _chosenTimezone;
+  late final Messages _messages;
+
+  @override
+  void initState() {
+    super.initState();
+    _messages = ref.read(messagesProvider);
+  }
 
   @override
   void dispose() {
+    // The destinations of this page have gone with it.
+    _messages.withdraw(of: _destinationName);
     _name.dispose();
     _destinationName.dispose();
     _departure.dispose();
@@ -158,72 +168,59 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
         ),
       ),
       body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              // Messages of its own: "Restore" must not cover "Next".
-              child: ScaffoldMessenger(
-                child: Scaffold(
-                  body: Align(
-                    alignment: Alignment.topCenter,
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(margin, 24, margin, 24),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 520),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              l10n.newTripStep(_step + 1, _steps),
-                              style: theme.textTheme.labelSmall,
-                            ),
-                            const SizedBox(height: 8),
-                            ...switch (_step) {
-                              0 => _kindStep(l10n, theme),
-                              1 => _detailsStep(l10n, theme),
-                              _ => _placesStep(l10n, theme, deviceTimezone),
-                            },
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const Divider(),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: margin, vertical: 12),
-              // Side by side when there is room, one above the other on a
-              // narrow screen with large text.
-              child: OverflowBar(
-                alignment: _step > 0
-                    ? MainAxisAlignment.spaceBetween
-                    : MainAxisAlignment.end,
-                overflowAlignment: OverflowBarAlignment.end,
-                overflowSpacing: 8,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(margin, 24, margin, 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_step > 0)
-                    TextButton(
-                      key: const Key('newTripBack'),
-                      onPressed: _saving ? null : () => setState(() => _step--),
-                      child: Text(l10n.actionBack),
-                    ),
-                  if (_step < _steps - 1)
-                    FilledButton(
-                      key: const Key('newTripNext'),
-                      onPressed: _next,
-                      child: Text(l10n.actionNext),
-                    )
-                  else
-                    FilledButton(
-                      key: const Key('newTripCreate'),
-                      onPressed: _saving ? null : () => _create(deviceTimezone),
-                      child: Text(l10n.tripCreate),
-                    ),
+                  Text(
+                    l10n.newTripStep(_step + 1, _steps),
+                    style: theme.textTheme.labelSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  ...switch (_step) {
+                    0 => _kindStep(l10n, theme),
+                    1 => _detailsStep(l10n, theme),
+                    _ => _placesStep(l10n, theme, deviceTimezone),
+                  },
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: BottomButtons(
+        // Side by side when there is room, one above the other on a narrow
+        // screen with large text.
+        child: OverflowBar(
+          alignment: _step > 0
+              ? MainAxisAlignment.spaceBetween
+              : MainAxisAlignment.end,
+          overflowAlignment: OverflowBarAlignment.end,
+          overflowSpacing: 8,
+          children: [
+            if (_step > 0)
+              TextButton(
+                key: const Key('newTripBack'),
+                onPressed: _saving ? null : () => setState(() => _step--),
+                child: Text(l10n.actionBack),
+              ),
+            if (_step < _steps - 1)
+              FilledButton(
+                key: const Key('newTripNext'),
+                onPressed: _next,
+                child: Text(l10n.actionNext),
+              )
+            else
+              FilledButton(
+                key: const Key('newTripCreate'),
+                onPressed: _saving ? null : () => _create(deviceTimezone),
+                child: Text(l10n.tripCreate),
+              ),
           ],
         ),
       ),

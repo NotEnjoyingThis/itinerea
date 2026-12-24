@@ -139,6 +139,7 @@
   "actionDelete": "Elimina",
   "actionSearch": "Cerca",
   "actionRestore": "Ripristina",
+  "messageClose": "Chiudi il messaggio",
   "actionUndo": "Annulla",
   "stopDeleted": "\"{name}\" eliminata",
   "stopMoveToDay": "Sposta a…",
