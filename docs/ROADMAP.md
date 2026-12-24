@@ -47,7 +47,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | 5 | Modifica del percorso (S07, F1.5) e piani A–D delle tratte (F1.6) | **Concluso** il 22/12/2026 (PR n. 37 e 38) |
 | 6 | Livelli della mappa e "Aggiungi al giorno…" (F1.7) | **Concluso** il 23/12/2026 (PR n. 39) |
 | 7 | "Apri nel navigatore" (F1.12), con "Naviga" nella card "Oggi" (FL5) e "Naviga fin qui" nel dettaglio di una tappa (S04); telefono, sito e link che si aprono fuori dall'app, anche nella scheda di un luogo sulla mappa (F1.7) | **Concluso** il 23/12/2026 (PR n. 44, e n. 45 con la correzione per OpenStreetMap), con 10 delle 13 prove a mano riuscite sull'emulatore Android; le altre 3 si completano nel passo 9 |
-| 8 | Destinazioni del viaggio scelte con la ricerca (F1.1), in "Nuovo viaggio" e dal menu del viaggio; la prima con una posizione dà un punto di partenza alla ricerca delle tappe (F1.2) | **Concluso** il 24/12/2026 |
+| 8 | Destinazioni del viaggio scelte con la ricerca (F1.1), in "Nuovo viaggio" e dal menu del viaggio; la prima con una posizione dà un punto di partenza alla ricerca delle tappe (F1.2) | **Concluso** il 24/12/2026 (PR n. 50) |
 | 9 | Chiusura di M4 | Da fare |
 
 **Che cosa comprende il passo 9:**
