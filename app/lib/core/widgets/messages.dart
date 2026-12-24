@@ -342,6 +342,13 @@ class NotSaved extends StatelessWidget {
   }
 }
 
+/// Closes what was opened over the page of [context] while it was busy, such
+/// as a calendar: what closes next must be the page.
+void closeAbove(BuildContext context) {
+  final page = ModalRoute.of(context);
+  Navigator.of(context).popUntil((route) => route == page || route.isFirst);
+}
+
 /// The room to leave at the end of what scrolls, as tall as a message with its
 /// button under the text: one that stays must not cover the last thing.
 double messageRoom(BuildContext context) =>

@@ -6,6 +6,7 @@
 
 import 'dart:async';
 
+import 'package:drift/drift.dart' show ApplyInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -123,13 +124,15 @@ List<(double, double)> _latLon(List<Coordinates> points) => [
 ];
 
 void main() {
+  late SlowDisk disk;
   late DataDatabase database;
   late FakeRouting routing;
   late EntityId trip;
   late EntityId day;
 
   setUp(() {
-    database = DataDatabase(NativeDatabase.memory());
+    disk = SlowDisk();
+    database = DataDatabase(NativeDatabase.memory().interceptWith(disk));
     routing = FakeRouting();
   });
   tearDown(() => database.close());
@@ -256,6 +259,27 @@ void main() {
     await openTrip(tester, size: size);
     await openEditor(tester);
   }
+
+  testWidgets('closes once it is saved, also under the menu of a waypoint', (
+    tester,
+  ) async {
+    await openSaved(tester, waypoints: [_greve]);
+    await _drag(tester, _handle(0), const Offset(80, 0));
+    routing.answer(50);
+    await _settle(tester);
+    final answer = disk.answer = Completer<void>();
+    await _tap(tester, 'editRouteSave');
+    await tester.tap(_waypoint(0));
+    await _settle(tester);
+    expect(find.byKey(const Key('editRouteRemoveWaypoint')), findsOneWidget);
+
+    answer.complete();
+    await _settle(tester);
+
+    expect(find.byKey(const Key('editRouteRemoveWaypoint')), findsNothing);
+    expect(_screen, findsNothing);
+    expect(find.byType(TripScreen), findsOneWidget);
+  });
 
   group('opens', () {
     testWidgets('with the saved route and its points, without asking '

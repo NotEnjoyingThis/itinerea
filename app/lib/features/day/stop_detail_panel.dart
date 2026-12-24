@@ -182,6 +182,15 @@ class StopDetailPanel extends ConsumerWidget {
 
     final digits =
         NumberFormat.simpleCurrency(name: currency).decimalDigits ?? 2;
+    // Read now: a field also saves while it goes away.
+    final separator = NumberFormat.decimalPattern(
+      Localizations.localeOf(context).toString(),
+    ).symbols.DECIMAL_SEP;
+    String costText(int amountMinor) => MoneyText.format(
+      amountMinor,
+      decimalDigits: digits,
+      separator: separator,
+    );
 
     return SingleChildScrollView(
       key: Key('stopDetail-${slotId.value}'),
@@ -411,15 +420,14 @@ class StopDetailPanel extends ConsumerWidget {
             keyboard: const TextInputType.numberWithOptions(decimal: true),
             formatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
             value: switch (stop.estimatedCost) {
-              final Money cost => MoneyText.format(
-                cost.amountMinor,
-                decimalDigits: digits,
-                separator: NumberFormat.decimalPattern(
-                  Localizations.localeOf(context).toString(),
-                ).symbols.DECIMAL_SEP,
-              ),
+              final Money cost => costText(cost.amountMinor),
               null => '',
             },
+            tidy: (text) =>
+                switch (MoneyText.parse(text, decimalDigits: digits)) {
+                  final int amount => costText(amount),
+                  null => text.trim(),
+                },
             validate: (text) =>
                 text.trim().isEmpty ||
                     MoneyText.parse(text, decimalDigits: digits) != null
@@ -443,6 +451,7 @@ class StopDetailPanel extends ConsumerWidget {
             key: const Key('stopNote'),
             label: l10n.stopNote,
             value: stop.note,
+            tidy: (text) => text,
             lines: 3,
             capitalization: TextCapitalization.sentences,
             onCommit: (text) => change(
@@ -661,6 +670,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
           key: const Key('stopWebsite'),
           label: l10n.placeWebsite,
           value: place.website ?? '',
+          tidy: (text) => '${parseWebAddress(text) ?? text.trim()}',
           keyboard: TextInputType.url,
           formatters: limit,
           action: OpenWebButton.forText,
@@ -729,6 +739,7 @@ class _CommitField extends ConsumerStatefulWidget {
     required this.label,
     required this.value,
     required this.onCommit,
+    this.tidy = _trimmed,
     this.validate,
     this.helper,
     this.suffix,
@@ -746,6 +757,10 @@ class _CommitField extends ConsumerStatefulWidget {
 
   /// Saves the text: true once it is saved.
   final Future<bool> Function(String text) onCommit;
+
+  /// What is saved of the text: the same value written in another way is not
+  /// a change.
+  final String Function(String text) tidy;
   final String? Function(String text)? validate;
   final String? helper;
   final String? suffix;
@@ -760,6 +775,8 @@ class _CommitField extends ConsumerStatefulWidget {
   /// A button at the end of the field for the text in it now, saved or not;
   /// null for none.
   final Widget? Function(String text)? action;
+
+  static String _trimmed(String text) => text.trim();
 
   @override
   ConsumerState<_CommitField> createState() => _CommitFieldState();
@@ -782,7 +799,7 @@ class _CommitFieldState extends CommitFieldState<_CommitField, String> {
 
   @override
   (String, String?) read(List<String> texts) =>
-      (texts.single, widget.validate?.call(texts.single));
+      (widget.tidy(texts.single), widget.validate?.call(texts.single));
 
   @override
   Future<bool> send(String value) => widget.onCommit(value);

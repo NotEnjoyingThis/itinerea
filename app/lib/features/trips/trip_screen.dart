@@ -126,7 +126,9 @@ class _TripScreenState extends ConsumerState<TripScreen> {
 
   Future<void> _leaveTrip() async {
     final navigator = Navigator.of(context);
-    if (await _leaveDetails()) navigator.pop();
+    if (!await _leaveDetails() || !mounted) return;
+    closeAbove(context);
+    navigator.pop();
   }
 
   /// Adds [place] to the day open or, with [askDay], to another one. Its

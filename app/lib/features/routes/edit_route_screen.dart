@@ -244,7 +244,10 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     }
     container.invalidate(dayLegsProvider(widget.dayId));
     if (!mounted) return;
-    if (problem == null) return navigator.pop(plan);
+    if (problem == null) {
+      closeAbove(context);
+      return navigator.pop(plan);
+    }
     setState(() {
       _saving = false;
       _notSaved = SaveProblem(problem!);

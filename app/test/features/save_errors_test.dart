@@ -7,8 +7,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryInterceptor, TransactionExecutor;
+import 'package:drift/drift.dart' show ApplyInterceptor;
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
@@ -22,6 +21,7 @@ import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/route.dart' show RouteCalculation;
 import 'package:itinerea/core/models/stop.dart';
+import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/providers/map_places.dart';
 import 'package:itinerea/core/providers/service_providers.dart';
@@ -29,6 +29,7 @@ import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/routes/leg_panel.dart';
+import 'package:itinerea/features/trips/timezone_picker_screen.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_providers.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
@@ -112,7 +113,7 @@ typedef _Way = (
 );
 
 void main() {
-  late _Disk disk;
+  late SlowDisk disk;
   late DataDatabase database;
   late FakeTransport transport;
   late EntityId trip;
@@ -120,7 +121,7 @@ void main() {
   late List<EntityId> slots;
 
   setUp(() {
-    disk = _Disk();
+    disk = SlowDisk();
     database = DataDatabase(NativeDatabase.memory().interceptWith(disk));
     transport = FakeTransport(osmServices());
   });
@@ -913,7 +914,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('newStopName')), findsNothing);
 
-      answer.completeError(_full);
+      answer.completeError(diskFull);
       await tester.pumpAndSettle();
 
       await expectError(tester);
@@ -1352,6 +1353,49 @@ void main() {
 
       expect(find.text(_notSaved), findsNothing);
       await expectNothingToSave(tester);
+    });
+
+    for (final (field, saved, text) in [
+      ('stopName', 'Duomo', 'Duomo '),
+      ('stopCost', '25.00', '25'),
+      ('stopCost', '25.00', ' '),
+      ('stopPhone', '055 1234', ' 055 1234'),
+      ('stopOpeningHours', '24/7', '24/7 '),
+      ('stopWebsite', 'https://www.duomo.it', 'www.duomo.it'),
+    ]) {
+      final same = text != ' ';
+      testWidgets('${same ? 'unless' : 'if not'} the value saved is written '
+          'in another way: $field "$text"', (tester) async {
+        await createTrip([('Uffizi', null), ('Duomo', _duomo)]);
+        await openTrip(tester);
+        await openStop(tester, 1);
+        await enter(tester, field, saved);
+        await breakDisk(database);
+
+        await enter(tester, field, text);
+
+        expect(find.text(_notSaved), same ? findsNothing : findsOneWidget);
+        if (same) await expectNothingToSave(tester);
+      });
+    }
+
+    testWidgets('and one written while another is saved stays, also if it is '
+        'the text of before', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await openStop(tester, 1);
+      final answer = disk.answer = Completer<void>();
+      await enter(tester, 'stopName', 'Battistero');
+      await touch(tester, 'stopName');
+      await tester.enterText(find.byKey(const Key('stopName')), 'Duomo');
+
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect((await names())[1], 'Battistero');
+      expect(textOf(tester, 'stopName'), 'Duomo');
+
+      await tapKey(tester, 'closeStopDetail');
+      expect((await names())[1], 'Duomo');
     });
   });
 
@@ -1836,7 +1880,7 @@ void main() {
         }
         expect(question, findsNothing);
         expect(duomo.shown(), findsOneWidget);
-        full ? answer.completeError(_full) : answer.complete();
+        full ? answer.completeError(diskFull) : answer.complete();
         await tester.pumpAndSettle();
 
         expect(question, full ? findsOneWidget : findsNothing);
@@ -1925,7 +1969,7 @@ void main() {
         await tapKey(tester, key);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        full ? answer.completeError(_full) : answer.complete();
+        full ? answer.completeError(diskFull) : answer.complete();
         await tester.pumpAndSettle();
       }
 
@@ -1971,6 +2015,80 @@ void main() {
       });
     });
   }
+
+  group('a page closes once it is saved, also under', () {
+    testWidgets('a calendar: the dates of a trip', (tester) async {
+      await createTrip();
+      final trips = TripRepository(await EntityStore.open(database));
+      await trips.changeDates(
+        trip,
+        startDate: LocalDate(2027, 5, 1),
+        dayCount: 2,
+      );
+      await openTrip(tester);
+      await openMenu(tester, 'tripEditDates');
+      final answer = disk.answer = Completer<void>();
+      await tapKey(tester, 'datesSave');
+      await tapKey(tester, 'tripEndDate');
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+
+      answer.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DatePickerDialog), findsNothing);
+      expect(find.byKey(const Key('datesSave')), findsNothing);
+      expect(find.byType(TripScreen), findsOneWidget);
+    });
+
+    testWidgets('the time zones: a new trip', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'newTrip');
+      await tapKey(tester, 'newTripNext');
+      await tester.enterText(find.byKey(const Key('tripName')), 'Siena');
+      await tester.tap(find.text('Number of days only'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'newTripNext');
+      final answer = disk.answer = Completer<void>();
+      await tapKey(tester, 'newTripCreate');
+      await tapKey(tester, 'changeTimezone');
+      expect(find.byType(TimezonePickerScreen), findsOneWidget);
+
+      answer.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TripScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(touchable('newTrip'), isTrue);
+    });
+
+    for (final full in [false, true]) {
+      testWidgets('a sheet: the trip${full ? ', after "Leave"' : ''}', (
+        tester,
+      ) async {
+        await createTrip();
+        await openTrip(tester, size: _desktop);
+        await openStop(tester, 1);
+        await tester.enterText(find.byKey(const Key('stopName')), 'Battistero');
+        final answer = disk.answer = Completer<void>();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tapKey(tester, 'addStop');
+        expect(shows('newStopName'), isTrue);
+
+        full ? answer.completeError(diskFull) : answer.complete();
+        await tester.pumpAndSettle();
+        if (full) await tapKey(tester, 'editRouteLeave');
+
+        expect(shows('newStopName'), isFalse);
+        expect(find.byType(TripScreen), findsNothing);
+        expect(touchable('newTrip'), isTrue);
+      });
+    }
+  });
 
   group('the details on a phone close once the day no longer has', () {
     testWidgets('their leg: "Restore" brings back a stop in between', (
@@ -2173,18 +2291,4 @@ void main() {
       expect(cross.hitTestable(), findsOneWidget);
     });
   });
-}
-
-final _full = Exception('The disk is full');
-
-/// The disk of the app: once there is an [answer], a change waits for it to be
-/// saved, or not.
-class _Disk extends QueryInterceptor {
-  Completer<void>? answer;
-
-  @override
-  Future<void> commitTransaction(TransactionExecutor inner) async {
-    await answer?.future;
-    await super.commitTransaction(inner);
-  }
 }

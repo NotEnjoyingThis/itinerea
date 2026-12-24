@@ -120,6 +120,7 @@ class _NewTripScreenState extends ConsumerState<NewTripScreen> {
       final tripId = await repository.createTrip(draft);
       ref.invalidate(tripSummariesProvider);
       _messages.say(l10n.tripCreated(draft.name.trim()));
+      if (mounted) closeAbove(context);
       // The new trip opens on its first day (PRD 7.3, S02).
       unawaited(
         navigator.pushReplacement(

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:async';
+
+import 'package:drift/drift.dart' show QueryInterceptor, TransactionExecutor;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -136,6 +139,21 @@ Future<void> breakDisk(DataDatabase database, {String when = 'TRUE'}) =>
 /// Ends [breakDisk].
 Future<void> repairDisk(DataDatabase database) =>
     database.customStatement('DROP TRIGGER broken');
+
+/// What [SlowDisk.answer] gives when a change cannot be saved.
+final diskFull = Exception('The disk is full');
+
+/// The disk of the app: once there is an [answer], a change waits for it to be
+/// saved, or not.
+class SlowDisk extends QueryInterceptor {
+  Completer<void>? answer;
+
+  @override
+  Future<void> commitTransaction(TransactionExecutor inner) async {
+    await answer?.future;
+    await super.commitTransaction(inner);
+  }
+}
 
 /// How many times a screen reader reads [text] by itself.
 int announced(String text) => find.semantics

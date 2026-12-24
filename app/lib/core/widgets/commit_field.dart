@@ -104,7 +104,7 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
     // A change that arrived from elsewhere (another plan, an undo) shows up,
     // unless the user wrote what is not saved. Also with the cursor here:
     // otherwise the old value would be saved again when the field is left.
-    if (_holds(before) || sent != null && _holds(sent.value)) _show(stored);
+    if (_holds(sent == null ? before : sent.value)) _show(stored);
     _sent = null;
     if (_holds(stored)) {
       problem = null;

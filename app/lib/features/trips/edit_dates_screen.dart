@@ -93,6 +93,7 @@ class _EditDatesScreenState extends ConsumerState<EditDatesScreen> {
         ProviderScope.containerOf(context, listen: false),
         widget.tripId,
       );
+      closeAbove(context);
       navigator.pop();
     } on Exception {
       if (!mounted) return;
