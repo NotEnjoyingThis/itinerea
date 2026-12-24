@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/ids.dart';
 import '../../core/models/stop.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../day/leg_repository.dart';
 import '../day/leg_row.dart';
@@ -111,7 +112,7 @@ class LegPlansSheet extends ConsumerWidget {
       navigator.pop();
       if (!await change((legs) => legs.deletePlan(plan.legId!))) return;
       showPlanRemoved(
-        messenger,
+        container.read(messagesProvider),
         l10n,
         plan.plan,
         restore: () async {

@@ -354,7 +354,7 @@ void main() {
 
     // On top of the details, or nobody could touch it.
     expect(find.text('Plan B removed').hitTestable(), findsOneWidget);
-    await tester.tap(find.text('Restore'));
+    await tester.tap(find.text('Restore').hitTestable());
     await tester.pumpAndSettle();
     expect(await letters(), 'ab');
     expect(find.text('Plan A'), findsOneWidget);
@@ -372,7 +372,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('There are already 4 plans: remove one to restore this one'),
+      find.text('There are already 4 plans: this one cannot be restored.'),
       findsOneWidget,
     );
     expect(await letters(), 'abcd');

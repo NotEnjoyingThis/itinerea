@@ -1,0 +1,989 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// What the user reads, and what they keep, when a change cannot be saved
+// (PRD 9.5): the whole app on a database in memory whose disk fills up.
+// Never the network.
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:itinerea/core/database/data_database.dart';
+import 'package:itinerea/core/database/database_providers.dart';
+import 'package:itinerea/core/database/entity_store.dart';
+import 'package:itinerea/core/models/ids.dart';
+import 'package:itinerea/core/models/place.dart';
+import 'package:itinerea/core/models/route.dart' show RouteCalculation;
+import 'package:itinerea/core/models/stop.dart';
+import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/core/providers/map_places.dart';
+import 'package:itinerea/core/providers/service_providers.dart';
+import 'package:itinerea/features/day/leg_repository.dart';
+import 'package:itinerea/features/day/stop_detail_panel.dart';
+import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/routes/leg_panel.dart';
+import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_providers.dart';
+import 'package:itinerea/features/trips/trip_repository.dart';
+import 'package:itinerea/features/trips/trip_screen.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/fake_places.dart';
+import '../support/fake_routing.dart';
+import '../support/fake_transport.dart';
+import '../support/osm_samples.dart';
+import '../support/test_app.dart';
+import '../support/valhalla_samples.dart';
+
+const _phone = Size(390, 844);
+const _desktop = Size(1440, 900);
+const _devices = [('a phone', _phone), ('a desktop', _desktop)];
+
+/// The message at the bottom.
+const _error = 'The change could not be saved. Try again.';
+
+/// Beside "Try again", where the text that was not saved still is.
+const _notSaved = 'The change could not be saved.';
+
+/// Only a new name cannot be saved.
+const _ofNames = "NEW.fields LIKE '%\"name\"%'";
+
+const _uffizi = Coordinates(lat: 43.76783, lon: 11.25529);
+const _duomo = Coordinates(lat: 43.77311, lon: 11.25598);
+
+/// A hotel 80 pixels to the right of the Duomo and 60 below it, on the map
+/// at zoom 14 of a day with the Duomo alone.
+final _hotel = MapPlace(
+  kind: PlaceKind.hotel,
+  coordinates: Coordinates(
+    lat: _duomo.lat - 60 * _degrees * math.cos(_duomo.lat * math.pi / 180),
+    lon: _duomo.lon + 80 * _degrees,
+  ),
+  osmId: 'N2',
+  name: 'Hotel Spagna',
+);
+const _degrees = 360 / (256 * (1 << 14));
+
+void main() {
+  late DataDatabase database;
+  late FakeTransport transport;
+  late EntityId trip;
+  late List<EntityId> days;
+  late List<EntityId> slots;
+
+  setUp(() {
+    database = DataDatabase(NativeDatabase.memory());
+    transport = FakeTransport(osmServices());
+  });
+  tearDown(() => database.close());
+
+  Future<StopRepository> stops() async =>
+      StopRepository(await EntityStore.open(database));
+  Future<LegRepository> legs() async =>
+      LegRepository(await EntityStore.open(database));
+
+  /// The stops saved in the first day.
+  Future<List<DayStop>> stored() async => (await stops()).stopsOfDay(days[0]);
+  Future<List<String>> names() async => [
+    for (final stop in await stored()) stop.name,
+  ];
+
+  /// The names of the plans of a stop, by letter.
+  Future<List<String>> planNames(int stop) async => [
+    for (final plan in await (await stops()).plansOf(slots[stop])) plan.name,
+  ];
+  Future<DayLeg> firstLeg() async =>
+      (await (await legs()).legsOfDay(days[0], await stored())).first;
+
+  /// A trip of two days without dates. On the first the stops [at], of one
+  /// hour each: without a position no route is calculated.
+  Future<void> createTrip([
+    List<(String, Coordinates?)> at = const [
+      ('Uffizi', null),
+      ('Duomo', null),
+      ('Pitti', null),
+    ],
+  ]) async {
+    final store = await EntityStore.open(database);
+    final trips = TripRepository(store);
+    trip = await trips.createTrip(
+      const TripDraft(
+        type: SegmentType.itinerary,
+        name: 'Firenze',
+        dayCount: 2,
+        timezone: 'Europe/Rome',
+        currency: 'EUR',
+      ),
+    );
+    days = [for (final day in await trips.days(trip)) day.id];
+    slots = [
+      for (final (name, coordinates) in at)
+        await StopRepository(store).addStop(
+          tripId: trip,
+          dayId: days[0],
+          name: name,
+          durationMin: 60,
+          place: coordinates == null
+              ? null
+              : PlaceSnapshot(name: name, coordinates: coordinates),
+        ),
+    ];
+  }
+
+  Future<void> addPlan(int stop, String name, [Coordinates? at]) async =>
+      (await stops()).addPlan(
+        tripId: trip,
+        slotId: slots[stop],
+        name: name,
+        place: at == null ? null : PlaceSnapshot(name: name, coordinates: at),
+      );
+
+  Future<void> openTrip(
+    WidgetTester tester, {
+    Size size = _phone,
+    bool screenReader = false,
+    FakePlaces? places,
+    List<Override> overrides = const [],
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpItinerea(
+      tester,
+      database: database,
+      transport: transport,
+      places: places,
+      overrides: [
+        routingProvider.overrideWithValue(FakeRouting()),
+        ...overrides,
+      ],
+    );
+    if (screenReader) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+    }
+    await tapKey(tester, 'trip-${trip.value}');
+  }
+
+  /// The messages at the bottom that can be read: not those behind a sheet
+  /// or a dialog.
+  List<String> messages(WidgetTester tester) {
+    final read = <String>[];
+    for (final bar in find.byType(SnackBar).evaluate()) {
+      final text = find
+          .descendant(
+            of: find.byElementPredicate((element) => element == bar),
+            matching: find.byType(Text),
+          )
+          .first;
+      if (text.hitTestable().evaluate().isEmpty) continue;
+      read.add(tester.widget<Text>(text).data!);
+    }
+    return read;
+  }
+
+  /// Longer than an error stays.
+  Future<void> letErrorGo(WidgetTester tester) async {
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  }
+
+  /// The [error] is read at once, and nothing else; then what was there
+  /// before.
+  Future<void> expectError(
+    WidgetTester tester, {
+    String error = _error,
+    List<String> then = const [],
+  }) async {
+    expect(messages(tester), [error]);
+    await letErrorGo(tester);
+    expect(messages(tester), then);
+  }
+
+  /// Taps the button [label] of the message that can be read.
+  Future<void> tapMessage(WidgetTester tester, String label) async {
+    await tester.tap(find.text(label).hitTestable());
+    await tester.pumpAndSettle();
+  }
+
+  String legKey(int from, int to) =>
+      'leg-${slots[from].value}-${slots[to].value}';
+  Future<void> openStop(WidgetTester tester, int index) =>
+      tapKey(tester, 'stop-${slots[index].value}');
+  Future<void> openPlans(WidgetTester tester, int stop) =>
+      tapKey(tester, 'plans-${slots[stop].value}');
+
+  /// Opens the trip and, on the map of its first day, the card of the hotel.
+  Future<void> openHotel(WidgetTester tester, Size size) async {
+    await openTrip(tester, size: size, places: FakePlaces([_hotel]));
+    if (size == _phone) await tapKey(tester, 'tripTabMap');
+    await toggleLayers(tester, [PoiLayer.hotels]);
+    await tester.tap(find.byKey(Key('mapPlace-${_hotel.id}')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+  }
+
+  /// Deletes a stop from its menu in the list.
+  Future<void> deleteStop(WidgetTester tester, String name) async {
+    await tester.longPress(find.text(name).first);
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'menuDeleteStop');
+  }
+
+  /// What is inside the widget with [key].
+  Finder inside(String key, Finder what) =>
+      find.descendant(of: find.byKey(Key(key)), matching: what);
+
+  /// The text in the field with [key].
+  String textOf(WidgetTester tester, String key) => tester
+      .widget<EditableText>(inside(key, find.byType(EditableText)))
+      .controller
+      .text;
+
+  /// Puts the cursor in the field with [key].
+  Future<void> touch(WidgetTester tester, String key) async {
+    await tester.ensureVisible(find.byKey(Key(key)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key(key)));
+    await tester.pumpAndSettle();
+  }
+
+  /// Writes [text] in the field with [key], then "done".
+  Future<void> enter(WidgetTester tester, String key, String text) async {
+    await tester.ensureVisible(find.byKey(Key(key)));
+    await tester.enterText(find.byKey(Key(key)), text);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+  }
+
+  /// Writes [text] in the sheet that adds a stop, and lets it search.
+  Future<void> search(WidgetTester tester, String text) async {
+    await tester.enterText(find.byKey(const Key('newStopName')), text);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+  }
+
+  bool touchable(String key) =>
+      find.byKey(Key(key)).hitTestable().evaluate().isNotEmpty;
+
+  Future<void> tapTryAgain(WidgetTester tester) async {
+    await tester.ensureVisible(find.text('Try again'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+  }
+
+  group('an error is read at once also with "Restore" on the screen', () {
+    for (final reader in [false, true]) {
+      testWidgets('in a day${reader ? ', with a screen reader' : ''}', (
+        tester,
+      ) async {
+        await createTrip();
+        await openTrip(tester, screenReader: reader);
+        await deleteStop(tester, 'Uffizi');
+        await breakDisk(database);
+
+        await deleteStop(tester, 'Duomo');
+
+        await expectError(tester, then: ['"Uffizi" deleted']);
+        expect(await names(), ['Duomo', 'Pitti']);
+        expect(find.text('Duomo'), findsOneWidget);
+      });
+    }
+
+    for (final (device, size) in _devices) {
+      testWidgets('in the details of a stop on $device', (tester) async {
+        await createTrip();
+        await openTrip(tester, size: size);
+        await deleteStop(tester, 'Uffizi');
+        await openStop(tester, 1);
+        await breakDisk(database);
+
+        await tapKey(tester, 'stopLonger');
+
+        await expectError(tester, then: ['"Uffizi" deleted']);
+        expect(
+          tester.widget<Text>(find.byKey(const Key('stopDurationValue'))).data,
+          '1 h',
+        );
+      });
+    }
+
+    for (final (what, button) in [
+      ('put in use', 'plan-b'),
+      ('removed', 'removePlan-b'),
+    ]) {
+      testWidgets('when an alternative of a stop is $what', (tester) async {
+        await createTrip();
+        await addPlan(1, 'Museo');
+        await openTrip(tester);
+        await deleteStop(tester, 'Uffizi');
+        await openPlans(tester, 1);
+        await breakDisk(database);
+
+        await tapKey(tester, button);
+
+        await expectError(tester, then: ['"Uffizi" deleted']);
+        expect(await names(), ['Duomo', 'Pitti']);
+        expect(await planNames(1), ['Duomo', 'Museo']);
+      });
+    }
+
+    testWidgets('and a screen reader reads it once, in the details too', (
+      tester,
+    ) async {
+      await createTrip();
+      await openTrip(tester, screenReader: true);
+      await openStop(tester, 1);
+      await breakDisk(database);
+
+      await tapKey(tester, 'stopLonger');
+      expect(announced(_notSaved), 1);
+      await letErrorGo(tester);
+      expect(announced(_notSaved), 0);
+
+      // The field says it too, only to who gets there.
+      await enter(tester, 'stopName', 'Battistero');
+      expect(inside('stopName', find.text(_notSaved)), findsOneWidget);
+      expect(announced(_notSaved), 1);
+    });
+  });
+
+  group('"Restore" that is not saved says so and is offered again:', () {
+    /// With [done] on the screen: a first try that fails, then a second one
+    /// that brings [back] what it should.
+    Future<void> expectSecondTry(
+      WidgetTester tester, {
+      required String done,
+      required Future<bool> Function() back,
+      String button = 'Restore',
+    }) async {
+      expect(messages(tester), [done]);
+      await breakDisk(database);
+      await tapMessage(tester, button);
+
+      await expectError(tester, then: [done]);
+      expect(await back(), isFalse);
+      await repairDisk(database);
+      await tapMessage(tester, button);
+      expect(await back(), isTrue);
+      expect(messages(tester), isEmpty);
+    }
+
+    testWidgets('a stop', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await deleteStop(tester, 'Uffizi');
+
+      await expectSecondTry(
+        tester,
+        done: '"Uffizi" deleted',
+        back: () async => (await names()).first == 'Uffizi',
+      );
+      expect(find.text('Uffizi'), findsOneWidget);
+    });
+
+    testWidgets('an alternative of a stop', (tester) async {
+      await createTrip();
+      await addPlan(1, 'Museo');
+      await openTrip(tester);
+      await openPlans(tester, 1);
+      await tapKey(tester, 'removePlan-b');
+
+      await expectSecondTry(
+        tester,
+        done: 'Plan B removed',
+        back: () async => (await planNames(1)).contains('Museo'),
+      );
+    });
+
+    for (final (device, size) in _devices) {
+      testWidgets('"Undo" of a place of the map on $device', (tester) async {
+        await createTrip([('Duomo', _duomo)]);
+        await openHotel(tester, size);
+        await tester.tap(find.byKey(const Key('placeAdd')));
+        // The route to it is calculated for ever.
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(await names(), ['Duomo', 'Hotel Spagna']);
+        expect(messages(tester), ['Hotel Spagna added to day 1']);
+        await breakDisk(database);
+
+        // One message goes, then the next one comes.
+        Future<void> nextMessage() async {
+          for (var i = 0; i < 10; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+
+        await tester.tap(find.text('Undo').hitTestable());
+        await nextMessage();
+        expect(messages(tester), [_error]);
+        await tester.pump(const Duration(seconds: 4));
+        await nextMessage();
+        expect(messages(tester), ['Hotel Spagna added to day 1']);
+        await repairDisk(database);
+        await tapMessage(tester, 'Undo');
+        expect(await names(), ['Duomo']);
+        expect(messages(tester), isEmpty);
+      });
+    }
+  });
+
+  group('a sheet stays open with what was written or chosen:', () {
+    testWidgets('a new stop, then added once', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await tapKey(tester, 'addStop');
+      await search(tester, 'Pranzo');
+      await breakDisk(database);
+
+      await tapKey(tester, 'newStopAdd');
+
+      expect(touchable('newStopAdd'), isTrue);
+      expect(textOf(tester, 'newStopName'), 'Pranzo');
+      expect(find.text(_notSaved).hitTestable(), findsOneWidget);
+      expect(announced(_notSaved), 1);
+      expect(messages(tester), isEmpty);
+      await repairDisk(database);
+      await tester.tap(find.text('Try again'));
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('newStopName')), findsNothing);
+      expect(find.byType(TripScreen), findsOneWidget);
+      expect(await names(), ['Uffizi', 'Duomo', 'Pitti', 'Pranzo']);
+    });
+
+    testWidgets('a place found, without searching it again', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await tapKey(tester, 'addStop');
+      await search(tester, 'Uffizi');
+      await breakDisk(database);
+
+      await tapKey(tester, 'placeSuggestion-0');
+
+      expect(touchable('placeSuggestion-0'), isTrue);
+      expect(find.text(_notSaved).hitTestable(), findsOneWidget);
+      await repairDisk(database);
+      await tapTryAgain(tester);
+      expect((await names()).last, 'Galleria degli Uffizi');
+      expect(
+        transport.requests.where((uri) => uri.path == '/api/'),
+        hasLength(1),
+      );
+    });
+
+    testWidgets('the last place found, with the error in sight', (
+      tester,
+    ) async {
+      await createTrip();
+      await openTrip(tester, size: const Size(390, 420));
+      await tapKey(tester, 'addStop');
+      await search(tester, 'Uffizi');
+      await breakDisk(database);
+      final last = find.byType(ListTile).last;
+      await tester.ensureVisible(last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(last);
+      await tester.pumpAndSettle();
+
+      expect(find.text(_notSaved).hitTestable(), findsOneWidget);
+      expect(find.text('Try again').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('an alternative of a stop', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await openStop(tester, 1);
+      await tapKey(tester, 'stopPlans');
+      await tapKey(tester, 'addPlan');
+      await search(tester, 'Parco');
+      await breakDisk(database);
+
+      await tapKey(tester, 'newStopAdd');
+
+      expect(textOf(tester, 'newStopName'), 'Parco');
+      expect(find.text(_notSaved).hitTestable(), findsOneWidget);
+      await repairDisk(database);
+      await tapKey(tester, 'newStopAdd');
+      expect(find.byKey(const Key('newStopName')), findsNothing);
+      expect(await planNames(1), ['Duomo', 'Parco']);
+    });
+
+    testWidgets('the place of a stop', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await openStop(tester, 0);
+      await tapKey(tester, 'stopFindPlace');
+      await breakDisk(database);
+
+      await tapKey(tester, 'placeSuggestion-0');
+
+      expect(touchable('placeSuggestion-0'), isTrue);
+      expect(find.text(_notSaved).hitTestable(), findsOneWidget);
+      await repairDisk(database);
+      await tapTryAgain(tester);
+      expect(find.byKey(const Key('newStopName')), findsNothing);
+      expect((await stored()).first.place!.osmId, 'W477279033');
+    });
+
+    testWidgets('closed while it saves, the error is at the bottom', (
+      tester,
+    ) async {
+      final disk = Completer<void>();
+      await createTrip();
+      await openTrip(
+        tester,
+        overrides: [
+          stopRepositoryProvider.overrideWith(
+            (ref) async =>
+                _SlowStops(await ref.watch(entityStoreProvider.future), disk),
+          ),
+        ],
+      );
+      await tapKey(tester, 'addStop');
+      await search(tester, 'Pranzo');
+      await tapKey(tester, 'newStopAdd');
+      await tester.tapAt(const Offset(195, 20));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('newStopName')), findsNothing);
+
+      disk.completeError(Exception('The disk is full'));
+      await tester.pumpAndSettle();
+
+      await expectError(tester);
+    });
+  });
+
+  group('the screen shows what is saved:', () {
+    testWidgets('a plan comes in use with its routes, or not at all', (
+      tester,
+    ) async {
+      await createTrip([('Uffizi', _uffizi), ('Duomo', _duomo)]);
+      await addPlan(1, 'Pisa', const Coordinates(lat: 43.72302, lon: 10.39664));
+      final leg = await firstLeg();
+      await (await legs()).saveEditedRoute(
+        tripId: trip,
+        dayId: days[0],
+        leg: leg,
+        profile: null,
+        route: leg.routeOf(
+          const RouteCalculation(
+            geometry: florenceSienaLine,
+            durationMin: 12,
+            distanceM: 3000,
+          ),
+          mode: LegMode.walk,
+          provider: 'valhalla-fossgis',
+          now: DateTime.now(),
+          waypoints: const [_uffizi],
+        ),
+      );
+      await openTrip(tester);
+      await openPlans(tester, 1);
+      await tapKey(tester, 'plan-b');
+      // The plan can be saved, the route cannot.
+      await breakDisk(database, when: "NEW.fields LIKE '%\"route\"%'");
+
+      await tapKey(tester, 'recalculatePlanRoute');
+
+      await expectError(tester);
+      expect(await names(), ['Uffizi', 'Duomo']);
+      expect(find.text('Pisa'), findsNothing);
+    });
+
+    testWidgets('a stop whose day is gone comes back on the last one', (
+      tester,
+    ) async {
+      await createTrip([('Uffizi', null)]);
+      await (await stops()).addStop(
+        tripId: trip,
+        dayId: days[1],
+        name: 'Siena',
+      );
+      await openTrip(tester);
+      await tapKey(tester, 'day-2');
+      await deleteStop(tester, 'Siena');
+      await TripRepository(await EntityStore.open(database))
+          .changeDates(trip, startDate: null, dayCount: 1, removedStops: null);
+      ProviderScope.containerOf(tester.element(find.byType(TripScreen)))
+          .invalidate(tripDaysProvider(trip));
+      await tester.pumpAndSettle();
+
+      await tapMessage(tester, 'Restore');
+
+      expect(await names(), ['Uffizi', 'Siena']);
+      expect(find.text('Siena'), findsOneWidget);
+      expect(messages(tester), ['Siena added to day 1']);
+    });
+
+    testWidgets('with 4 plans again, the one removed cannot come back', (
+      tester,
+    ) async {
+      await createTrip();
+      for (final name in ['B', 'C', 'D']) {
+        await addPlan(1, name);
+      }
+      await openTrip(tester);
+      await openPlans(tester, 1);
+      await tapKey(tester, 'removePlan-d');
+      await addPlan(1, 'Another D');
+
+      await tapMessage(tester, 'Restore');
+
+      await expectError(
+        tester,
+        error: 'There are already 4 plans: this one cannot be restored.',
+      );
+    });
+  });
+
+  // Otherwise it would save the old value again when it is left.
+  group('a field with the cursor in it, and nothing written, shows', () {
+    for (final (device, size) in _devices) {
+      testWidgets('the name of another plan, on $device', (tester) async {
+        await createTrip();
+        await addPlan(1, 'Museo');
+        await openTrip(tester, size: size);
+        await openStop(tester, 1);
+        await touch(tester, 'stopName');
+
+        await tapKey(tester, 'stopPlans');
+        await tapKey(tester, 'plan-b');
+        expect(textOf(tester, 'stopName'), 'Museo');
+        await tapKey(tester, 'closeStopDetail');
+
+        expect(find.byType(StopDetailPanel), findsNothing);
+        expect(await planNames(1), ['Duomo', 'Museo']);
+      });
+
+      testWidgets('the hours that arrive from OpenStreetMap, on $device', (
+        tester,
+      ) async {
+        const hours = 'Tu-Su 08:15-18:30; Mo off; Jan 1 off; Dec 25 off';
+        await createTrip();
+        await (await stops()).setPlace(
+          (await stored())[1].stopId,
+          const PlaceSnapshot(
+            name: 'Uffizi',
+            coordinates: _uffizi,
+            osmId: 'W23478542',
+          ),
+        );
+        await openTrip(tester, size: size);
+        await openStop(tester, 1);
+        await touch(tester, 'stopOpeningHours');
+
+        await tapKey(tester, 'placeDetailsRefresh');
+        expect(textOf(tester, 'stopOpeningHours'), hours);
+        await tapKey(tester, 'closeStopDetail');
+
+        expect((await stored())[1].place!.openingHours, hours);
+      });
+    }
+  });
+
+  group('a message on the screen hides nothing for good:', () {
+    /// Scrolls to the end the list that holds the widget with [key].
+    Future<void> scrollToEnd(WidgetTester tester, String key) async {
+      final position = Scrollable.of(tester.element(find.byKey(Key(key))))
+          .position;
+      // The end of a long list is known only once it is near.
+      while (position.pixels < position.maxScrollExtent) {
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    for (final (device, size) in _devices) {
+      testWidgets('"Delete" in the details on $device', (tester) async {
+        await createTrip();
+        await openTrip(tester, size: size);
+        await deleteStop(tester, 'Uffizi');
+        await openStop(tester, 1);
+        expect(messages(tester), ['"Uffizi" deleted']);
+
+        await scrollToEnd(tester, 'stopDelete');
+
+        expect(touchable('stopDelete'), isTrue);
+      });
+    }
+  });
+
+  group('a field that could not be saved keeps its text, marked, and saves '
+      'it again', () {
+    Future<void> done(WidgetTester tester, String key) async {
+      await tester.showKeyboard(find.byKey(Key(key)));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> goInAndOut(WidgetTester tester, String key) async {
+      await tester.showKeyboard(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tryAgain(WidgetTester tester, String _) async {
+      final size = tester.getSize(find.widgetWithText(TextButton, 'Try again'));
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+      await tapTryAgain(tester);
+    }
+
+    for (final (how, again) in [
+      ('with Enter', done),
+      ('when it is left', goInAndOut),
+      ('with "Try again"', tryAgain),
+    ]) {
+      testWidgets('$how: the name of a stop', (tester) async {
+        await createTrip();
+        await openTrip(tester);
+        await openStop(tester, 1);
+        final mark = inside('stopName', find.text(_notSaved));
+        await breakDisk(database);
+
+        await enter(tester, 'stopName', 'Battistero');
+        expect(textOf(tester, 'stopName'), 'Battistero');
+        expect(mark, findsOneWidget);
+        await expectError(tester);
+        // The rest of the details shows what is saved.
+        expect(
+          find.descendant(
+            of: find.byType(StopDetailPanel),
+            matching: find.text('Duomo'),
+          ),
+          findsOneWidget,
+        );
+
+        await again(tester, 'stopName');
+        expect(mark, findsOneWidget);
+        await expectError(tester);
+        expect(await names(), ['Uffizi', 'Duomo', 'Pitti']);
+
+        await repairDisk(database);
+        await again(tester, 'stopName');
+        expect(mark, findsNothing);
+        expect(await names(), ['Uffizi', 'Battistero', 'Pitti']);
+      });
+    }
+
+    testWidgets('a new link comes back in its field', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await openStop(tester, 1);
+      await breakDisk(database);
+
+      await enter(tester, 'stopLinkAdd', 'www.uffizi.it');
+      expect(textOf(tester, 'stopLinkAdd'), 'www.uffizi.it');
+      expect(inside('stopLinkAdd', find.text(_notSaved)), findsOneWidget);
+
+      await repairDisk(database);
+      await tapTryAgain(tester);
+      expect(textOf(tester, 'stopLinkAdd'), isEmpty);
+      expect(find.text(_notSaved), findsNothing);
+      expect((await stored())[1].links, [Uri.parse('https://www.uffizi.it')]);
+    });
+
+    testWidgets('unless the text saved is written again', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await openStop(tester, 1);
+      await breakDisk(database);
+      await enter(tester, 'stopName', 'Battistero');
+      expect(find.text(_notSaved), findsOneWidget);
+
+      await enter(tester, 'stopName', 'Duomo');
+
+      expect(find.text(_notSaved), findsNothing);
+    });
+  });
+
+  group('the details on a phone close once the day no longer has', () {
+    testWidgets('their leg: "Restore" brings back a stop in between', (
+      tester,
+    ) async {
+      await createTrip();
+      await openTrip(tester);
+      await deleteStop(tester, 'Duomo');
+      await tapKey(tester, legKey(0, 2));
+      expect(find.byType(LegPanel), findsOneWidget);
+
+      await tapMessage(tester, 'Restore');
+
+      expect(await names(), ['Uffizi', 'Duomo', 'Pitti']);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(TripScreen), findsOneWidget);
+    });
+
+    for (final covered in [false, true]) {
+      testWidgets('their stop${covered ? ', also under something else' : ''}', (
+        tester,
+      ) async {
+        await createTrip();
+        await openTrip(tester);
+        await openStop(tester, 1);
+        if (covered) await tapKey(tester, 'stopTime');
+
+        await (await stops()).deleteStop(slots[1]);
+        ProviderScope.containerOf(tester.element(find.byType(StopDetailPanel)))
+            .invalidate(dayStopsProvider);
+        await tester.pumpAndSettle();
+        if (covered) {
+          expect(find.byType(TimePickerDialog), findsOneWidget);
+          await tester.tap(find.text('Cancel'));
+          await tester.pumpAndSettle();
+        }
+
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(find.byType(TripScreen), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
+  group('"Delete" in the details', () {
+    for (final (device, size) in _devices) {
+      for (final (what, field, text) in [
+        ('not saved', 'stopName', 'Battistero'),
+        ('not valid', 'stopLinkAdd', 'not a link'),
+      ]) {
+        testWidgets('with a field $what, on $device', (tester) async {
+          await createTrip();
+          await openTrip(tester, size: size);
+          await openStop(tester, 1);
+          await breakDisk(database, when: _ofNames);
+          await enter(tester, field, text);
+
+          await tapKey(tester, 'stopDelete');
+
+          expect(find.byType(StopDetailPanel), findsNothing);
+          expect(messages(tester), ['"Duomo" deleted']);
+          expect(await names(), ['Uffizi', 'Pitti']);
+        });
+
+        testWidgets('or "Undo" of a place just added, with a field $what, '
+            'on $device', (tester) async {
+          // The last one without a position: no route is calculated.
+          await createTrip([('Duomo', _duomo), ('Pitti', null)]);
+          await openHotel(tester, size);
+          await tapKey(tester, 'placeAdd');
+          if (size == _phone) await tapKey(tester, 'tripTabDays');
+          await tapKey(tester, 'stop-${(await stored()).last.slotId.value}');
+          await breakDisk(database, when: _ofNames);
+          await enter(tester, field, text);
+          await letErrorGo(tester);
+
+          await tapMessage(tester, 'Undo');
+
+          expect(find.byType(StopDetailPanel), findsNothing);
+          expect(messages(tester), isEmpty);
+          expect(await names(), ['Duomo', 'Pitti']);
+        });
+      }
+
+      testWidgets('that fails leaves them open, with the text and the '
+          'error, on $device', (tester) async {
+        await createTrip();
+        await openTrip(tester, size: size);
+        await openStop(tester, 1);
+        await breakDisk(database);
+        await enter(tester, 'stopName', 'Battistero');
+
+        await tapKey(tester, 'stopDelete');
+
+        expect(textOf(tester, 'stopName'), 'Battistero');
+        expect(inside('stopName', find.text(_notSaved)), findsOneWidget);
+        await expectError(tester);
+        expect(await names(), ['Uffizi', 'Duomo', 'Pitti']);
+      });
+    }
+  });
+
+  group('the cross of a message', () {
+    final cross = find.widgetWithIcon(IconButton, Icons.close_rounded);
+
+    testWidgets(
+      'closes it and restores nothing',
+      (tester) async {
+        await createTrip();
+        await openTrip(tester);
+        await deleteStop(tester, 'Uffizi');
+        expect(find.byTooltip('Close the message'), findsOneWidget);
+        final size = tester.getSize(cross);
+        expect(size.width, greaterThanOrEqualTo(48));
+        expect(size.height, greaterThanOrEqualTo(48));
+
+        await tester.tap(cross);
+        await tester.pumpAndSettle();
+
+        expect(messages(tester), isEmpty);
+        expect(await names(), ['Duomo', 'Pitti']);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.windows,
+      }),
+    );
+
+    testWidgets('of an error gives "Restore" back', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      await deleteStop(tester, 'Uffizi');
+      await breakDisk(database);
+      await deleteStop(tester, 'Duomo');
+
+      await tester.tap(cross);
+      await tester.pumpAndSettle();
+
+      expect(messages(tester), ['"Uffizi" deleted']);
+    });
+
+    testWidgets('is there with a long name, a small screen and large text', (
+      tester,
+    ) async {
+      const name = 'Galleria degli Uffizi e Corridoio Vasariano';
+      await createTrip([(name, null)]);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      await openTrip(tester, size: const Size(320, 640));
+      await openStop(tester, 0);
+      await tapKey(tester, 'stopDelete');
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Restore').hitTestable(), findsOneWidget);
+      expect(cross.hitTestable(), findsOneWidget);
+    });
+  });
+}
+
+/// The stops on the database of the app, on a disk that ends the first save
+/// only when [_disk] does.
+class _SlowStops extends StopRepository {
+  _SlowStops(super.store, this._disk);
+
+  final Completer<void> _disk;
+
+  @override
+  Future<void> rename(EntityId stopId, String name) => _disk.future;
+
+  @override
+  Future<EntityId> addStop({
+    required EntityId tripId,
+    required EntityId dayId,
+    required String name,
+    PlaceSnapshot? place,
+    StopKind? kind,
+    int durationMin = StopRepository.defaultDurationMin,
+    int? index,
+    DateTime? now,
+  }) async {
+    await _disk.future;
+    return super.addStop(tripId: tripId, dayId: dayId, name: name);
+  }
+}

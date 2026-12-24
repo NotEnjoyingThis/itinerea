@@ -20,6 +20,7 @@ import '../../core/models/trip.dart';
 import '../../core/net/http_transport.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/time/timezones.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../navigate/navigator_links.dart';
 import '../navigate/navigator_sheet.dart';
@@ -116,6 +117,8 @@ class DayViewState extends ConsumerState<DayView> {
 
   Future<StopRepository> get _stops => ref.read(stopRepositoryProvider.future);
 
+  Messages get _messages => ref.read(messagesProvider);
+
   @override
   void didUpdateWidget(DayView oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -125,26 +128,24 @@ class DayViewState extends ConsumerState<DayView> {
 
   /// Makes a change and gives its result; null if it failed, and says so.
   Future<T?> _run<T>(Future<T> Function() change) async {
-    final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      return await change();
-    } on Exception {
-      messenger.showSnackBar(SnackBar(content: Text(l10n.changeError)));
-      return null;
-    }
+    T? result;
+    await _messages.attempt(() async => result = await change());
+    return result;
   }
 
   /// Opens the "add stop" sheet (flow FL1).
-  Future<void> addStop() async {
-    final choice = await showModalBottomSheet<NewStop>(
+  Future<void> addStop() {
+    final dayId = _dayId;
+    return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => AddStopSheet(tripId: widget.tripId, dayId: _dayId),
+      builder: (_) => AddStopSheet(
+        tripId: widget.tripId,
+        dayId: dayId,
+        onAdd: (stop) => _add(stop, to: dayId),
+      ),
     );
-    if (choice == null || !mounted) return;
-    await _run(() => _add(choice, to: _dayId));
   }
 
   /// Adds [stop] at the end of the day [to] and gives its position;
@@ -185,38 +186,21 @@ class DayViewState extends ConsumerState<DayView> {
     required ValueChanged<EntityId> onAdded,
   }) async {
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    final accessible = MediaQuery.accessibleNavigationOf(context);
+    final messages = _messages;
+    final container = ProviderScope.containerOf(context, listen: false);
     final day = askDay ? await _chooseDay(l10n.mapAddToTitle) : widget.day;
     if (day == null || !mounted) return false;
     final slotId = await _run(
       () => _add(NewStop.at(place), to: day.id, onAdded: onAdded),
     );
     if (slotId == null) return false;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(l10n.mapPlaceAdded(place.name, day.index)),
-          // It covers the credits of the map: it goes away on its own,
-          // unless a screen reader needs the time to reach "Undo".
-          duration: const Duration(seconds: 10),
-          persist: accessible,
-          action: SnackBarAction(
-            label: l10n.actionUndo,
-            onPressed: () async {
-              final container = ProviderScope.containerOf(
-                messenger.context,
-                listen: false,
-              );
-              final stops = await container.read(stopRepositoryProvider.future);
-              await stops.deleteStop(slotId);
-              // Every day: the stop may have moved in the meantime.
-              container.invalidate(dayStopsProvider);
-            },
-          ),
-        ),
-      );
+    messages.offer(
+      l10n.mapPlaceAdded(place.name, day.index),
+      label: l10n.actionUndo,
+      // It covers the credits of the map.
+      brief: true,
+      undo: () => _delete(container, slotId),
+    );
     return true;
   }
 
@@ -297,37 +281,43 @@ class DayViewState extends ConsumerState<DayView> {
   /// Deletes [stop] and offers to bring it back (PRD 9.5).
   Future<void> deleteStop(DayStop stop) async {
     final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
+    final messages = _messages;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final tripId = widget.tripId;
     final dayId = _dayId;
-    // What is being written in its details is saved first: a deleted stop
-    // takes no changes, and "Restore" brings the text back too.
-    FocusManager.instance.primaryFocus?.unfocus();
-    await WidgetsBinding.instance.endOfFrame;
-    await _run(() async {
-      await (await _stops).deleteStop(stop.slotId);
-      ref.invalidate(dayStopsProvider(dayId));
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(l10n.stopDeleted(stop.name)),
-            action: SnackBarAction(
-              label: l10n.actionRestore,
-              onPressed: () async {
-                final container = ProviderScope.containerOf(
-                  messenger.context,
-                  listen: false,
-                );
-                final stops = await container.read(
-                  stopRepositoryProvider.future,
-                );
-                await stops.restoreStop(stop.slotId);
-                container.invalidate(dayStopsProvider(dayId));
-              },
-            ),
-          ),
-        );
-    });
+    final slotId = stop.slotId;
+    if (!await messages.attempt(() => _delete(container, slotId))) return;
+    messages.offer(
+      l10n.stopDeleted(stop.name),
+      undo: () async {
+        final stops = await container.read(stopRepositoryProvider.future);
+        await stops.restoreStop(slotId);
+        // Its day may have gone, with a shorter trip: the last one takes it.
+        final days = await container.read(tripDaysProvider(tripId).future);
+        if (!days.any((day) => day.id == dayId)) {
+          // A position past the end means "at the end".
+          await stops.moveStop(slotId, toDayId: days.last.id, toIndex: 1 << 20);
+          messages.say(l10n.mapPlaceAdded(stop.name, days.last.index));
+        }
+        container.invalidate(dayStopsProvider);
+      },
+    );
+  }
+
+  /// Deletes a stop, with what is written in its details: it is saved first,
+  /// since a deleted stop takes no changes and "Restore" brings it back too.
+  /// What cannot be saved is lost, and nobody is asked.
+  static Future<void> _delete(
+    ProviderContainer container,
+    EntityId slotId,
+  ) async {
+    final messages = container.read(messagesProvider);
+    await messages.saveFields(of: slotId);
+    final stops = await container.read(stopRepositoryProvider.future);
+    await stops.deleteStop(slotId);
+    messages.giveUp(of: slotId);
+    // Every day: the stop may have moved in the meantime.
+    container.invalidate(dayStopsProvider);
   }
 
   Future<void> _stopMenu(DayStop stop) async {
@@ -670,8 +660,8 @@ class DayViewState extends ConsumerState<DayView> {
             const Center(child: CircularProgressIndicator()),
           ),
           _ => SliverPadding(
-            // Room for the "+" button under the last stop.
-            padding: const EdgeInsets.only(top: 4, bottom: 88),
+            // Also room for the "+" button under the last stop.
+            padding: EdgeInsets.only(top: 4, bottom: messageRoom(context)),
             sliver: SliverMainAxisGroup(
               slivers: [
                 SliverReorderableList(

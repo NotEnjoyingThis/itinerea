@@ -10,6 +10,7 @@ import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
 import '../../core/providers/map_places.dart';
 import '../../core/theme/window_size.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../day/day_view.dart';
 import '../day/leg_repository.dart';
@@ -106,7 +107,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   /// Opens the card of [place] on the map, or closes it with null.
   void _showPlace(MapPlace? place) {
     // A message at the bottom would hide the buttons of the card.
-    if (place != null) ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    if (place != null) ref.read(messagesProvider).withdraw();
     _showDetails(place: place);
   }
 
@@ -127,26 +128,57 @@ class _TripScreenState extends ConsumerState<TripScreen> {
   void _dropStop(DayStop stop, DaySummary day) =>
       unawaited(_dayView.currentState?.moveToDay(stop, day));
 
-  /// Shows a panel from the bottom, on phones, above the keyboard.
-  Future<void> _showSheet(Widget Function(BuildContext sheetContext) panel) =>
-      showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        showDragHandle: true,
-        builder: (sheetContext) => Padding(
+  /// Shows from the bottom, on phones, the details of a stop or of a leg of
+  /// [day], above the keyboard, while the day still has it ([isThere]):
+  /// otherwise they would stay open, and empty. [panel] gets what closes
+  /// them.
+  Future<void> _showSheet(
+    DaySummary day, {
+    required bool Function(List<DayStop> stops) isThere,
+    required Widget Function(VoidCallback close) panel,
+  }) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (_) => Consumer(
+      builder: (context, ref, _) {
+        final sheet = ModalRoute.of(context)!;
+        final navigator = Navigator.of(context);
+        ref.listen(dayStopsProvider(day.id), (_, stops) {
+          final now = stops.value;
+          if (now == null || isThere(now) || !sheet.isActive) return;
+          if (sheet.isCurrent) return navigator.pop();
+          navigator.removeRoute(sheet);
+        });
+        return Padding(
           // Stay above the keyboard.
           padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
           ),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.85,
             ),
-            child: panel(sheetContext),
+            // The messages of the app show here too, not only behind.
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              resizeToAvoidBottomInset: false,
+              // A Scaffold keeps Esc for its drawer: here it closes this.
+              body: Actions(
+                actions: {
+                  DismissIntent: CallbackAction<DismissIntent>(
+                    onInvoke: (_) => navigator.pop(),
+                  ),
+                },
+                child: panel(navigator.pop),
+              ),
+            ),
           ),
-        ),
-      );
+        );
+      },
+    ),
+  );
 
   Future<void> _openStop(DayStop stop, DaySummary day, String currency) async {
     if (WindowSize.of(context) != WindowSize.compact) {
@@ -154,20 +186,20 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     }
     _closeDetails();
     await _showSheet(
-      (sheetContext) => StopDetailPanel(
+      day,
+      isThere: (stops) => stops.hasStop(stop.slotId),
+      panel: (close) => StopDetailPanel(
         tripId: _tripId,
         dayId: day.id,
         slotId: stop.slotId,
         currency: currency,
-        onClose: () => Navigator.of(sheetContext).pop(),
+        onClose: close,
         onMove: (stop) {
-          Navigator.of(sheetContext).pop();
+          close();
           unawaited(_dayView.currentState?.moveToAnotherDay(stop));
         },
-        onDelete: (stop) {
-          Navigator.of(sheetContext).pop();
-          unawaited(_dayView.currentState?.deleteStop(stop));
-        },
+        // They close once the stop has left the day, if it can be deleted.
+        onDelete: (stop) => unawaited(_dayView.currentState?.deleteStop(stop)),
       ),
     );
   }
@@ -183,21 +215,15 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     }
     _closeDetails();
     await _showSheet(
-      // A messenger of its own: "Restore" after a change of means shows in
-      // the sheet, not behind it.
-      (sheetContext) => ScaffoldMessenger(
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          resizeToAvoidBottomInset: false,
-          body: LegPanel(
-            tripId: _tripId,
-            dayId: day.id,
-            fromSlotId: from,
-            toSlotId: to,
-            segment: segment,
-            onClose: () => Navigator.of(sheetContext).pop(),
-          ),
-        ),
+      day,
+      isThere: (stops) => stops.hasLeg(from, to),
+      panel: (close) => LegPanel(
+        tripId: _tripId,
+        dayId: day.id,
+        fromSlotId: from,
+        toSlotId: to,
+        segment: segment,
+        onClose: close,
       ),
     );
   }

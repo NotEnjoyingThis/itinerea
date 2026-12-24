@@ -9,6 +9,7 @@ import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
 import '../../core/net/http_transport.dart';
 import '../../core/providers/service_providers.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../trips/trip_providers.dart';
 
@@ -206,6 +207,7 @@ class AddStopSheet extends ConsumerStatefulWidget {
   const AddStopSheet({
     required this.tripId,
     required this.dayId,
+    required this.onAdd,
     this.name,
     this.title,
     super.key,
@@ -216,6 +218,10 @@ class AddStopSheet extends ConsumerStatefulWidget {
 
   /// Day of the stop.
   final EntityId dayId;
+
+  /// Saves what the user chose, then the sheet closes. If it throws, the
+  /// sheet stays open as it is, says so, and the user can try again.
+  final Future<void> Function(NewStop stop) onAdd;
 
   /// Title of the sheet; by default it says what the sheet does.
   final String? title;
@@ -239,6 +245,11 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
   List<PlaceSuggestion> _places = const [];
   ServiceFailureKind? _failure;
   bool _tried = false;
+  bool _saving = false;
+  // Says that what the user chose was not saved, and tries again: at the top
+  // of the places found.
+  Widget? _notSaved;
+  final _list = ScrollController();
 
   @override
   void initState() {
@@ -260,11 +271,13 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
   void dispose() {
     _pause?.cancel();
     _text.dispose();
+    _list.dispose();
     super.dispose();
   }
 
   void _onChanged(String text) {
     _pause?.cancel();
+    if (_notSaved != null) setState(() => _notSaved = null);
     final query = text.trim();
     if (query.length < ref.read(placeSearchProvider).minimumQueryLength) {
       // Too short to search: what is shown no longer matches.
@@ -322,7 +335,27 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
   void _addNameOnly() {
     final name = _text.text.trim();
     if (name.isEmpty) return setState(() => _tried = true);
-    Navigator.of(context).pop(NewStop.free(name));
+    unawaited(_save(NewStop.free(name)));
+  }
+
+  Future<void> _save(NewStop stop) async {
+    // A second tap while the first one is being saved.
+    if (_saving) return;
+    _saving = true;
+    final closed = await ref
+        .read(messagesProvider)
+        .attemptAndClose(context, () => widget.onAdd(stop));
+    if (closed) return;
+    setState(() {
+      _saving = false;
+      _notSaved = NotSaved(
+        // A screen reader reads it again at every try.
+        key: UniqueKey(),
+        live: true,
+        onRetry: () => _save(stop),
+      );
+    });
+    _list.jumpTo(0);
   }
 
   @override
@@ -385,15 +418,16 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
           ),
           Flexible(
             child: ListView(
+              controller: _list,
               shrinkWrap: true,
               padding: EdgeInsets.zero,
               children: [
+                ?_notSaved,
                 PlaceResults(
                   places: _searched == null ? null : _places,
                   failure: _failure,
                   onRetry: _searched == null ? null : () => _find(_searched!),
-                  onPicked: (suggestion) =>
-                      Navigator.of(context).pop(NewStop.at(suggestion.place)),
+                  onPicked: (suggestion) => _save(NewStop.at(suggestion.place)),
                 ),
               ],
             ),

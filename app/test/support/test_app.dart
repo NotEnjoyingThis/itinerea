@@ -29,9 +29,10 @@ import 'fake_transport.dart';
 /// throw, to show the error state).
 ///
 /// External services answer through [transport]; without it the app is
-/// offline. The cache is a database in memory: never the network, never
-/// the disk. The map of a trip draws on [baseMap], by default a plain
-/// background, and its layers show the [places], by default none.
+/// offline. The cache is a database in memory, by default empty, or [cache]:
+/// never the network, never the disk. The map of a trip draws on [baseMap],
+/// by default a plain background, and its layers show the [places], by
+/// default none.
 Future<void> pumpItinerea(
   WidgetTester tester, {
   Locale systemLocale = const Locale('en'),
@@ -39,6 +40,7 @@ Future<void> pumpItinerea(
   List<TripSummary> trips = const [],
   Future<List<TripSummary>> Function()? loadTrips,
   DataDatabase? database,
+  CacheDatabase? cache,
   HttpTransport? transport,
   LocalDate? today,
   LocalTime now = const LocalTime(9, 30),
@@ -51,15 +53,15 @@ Future<void> pumpItinerea(
   tester.platformDispatcher.localesTestValue = [systemLocale];
   tester.platformDispatcher.platformBrightnessTestValue = systemBrightness;
   addTearDown(tester.platformDispatcher.clearAllTestValues);
-  final cache = CacheDatabase(NativeDatabase.memory());
-  addTearDown(cache.close);
+  final cached = cache ?? CacheDatabase(NativeDatabase.memory());
+  if (cache == null) addTearDown(cached.close);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         httpTransportProvider.overrideWithValue(
           transport ?? FakeTransport.offline(),
         ),
-        cacheDatabaseProvider.overrideWith((ref) => cache),
+        cacheDatabaseProvider.overrideWith((ref) => cached),
         if (database != null)
           dataDatabaseProvider.overrideWith((ref) => database)
         else
@@ -123,13 +125,23 @@ Future<void> toggleLayers(WidgetTester tester, List<PoiLayer> layers) async {
   await tester.pumpAndSettle();
 }
 
-/// Makes every change to [database] fail, as on a full disk, until
-/// [repairDisk].
-Future<void> breakDisk(DataDatabase database) => database.customStatement(
-  'CREATE TRIGGER broken BEFORE INSERT ON operation_rows '
-  "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-);
+/// Makes every change to [database] fail, as on a full disk, or only those
+/// [when] an SQL condition is true of the new row; until [repairDisk].
+Future<void> breakDisk(DataDatabase database, {String when = 'TRUE'}) =>
+    database.customStatement(
+      'CREATE TRIGGER broken BEFORE INSERT ON operation_rows WHEN $when '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
 
 /// Ends [breakDisk].
 Future<void> repairDisk(DataDatabase database) =>
     database.customStatement('DROP TRIGGER broken');
+
+/// How many times a screen reader reads [text] by itself.
+int announced(String text) => find.semantics
+    .byPredicate((node) {
+      final data = node.getSemanticsData();
+      return data.flagsCollection.isLiveRegion && data.label.contains(text);
+    })
+    .evaluate()
+    .length;

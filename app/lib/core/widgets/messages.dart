@@ -11,6 +11,19 @@ import '../theme/window_size.dart';
 /// The messages of the app: nothing else talks at the bottom of the screen.
 final messagesProvider = Provider<Messages>((ref) => Messages());
 
+/// A field that saves by itself, while it is on the screen.
+abstract interface class OpenField {
+  /// The stop or the leg it is about.
+  Object? get of;
+
+  /// Saves what is written, unless it is saved already; false if it cannot
+  /// be.
+  Future<bool> save();
+
+  /// Drops what is written and shows what is saved.
+  void giveUp();
+}
+
 /// What the app says of the changes the user makes, so that none is lost
 /// unseen (PRD 9.5).
 ///
@@ -19,6 +32,8 @@ final messagesProvider = Provider<Messages>((ref) => Messages());
 /// undone. Flutter alone would keep an error waiting behind "Restore", which
 /// does not go away by itself. Here the error shows at once, then the offer
 /// that is still good comes back, also when it is the offer that has failed.
+///
+/// A text that could not be saved stays in its field.
 class Messages {
   /// Of the whole app: a message outlives the page or the sheet it is about.
   final key = GlobalKey<ScaffoldMessengerState>();
@@ -26,6 +41,7 @@ class Messages {
   SnackBar? _text;
   SnackBar? _offer;
   Object? _offerOf;
+  final _fields = <OpenField>{};
 
   /// Makes [change]: true once it is saved; otherwise false, and says so.
   Future<bool> attempt(Future<void> Function() change) => _attempt(change);
@@ -45,6 +61,22 @@ class Messages {
       _sayOf((l10n) => l10n.changeError);
       return false;
     }
+  }
+
+  /// Makes the [change] asked in the sheet of [context], which closes once it
+  /// is saved. False if it was not and the sheet, still open, has to say so:
+  /// it covers the message.
+  Future<bool> attemptAndClose(
+    BuildContext context,
+    Future<void> Function() change,
+  ) async {
+    final sheet = ModalRoute.of(context)!;
+    final navigator = Navigator.of(context);
+    final saved = await attempt(change);
+    // The user may have closed it in the meantime.
+    if (!sheet.isCurrent) return true;
+    if (saved) navigator.pop();
+    return saved;
   }
 
   /// Says [text] at once, for a few seconds.
@@ -164,6 +196,35 @@ class Messages {
       ],
     ),
   );
+
+  /// [field] is on the screen: [saveFields] saves it.
+  void open(OpenField field) => _fields.add(field);
+
+  /// [field] goes away: saves what is written in it.
+  Future<void> closed(OpenField field) {
+    _fields.remove(field);
+    return field.save();
+  }
+
+  Iterable<OpenField> _fieldsOf(Object? of) =>
+      _fields.where((field) => of == null || field.of == of);
+
+  /// Saves what is written in every open field, or only in those [of]
+  /// something; false if one cannot be.
+  Future<bool> saveFields({Object? of}) async {
+    final saved = await Future.wait([
+      for (final field in _fieldsOf(of)) field.save(),
+    ]);
+    return !saved.contains(false);
+  }
+
+  /// Drops what is written in them and could not be saved.
+  void giveUp({Object? of}) {
+    _forgetText();
+    for (final field in _fieldsOf(of)) {
+      field.giveUp();
+    }
+  }
 }
 
 /// At least 48 pixels to touch also on a desktop, where Flutter makes buttons
@@ -172,6 +233,56 @@ const touchTarget = ButtonStyle(
   minimumSize: WidgetStatePropertyAll(Size.square(48)),
   visualDensity: VisualDensity.standard,
 );
+
+/// Beside what could not be saved and is still there: says so, with a button
+/// to try again.
+class NotSaved extends StatelessWidget {
+  /// Creates the line; [text] is what it says, if not the usual one.
+  const NotSaved({
+    required this.onRetry,
+    this.text,
+    this.live = false,
+    super.key,
+  });
+
+  /// Tries again.
+  final VoidCallback onRetry;
+
+  /// What was not saved; null for a change.
+  final String? text;
+
+  /// True if no message says it: a screen reader reads it by itself, once
+  /// for each key.
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Semantics(
+      container: true,
+      liveRegion: live,
+      // With large text the button goes under the words.
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            text ?? l10n.changeNotSaved,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+          TextButton(
+            style: touchTarget,
+            onPressed: onRetry,
+            child: Text(l10n.retry),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// The room to leave at the end of what scrolls, as tall as a message with its
 /// button under the text: one that stays must not cover the last thing.

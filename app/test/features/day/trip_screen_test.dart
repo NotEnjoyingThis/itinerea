@@ -292,7 +292,7 @@ void main() {
 
       await submit(tester, 'stopName', 'Galleria degli Uffizi');
       expect(
-        find.text('The change could not be saved. Try again.'),
+        find.text('The change could not be saved. Try again.').hitTestable(),
         findsOneWidget,
       );
       expect((await stored(trip.days[0])).name, 'Uffizi');

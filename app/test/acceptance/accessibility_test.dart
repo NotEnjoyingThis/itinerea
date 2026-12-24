@@ -18,6 +18,7 @@ import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/providers/map_places.dart';
+import 'package:itinerea/core/widgets/messages.dart';
 import 'package:itinerea/features/day/add_stop_sheet.dart';
 import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/plans_sheet.dart';
@@ -351,6 +352,18 @@ void main() {
     expect(find.byType(StopDetailPanel), findsOneWidget);
   }
 
+  /// The name of a stop that cannot be saved, still in its field, and the
+  /// message that says so.
+  Future<void> writeInVain(WidgetTester tester) async {
+    await openDetails(tester);
+    await breakDisk(database);
+    await tester.enterText(find.byKey(const Key('stopName')), 'Uffizi');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.byType(NotSaved), findsOneWidget);
+    expect(find.byTooltip('Chiudi il messaggio'), findsWidgets);
+  }
+
   /// Two destinations of a trip, a place and only a name, and below them the
   /// places found by another search (F1.1).
   Future<void> addDestinations(WidgetTester tester) async {
@@ -540,6 +553,17 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
       expect(find.byType(AddStopSheet), findsOneWidget);
+    },
+    'a text not saved': writeInVain,
+    'a stop not added': (tester) async {
+      await openTrip(tester);
+      await tapKey(tester, 'addStop');
+      await tester.enterText(find.byKey(const Key('newStopName')), 'Uffizi');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      await breakDisk(database);
+      await tapKey(tester, 'placeSuggestion-0');
+      expect(find.byType(NotSaved), findsOneWidget);
     },
     'sheet of the plans': (tester) async {
       await openTrip(tester);
