@@ -138,6 +138,35 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('a few metres are never "0 m", in the row and in the details', (
+    tester,
+  ) async {
+    final [a, b] = await createDay([_uffizi, _duomo]);
+    final leg = (await storedLegs()).single;
+    await (await legs()).setMode(
+      tripId: trip,
+      dayId: day,
+      leg: leg,
+      mode: LegMode.car,
+    );
+    await (await legs()).setRouteProfile(
+      tripId: trip,
+      dayId: day,
+      leg: (await storedLegs()).single,
+      profile: const RouteProfile(avoidHighways: true),
+    );
+    await openDay(tester);
+    routing.answer(12, metres: 960, unpaved: 4, highway: 3);
+    await settle(tester);
+
+    expect(find.text('4 m unpaved'), findsOneWidget);
+    expect(find.text('Uses a motorway anyway (3 m)'), findsOneWidget);
+
+    await tapKey(tester, legKey(a, b));
+    expect(find.text('4 m unpaved').hitTestable(), findsOneWidget);
+    expect(find.textContaining(RegExp(r'\b0 m\b')), findsNothing);
+  });
+
   testWidgets('the details of the leg say where the route comes from; '
       '"Use the calculated one" removes the duration by hand', (tester) async {
     final [a, b] = await createDay([_uffizi, _duomo]);

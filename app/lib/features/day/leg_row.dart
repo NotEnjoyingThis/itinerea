@@ -47,10 +47,11 @@ String legModeName(AppLocalizations l10n, LegMode mode) => switch (mode) {
   LegMode.other => l10n.legModeOther,
 };
 
-/// A distance in words: "350 m", "1.5 km", "80 km".
+/// A distance in words: "4 m", "350 m", "1.5 km", "80 km".
 String formatDistance(AppLocalizations l10n, int metres) {
   final tens = (metres / 10).round() * 10;
-  if (tens < 1000) return l10n.distanceMetres(tens);
+  // A few metres as they are: "0 m" would say there are none.
+  if (tens < 1000) return l10n.distanceMetres(tens == 0 ? metres : tens);
   final km = metres / 1000;
   return l10n.distanceKilometres(km < 10 ? (km * 10).round() / 10 : km.round());
 }
