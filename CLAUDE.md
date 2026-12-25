@@ -10,7 +10,7 @@
    - Un'impalcatura non deve mai sembrare una funzione finita: le schermate segnaposto lo dicono chiaramente.
    - L'impalcatura copre **tutte le fasi** (1–4) e si prepara **dopo M1** (decisione presa). Le schermate segnaposto delle Fasi 2–4 sono raggiungibili **solo nelle build di debug** (`kDebugMode`), mai nelle versioni pubblicate.
    - **Ogni passo di milestone si fa in una chat nuova.**
-2. **Prima il piano, poi il codice.** All'inizio di ogni compito presenta un piano breve: file da creare o modificare, dipendenze, test. Aspetta conferma se il compito tocca più di una funzionalità (codice F*x.y*) o cambia il modello dati.
+2. **Prima il piano, poi il codice.** All'inizio di ogni compito presenta un piano breve: file da creare o modificare, dipendenze, test. Aspetta conferma se il compito tocca più di una funzionalità (codice F*x.y*) o cambia il modello dati. Il piano va **sempre presentato nel riquadro a destra** (modalità piano), mai solo in chat. **Mai chiedere l'approvazione senza un piano scritto:** prima si controlla che il file del piano esista e non sia vuoto. Se il file resta bloccato, il piano va per intero in chat, con il motivo.
 3. **Se il PRD è ambiguo o contraddittorio, chiedi.** Non indovinare. Se una scelta tecnica del PRD si rivela impraticabile, fermati, spiega il problema e proponi alternative.
 4. **Mantieni il PRD aggiornato.** Ogni decisione presa durante lo sviluppo va scritta nella sezione pertinente di `docs/PRD.md` e in `docs/DECISIONS.md` (data, decisione, motivo).
 5. **Definizione di "finito":** criteri di accettazione (CA) della funzionalità soddisfatti, test scritti e verdi, `flutter analyze` senza errori né avvisi, build funzionanti su Android, Windows, macOS e Linux (CI), testi tradotti in italiano e inglese.
