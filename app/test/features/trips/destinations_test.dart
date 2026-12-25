@@ -9,6 +9,7 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
@@ -1181,5 +1182,30 @@ void main() {
     await search(tester, 'kyoto');
 
     expect(transport.requests.single.queryParameters['accept-language'], 'it');
+  });
+
+  testWidgets('after a search without a cursor the keys stay in the page', (
+    tester,
+  ) async {
+    await openPage(tester, [_aiko]);
+    final page = FocusScope.of(
+      tester.element(find.byKey(const Key('destinationName'))),
+    );
+    // As after a click: no field has the cursor.
+    page.focusedChild?.unfocus();
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'destinationFind-0');
+    expect(page.hasFocus, isTrue);
+
+    for (final key in [
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.arrowLeft,
+      LogicalKeyboardKey.arrowUp,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      expect(page.hasFocus, isTrue, reason: '$key');
+    }
   });
 }
