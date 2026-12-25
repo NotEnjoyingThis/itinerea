@@ -109,7 +109,7 @@ class StopRepository {
   /// Longest duration of a stop: one day.
   static const int maxDurationMin = 24 * 60;
 
-  /// Longest opening hours, phone or website accepted for a place.
+  /// Longest opening hours or phone accepted for a place.
   static const int maxPlaceTextLength = 500;
 
   final EntityStore _store;
@@ -349,19 +349,18 @@ class StopRepository {
   }
 
   /// Sets the website of the place of a stop; empty clears it. Only web
-  /// addresses are accepted.
+  /// addresses up to [maxWebAddressLength] are accepted.
   ///
   /// Throws a [StateError] if the stop has no place.
   Future<void> setWebsite(EntityId stopId, String text) {
-    final site = _placeText(text, 'website');
-    final address = site == null ? null : parseWebAddress(site);
-    if (site != null && address == null) {
+    final address = parseWebAddress(text)?.toString();
+    if (address == null && text.trim().isNotEmpty) {
       throw ArgumentError.value(text, 'text', 'Not a web address');
     }
-    return _updatePlace(
-      stopId,
-      (place) => place.copyWith(website: address?.toString()),
-    );
+    if (address != null && address.length > maxWebAddressLength) {
+      throw ArgumentError.value(text, 'text', 'Too long');
+    }
+    return _updatePlace(stopId, (place) => place.copyWith(website: address));
   }
 
   /// Replaces the links of a stop. Only web addresses are accepted.

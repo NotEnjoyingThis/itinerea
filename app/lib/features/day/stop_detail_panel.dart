@@ -41,6 +41,16 @@ String formatDuration(AppLocalizations l10n, int minutes) {
   return l10n.durationHoursMinutes(hours, rest);
 }
 
+/// Why [text] cannot be saved as a web address; null if it can, or if empty.
+String? _webAddressProblem(AppLocalizations l10n, String text) {
+  if (text.trim().isEmpty) return null;
+  final address = parseWebAddress(text);
+  if (address == null) return l10n.stopLinkInvalid;
+  return address.toString().length > maxWebAddressLength
+      ? l10n.webAddressTooLong(maxWebAddressLength)
+      : null;
+}
+
 /// Details of a stop (S04): its warnings, "Navigate here" (F1.12), name,
 /// duration, time and the lock that fixes it, status, opening hours and
 /// contacts of its place, estimated cost, note and links, each saved as soon
@@ -494,10 +504,7 @@ class StopDetailPanel extends ConsumerWidget {
             value: '',
             clears: true,
             keyboard: TextInputType.url,
-            validate: (text) =>
-                text.trim().isEmpty || parseWebAddress(text) != null
-                ? null
-                : l10n.stopLinkInvalid,
+            validate: (text) => _webAddressProblem(l10n, text),
             onCommit: (text) async {
               final link = parseWebAddress(text);
               if (link == null || stop.links.contains(link)) return true;
@@ -672,12 +679,8 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
           value: place.website ?? '',
           tidy: (text) => '${parseWebAddress(text) ?? text.trim()}',
           keyboard: TextInputType.url,
-          formatters: limit,
           action: OpenWebButton.forText,
-          validate: (text) =>
-              text.trim().isEmpty || parseWebAddress(text) != null
-              ? null
-              : l10n.stopLinkInvalid,
+          validate: (text) => _webAddressProblem(l10n, text),
           onCommit: (text) =>
               widget.change((stops) => stops.setWebsite(stop.stopId, text)),
         ),

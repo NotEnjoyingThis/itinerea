@@ -791,6 +791,17 @@
   "@stopLinkInvalid": {
     "description": "Error when the link typed is not a web address."
   },
+  "webAddressTooLong": "Address too long: at most {max} characters",
+  "@webAddressTooLong": {
+    "description": "Error under the website or a link of a stop when the web address typed is too long to be saved.",
+    "placeholders": {
+      "max": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "8,000"
+      }
+    }
+  },
   "stopLinkRemove": "Remove link",
   "@stopLinkRemove": {
     "description": "Tooltip of the button that removes a link."

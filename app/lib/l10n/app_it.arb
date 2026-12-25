@@ -161,6 +161,7 @@
   "stopLinks": "Link",
   "stopLinkAdd": "Aggiungi un link",
   "stopLinkInvalid": "Non è un indirizzo web",
+  "webAddressTooLong": "Indirizzo troppo lungo: al massimo {max} caratteri",
   "stopLinkRemove": "Rimuovi link",
   "stopSearchLabel": "Luogo o nome",
   "stopSearchHelp": "Scegli un luogo trovato, oppure aggiungi solo il nome.",

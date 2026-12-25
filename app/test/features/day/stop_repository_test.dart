@@ -729,6 +729,11 @@ void main() {
           () => stops.setOpeningHours(stop.stopId, 'x' * 501),
           throwsArgumentError,
         );
+        // As saved, with https://: 8,001 characters.
+        expect(
+          () => stops.setWebsite(stop.stopId, 'uffizi.it/'.padRight(7993, 'x')),
+          throwsArgumentError,
+        );
       });
 
       test('a free stop has no place to write them in', () async {

@@ -598,6 +598,107 @@ void main() {
     });
   });
 
+  group('long web addresses', () {
+    const tooLong = 'Address too long: at most 8,000 characters';
+
+    /// A web address of [length] characters.
+    String address(int length) =>
+        '${'https://www.duomo.it/a/'.padRight(length - 3, 'x')}end';
+
+    Future<DaySummary> open(
+      WidgetTester tester, {
+      List<Uri> links = const [],
+    }) async {
+      final trip = await createTrip(at: [_duomo]);
+      final repository = await stops();
+      final stop = (await repository.stopsOfDay(trip.day.id)).single;
+      await repository.setLinks(stop.stopId, links);
+      await openTrip(tester, trip.trip);
+      await openDetails(tester, _duomo.name);
+      return trip.day;
+    }
+
+    Future<void> write(WidgetTester tester, String key, String text) async {
+      await tester.ensureVisible(find.byKey(Key(key)));
+      await tester.enterText(find.byKey(Key(key)), text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a website can be changed without losing its end', (
+      tester,
+    ) async {
+      final day = await open(tester);
+
+      // 500 characters, 508 once saved with https://.
+      await write(
+        tester,
+        'stopWebsite',
+        address(508).replaceFirst('https://', ''),
+      );
+      expect(field(tester, 'stopWebsite'), address(508));
+      final changed = address(508).replaceFirst('/a/', '/b/');
+      await write(tester, 'stopWebsite', changed);
+
+      expect(field(tester, 'stopWebsite'), changed);
+      expect((await stored(day)).place!.website, changed);
+    });
+
+    testWidgets('of 8,000 characters are saved, of 8,001 are refused and '
+        'stay in the field', (tester) async {
+      final day = await open(tester);
+
+      await write(tester, 'stopWebsite', address(8000));
+      expect((await stored(day)).place!.website, address(8000));
+      await write(tester, 'stopWebsite', address(8001));
+      expect(find.text(tooLong), findsOneWidget);
+      expect(field(tester, 'stopWebsite'), address(8001));
+      expect((await stored(day)).place!.website, address(8000));
+      await write(tester, 'stopWebsite', '');
+      expect(find.text(tooLong), findsNothing);
+
+      await write(tester, 'stopLinkAdd', address(8001));
+      expect(find.text(tooLong), findsOneWidget);
+      expect(field(tester, 'stopLinkAdd'), address(8001));
+      expect((await stored(day)).links, isEmpty);
+      await write(tester, 'stopLinkAdd', address(8000));
+      expect(find.text(tooLong), findsNothing);
+      expect('${(await stored(day)).links.single}', address(8000));
+    });
+
+    testWidgets('are measured as they are saved', (tester) async {
+      final day = await open(tester);
+
+      // "è" is saved as %C3%A8: 2,000 of them are 12,000 characters.
+      for (final key in ['stopWebsite', 'stopLinkAdd']) {
+        await write(tester, key, 'www.duomo.it/${'è' * 2000}');
+        expect(find.text(tooLong), findsOneWidget, reason: key);
+        await write(tester, key, '');
+      }
+      expect((await stored(day)).place!.website, isNull);
+      expect((await stored(day)).links, isEmpty);
+    });
+
+    testWidgets('a longer link saved before stays when others are added and '
+        'removed', (tester) async {
+      final old = Uri.parse(address(9000));
+      final day = await open(tester, links: [old]);
+
+      await write(tester, 'stopLinkAdd', 'www.uffizi.it');
+      expect((await stored(day)).links, [
+        old,
+        Uri.parse('https://www.uffizi.it'),
+      ]);
+      final remove = find.byTooltip('Remove link').last;
+      await tester.ensureVisible(remove);
+      await tester.pumpAndSettle();
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+
+      expect((await stored(day)).links, [old]);
+    });
+  });
+
   group('finding the place of a free stop', () {
     Future<DaySummary> freeStop(
       WidgetTester tester,
