@@ -701,6 +701,35 @@ void main() {
         expect(place.openingHours, osm.openingHours);
       });
 
+      test('an older download does not replace a newer one, unless that is '
+          'dated in the future', () async {
+        final slot = await addAt(uffizi);
+        final older = PlaceDetails(
+          fetchedAt: DateTime.utc(2026, 11, 10),
+          openingHours: 'Mo-Fr 09:00-17:00',
+        );
+        Future<bool> apply(PlaceDetails details) => stops.applyPlaceDetails(
+          slot,
+          osmId: 'W477279033',
+          details: details,
+          now: DateTime.utc(2026, 11, 20),
+        );
+        await apply(osm);
+
+        // As when another plan at the same place is added.
+        expect(await apply(older), isFalse);
+        final place = (await stopOf(slot)).place!;
+        expect(place.openingHours, osm.openingHours);
+        expect(place.details!.fetchedAt, osm.fetchedAt);
+
+        // A clock that was wrong must not stop every update after it.
+        await apply(
+          PlaceDetails(fetchedAt: DateTime.utc(2027), phone: osm.phone),
+        );
+        expect(await apply(older), isTrue);
+        expect((await stopOf(slot)).place!.details!.fetchedAt, older.fetchedAt);
+      });
+
       test('another place has nothing of the one before, also when its details '
           'arrive late', () async {
         final slot = await addAt(uffizi);

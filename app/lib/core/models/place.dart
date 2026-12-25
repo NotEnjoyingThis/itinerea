@@ -96,10 +96,11 @@ class PlaceSnapshot {
       phone: object.readOptional<String>(_phone),
       website: object.readOptional<String>(_website),
       details: switch (object.readOptional<Map<Object?, Object?>>(_details)) {
-        final Map<Object?, Object?> value => PlaceDetails.fromJson(
-          value.cast<String, Object?>(),
-        ),
-        null => null,
+        // Without a date they cannot say of when they are.
+        final Map<Object?, Object?> value
+            when DateTime.tryParse('${value['fetchedAt']}') != null =>
+          PlaceDetails.fromJson(value.cast<String, Object?>()),
+        _ => null,
       },
       unknown: object.unknownExcept(const {
         _name,
@@ -374,7 +375,7 @@ class PlaceDetails {
         openingHours: openingHours,
         phone: phone,
         website: website,
-        unknown: unknown,
+        unknown: {...?previous?.unknown, ...unknown},
       ),
     );
   }

@@ -291,18 +291,27 @@ class StopRepository {
   /// Puts the opening hours and contacts downloaded for the place [osmId]
   /// into the stops at [slotId] that are at that place, keeping what the
   /// user wrote (see [PlaceDetails.applyTo]). A stop deleted, or moved to
-  /// another place, in the meantime is left as it is.
+  /// another place, in the meantime is left as it is; so is one that has
+  /// newer details, unless they are dated after [now] (a clock that was
+  /// wrong).
   ///
   /// Returns true if a stop changed, also only in the date of its details.
   Future<bool> applyPlaceDetails(
     EntityId slotId, {
     required String osmId,
     required PlaceDetails details,
+    DateTime? now,
   }) => _store.atomically(() async {
     var changed = false;
     for (final stop in await _store.list(EntityKinds.stop, parentId: slotId)) {
       final place = _placeIn(stop);
       if (place == null || place.osmId != osmId) continue;
+      final own = place.details?.fetchedAt;
+      if (own != null &&
+          own.isAfter(details.fetchedAt) &&
+          !own.isAfter(now ?? DateTime.now())) {
+        continue;
+      }
       final updated = details.applyTo(place).toJson();
       if (jsonEncode(updated) == jsonEncode(place.toJson())) continue;
       await _store.set(stop.id, {'place': updated});

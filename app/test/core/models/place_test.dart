@@ -262,6 +262,19 @@ void main() {
         changed.details!.applyTo(changed).toJson()['details'],
         json['details'],
       );
+      expect(downloaded.applyTo(place).details!.unknown, {
+        'fromANewerVersion': 1,
+      });
+      // Without a date nobody can say of when they are.
+      for (final date in [null, 'yesterday']) {
+        expect(
+          PlaceSnapshot.fromJson({
+            ...json,
+            'details': {'fetchedAt': ?date, 'phone': '055 1234'},
+          }).details,
+          isNull,
+        );
+      }
     });
   });
 

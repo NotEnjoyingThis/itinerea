@@ -20,6 +20,7 @@ import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/trip.dart';
+import 'package:itinerea/core/net/http_transport.dart';
 import 'package:itinerea/core/net/throttle.dart';
 import 'package:itinerea/core/providers/nominatim_details.dart';
 import 'package:itinerea/core/providers/place_details_lookup.dart';
@@ -379,6 +380,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect((await stored(trip.day)).place!.phone, '055 1234');
+      // The only value there is, and it is not of OpenStreetMap.
+      expect(find.byKey(const Key('phoneDiffers')), findsOneWidget);
+      expect(find.byKey(const Key('placeDetailsSource')), findsNothing);
     });
 
     testWidgets('a details service that blocks leaves the place editable', (
@@ -573,19 +577,27 @@ void main() {
 
     void expectUpdatedOn(WidgetTester tester, DateTime at) => expect(
       tester.widget<Text>(date).data,
-      'From OpenStreetMap, updated on '
-      '${DateFormat.yMMMd('en').format(at.toLocal())}',
+      isIn([
+        // What is of now may be of tomorrow, if midnight comes meanwhile.
+        for (final day in [at, if (at == now) DateTime.now()])
+          'From OpenStreetMap, updated on ${DateFormat.yMMMd('en').format(day.toLocal())}',
+      ]),
     );
 
     /// Which of the buttons under the contacts is there; null for none.
-    String? button() => [
-      for (final key in [
-        'placeDetailsSave',
-        'placeDetailsRefresh',
-        'placeDetailsFill',
-      ])
-        if (find.byKey(Key(key)).evaluate().isNotEmpty) key,
-    ].singleOrNull;
+    /// Never two.
+    String? button() {
+      final shown = [
+        for (final key in [
+          'placeDetailsSave',
+          'placeDetailsRefresh',
+          'placeDetailsFill',
+        ])
+          if (find.byKey(Key(key)).evaluate().isNotEmpty) key,
+      ];
+      expect(shown.length, lessThan(2));
+      return shown.firstOrNull;
+    }
 
     Future<void> tryAgain(WidgetTester tester) async {
       await tester.ensureVisible(find.text('Try again'));
@@ -865,6 +877,157 @@ void main() {
 
       expectUpdatedOn(tester, now);
       expect(button(), isNull);
+    });
+
+    testWidgets('a download that only takes values away is not said to have '
+        'some to save', (tester) async {
+      final trip = await tripWith(before);
+      await download(PlaceDetails(fetchedAt: now));
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+      expect(toSave, findsNothing);
+      expect(button(), 'placeDetailsRefresh');
+
+      await tapKey(tester, 'placeDetailsRefresh');
+
+      expect(field(tester, 'stopOpeningHours'), isEmpty);
+      expect(field(tester, 'stopPhone'), isEmpty);
+      expectUpdatedOn(tester, now);
+      expect(button(), isNull);
+      expect(transport.requests, isEmpty);
+    });
+
+    testWidgets('of more than 30 days ago they may have changed, whatever '
+        'this device has', (tester) async {
+      final old = PlaceDetails(
+        fetchedAt: now.subtract(const Duration(days: 31)),
+        openingHours: _hours,
+      );
+      await download(PlaceDetails(fetchedAt: now, openingHours: 'Mo-Su'));
+      final trip = await tripWith(old);
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+
+      expect(
+        tester.widget<Text>(date).data,
+        endsWith(': they may have changed'),
+      );
+    });
+
+    testWidgets('an update that finds another place says it did not work', (
+      tester,
+    ) async {
+      final trip = await createTrip(
+        at: [
+          const PlaceSnapshot(
+            name: 'Uffizi',
+            coordinates: Coordinates(lat: 45, lon: 9),
+            osmId: 'W477279033',
+          ),
+        ],
+      );
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+
+      await tapKey(tester, 'placeDetailsRefresh');
+
+      expect(
+        find.text(
+          'I could not download hours and contacts. Try again in a moment.',
+        ),
+        findsOneWidget,
+      );
+      expect(field(tester, 'stopOpeningHours'), isEmpty);
+      expect(date, findsNothing);
+    });
+
+    testWidgets('an answer that comes after another plan is shown says '
+        'nothing there', (tester) async {
+      final trip = await tripWith(null);
+      final repository = await stops();
+      final stop = await stored(trip.day);
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+      final answer = Completer<TransportResponse>();
+      transport.handler = (_) => answer.future;
+      final refresh = find.byKey(const Key('placeDetailsRefresh'));
+      await tester.ensureVisible(refresh);
+      await tester.pumpAndSettle();
+      await tester.tap(refresh);
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      final plan = await repository.addPlan(
+        tripId: trip.trip,
+        slotId: stop.slotId,
+        name: 'Bargello',
+        place: _duomo.copyWith(name: 'Bargello'),
+      );
+      await repository.setActivePlan(stop.slotId, plan);
+      ProviderScope.containerOf(tester.element(find.byType(StopDetailPanel)))
+          .invalidate(dayStopsProvider);
+      await tester.pumpAndSettle();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      answer.complete(jsonAnswer(null, status: 429));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('placeDetailsMessage')), findsNothing);
+      expect(error, findsNothing);
+    });
+
+    testWidgets('the error of a save goes once another way has saved them', (
+      tester,
+    ) async {
+      final today = PlaceDetails(
+        fetchedAt: now,
+        openingHours: _hours,
+        phone: '+39 055 294883',
+      );
+      await download(today);
+      final trip = await tripWith(null);
+      final stop = await stored(trip.day);
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+      await breakDisk(database, when: ofHours);
+      await tapKey(tester, 'placeDetailsSave');
+      expect(error, findsOneWidget);
+      await repairDisk(database);
+
+      await (await stops()).applyPlaceDetails(
+        stop.slotId,
+        osmId: uffizi.osmId!,
+        details: today,
+      );
+      ProviderScope.containerOf(tester.element(find.byType(StopDetailPanel)))
+          .invalidate(dayStopsProvider);
+      await tester.pumpAndSettle();
+      expect(error, findsNothing);
+      await write(tester, 'stopPhone', '');
+
+      expect(error, findsNothing);
+      expect(button(), 'placeDetailsFill');
+    });
+
+    testWidgets('empty fields that cannot be filled say it, and still can be '
+        'later', (tester) async {
+      final today = PlaceDetails(fetchedAt: now, openingHours: _hours);
+      await download(today);
+      final trip = await tripWith(today);
+      final repository = await stops();
+      final stop = await stored(trip.day);
+      await repository.setOpeningHours(stop.stopId, '');
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+      await breakDisk(database);
+
+      await tapKey(tester, 'placeDetailsFill');
+
+      expect(
+        find.text('The change could not be saved. Try again.').hitTestable(),
+        findsOneWidget,
+      );
+      expect(field(tester, 'stopOpeningHours'), isEmpty);
+      expect(button(), 'placeDetailsFill');
     });
 
     testWidgets('a field cleared today is filled again offline, the others '

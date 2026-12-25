@@ -440,6 +440,15 @@ void main() {
       await openPage(tester, const [_tokyo]);
 
       await search(tester, 'kyoto');
+      // The keyboard went away.
+      expect(
+        tester
+            .state<EditableTextState>(find.byType(EditableText))
+            .widget
+            .focusNode
+            .hasFocus,
+        isFalse,
+      );
       await tapKey(tester, 'placeSuggestion-0');
 
       expect(shown(tester), ['Tokyo', 'Kyoto']);

@@ -611,6 +611,10 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
       _notSaved = false;
       _failure = null;
       _offer = _Offer.none;
+    } else if (old.place.details?.fetchedAt !=
+        widget.place.details?.fetchedAt) {
+      // Saved after all, for example with another plan at the same place.
+      _notSaved = false;
     }
   }
 
@@ -632,13 +636,16 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
     ServiceFailureKind? failure;
     var notSaved = false;
     try {
-      await fillPlaceDetails(
+      final details = await fillPlaceDetails(
         container,
         slotId: widget.stop.slotId,
         osmId: osmId,
         language: language,
         refresh: download,
       );
+      if (!details.areOf(asked.place.coordinates)) {
+        failure = ServiceFailureKind.badResponse;
+      }
     } on ServiceFailure catch (error) {
       failure = error.kind;
     } on Exception {
@@ -661,11 +668,13 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
         cached.areOf(place.coordinates) &&
         (own == null || cached.fetchedAt.isAfter(own.fetchedAt))) {
       final updated = cached.applyTo(place);
-      return updated.openingHours != place.openingHours ||
-              updated.phone != place.phone ||
-              updated.website != place.website
+      bool gives(String? value, String? current) =>
+          value != null && value != current;
+      return gives(updated.openingHours, place.openingHours) ||
+              gives(updated.phone, place.phone) ||
+              gives(updated.website, place.website)
           ? _Offer.save
-          // Only the date is new.
+          // Only the date is new, or OpenStreetMap has less than before.
           : _Offer.refresh;
     }
     // Downloaded less than a day ago: asking again is not offered, the date
