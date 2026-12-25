@@ -37,15 +37,13 @@ void main() {
 
   tearDown(() => db.close());
 
-  Future<({PlaceDetails details, PlaceDetails? previous})> load({
-    bool refresh = false,
-  }) => lookup.load(uffizi, language: 'it', refresh: refresh);
+  Future<PlaceDetails> load({bool refresh = false}) =>
+      lookup.load(uffizi, language: 'it', refresh: refresh);
 
   test('the first time the service is asked and the answer kept', () async {
-    final (:details, :previous) = await load();
+    final details = await load();
 
     expect(details.phone, '+39 055 294883');
-    expect(previous, isNull);
     expect(transport.requests, hasLength(1));
     final kept = await lookup.cached(uffizi);
     expect(kept!.phone, '+39 055 294883');
@@ -57,28 +55,26 @@ void main() {
     transport.goOffline();
     clock = clock.add(const Duration(days: 29));
 
-    final (:details, :previous) = await load();
+    final details = await load();
 
     expect(details.phone, '+39 055 294883');
-    expect(previous?.fetchedAt, details.fetchedAt);
     expect(transport.requests, hasLength(1));
     expect(lookup.isOld(details), isFalse);
   });
 
   test('after 30 days choosing the place asks again', () async {
-    final first = (await load()).details;
+    final first = await load();
     clock = clock.add(const Duration(days: 31));
 
     expect(lookup.isOld(first), isTrue);
-    final (:details, :previous) = await load();
+    final details = await load();
 
     expect(transport.requests, hasLength(2));
-    expect(previous?.fetchedAt, first.fetchedAt);
     expect(details.fetchedAt, clock);
   });
 
   test('the user can refresh, but not twice in a day', () async {
-    final first = (await load()).details;
+    final first = await load();
 
     clock = clock.add(const Duration(hours: 3));
     expect(lookup.canRefresh(first), isFalse);
@@ -96,7 +92,7 @@ void main() {
     final answers = await Future.wait([load(), load()]);
 
     expect(transport.requests, hasLength(1));
-    expect(answers[1].details.phone, answers[0].details.phone);
+    expect(answers[1].phone, answers[0].phone);
   });
 
   test('a failure keeps nothing', () async {
@@ -106,20 +102,19 @@ void main() {
 
     expect(await lookup.cached(uffizi), isNull);
     transport.handler = osmServices();
-    expect((await load()).details.phone, '+39 055 294883');
+    expect((await load()).phone, '+39 055 294883');
     expect(transport.requests, hasLength(2), reason: 'asked again');
   });
 
   test('details that cannot be saved are known until the app closes', () async {
-    final first = (await load()).details;
+    await load();
     clock = clock.add(const Duration(days: 40));
     await db.customStatement(
       'CREATE TRIGGER full BEFORE INSERT ON cache_rows '
       "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
     );
 
-    final (details: _, :previous) = await load(refresh: true);
-    expect(previous?.fetchedAt, first.fetchedAt);
+    await load(refresh: true);
 
     final known = await lookup.cached(uffizi);
     expect(known!.fetchedAt, clock, reason: 'not the old date');
@@ -140,10 +135,31 @@ void main() {
       fetchedAt: clock.add(const Duration(days: 2)),
     );
 
-    final (:details, previous: _) = await load();
+    final details = await load();
 
     expect(details.phone, '+39 055 294883');
     expect(transport.requests, hasLength(1));
+  });
+
+  test('details kept with the mark "not saved" of a version before are read '
+      'as the others', () async {
+    final before = clock.subtract(const Duration(days: 2));
+    final store = CacheStore(db);
+    await store.write(PlaceDetailsLookup.cacheKind, uffizi, {
+      'fetchedAt': before.toIso8601String(),
+      'phone': '+39 055 000000',
+    }, fetchedAt: before);
+    await store.write(
+      'placeDetailsUnsaved',
+      '019a0000-0000-7000-8000-000000000000 $uffizi',
+      {'previous': null},
+      fetchedAt: before,
+    );
+
+    expect((await lookup.cached(uffizi))!.phone, '+39 055 000000');
+    expect((await load()).fetchedAt, before);
+    expect(transport.requests, isEmpty);
+    expect((await load(refresh: true)).fetchedAt, clock);
   });
 
   group('CacheStore', () {

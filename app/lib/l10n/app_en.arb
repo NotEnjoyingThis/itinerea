@@ -890,6 +890,22 @@
   "@placeDetailsRefresh": {
     "description": "Button: downloads again the opening hours and contacts of the place of a stop. What the user wrote is kept."
   },
+  "placeDetailsToSave": "Hours and contacts are already downloaded, but not saved in this stop yet.",
+  "@placeDetailsToSave": {
+    "description": "Shown in the details of a stop when this device has newer opening hours and contacts of its place than the stop, for example downloaded from another stop at the same place. It is not an error. The button placeDetailsSave is under it."
+  },
+  "placeDetailsSave": "Save in the stop",
+  "@placeDetailsSave": {
+    "description": "Button under placeDetailsToSave: puts the opening hours and contacts already downloaded into this stop. What the user wrote is kept."
+  },
+  "placeDetailsFill": "Fill the empty fields",
+  "@placeDetailsFill": {
+    "description": "Button: puts back what OpenStreetMap gave last time into the opening hours, phone and website of a stop that are empty. The other fields do not change."
+  },
+  "placeDetailsDiffers": "Different from OpenStreetMap",
+  "@placeDetailsDiffers": {
+    "description": "Label under the opening hours, the phone or the website of a stop when the value is not the one OpenStreetMap gave, whoever wrote it."
+  },
   "placeDetailsOffline": "No connection: hours and contacts cannot be downloaded.",
   "@placeDetailsOffline": {
     "description": "Shown when the opening hours and contacts cannot be downloaded because there is no network."

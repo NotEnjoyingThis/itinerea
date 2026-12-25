@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:convert';
+
 import '../../core/database/entity_store.dart';
 import '../../core/models/entity_kinds.dart';
 import '../../core/models/ids.dart';
@@ -291,29 +293,30 @@ class StopRepository {
   /// user wrote (see [PlaceDetails.applyTo]). A stop deleted, or moved to
   /// another place, in the meantime is left as it is.
   ///
-  /// Returns true if a stop changed.
+  /// Returns true if a stop changed, also only in the date of its details.
   Future<bool> applyPlaceDetails(
     EntityId slotId, {
     required String osmId,
     required PlaceDetails details,
-    PlaceDetails? previous,
   }) => _store.atomically(() async {
     var changed = false;
     for (final stop in await _store.list(EntityKinds.stop, parentId: slotId)) {
       final place = _placeIn(stop);
       if (place == null || place.osmId != osmId) continue;
-      final updated = details.applyTo(place, previous: previous);
-      if (updated.openingHours == place.openingHours &&
-          updated.phone == place.phone &&
-          updated.website == place.website &&
-          updated.wikidataId == place.wikidataId) {
-        continue;
-      }
-      await _store.set(stop.id, {'place': updated.toJson()});
+      final updated = details.applyTo(place).toJson();
+      if (jsonEncode(updated) == jsonEncode(place.toJson())) continue;
+      await _store.set(stop.id, {'place': updated});
       changed = true;
     }
     return changed;
   });
+
+  /// Puts back into the empty fields of the place of a stop what
+  /// OpenStreetMap gave last time ([PlaceSnapshot.details]).
+  ///
+  /// Throws a [StateError] if the stop has no place.
+  Future<void> fillFromDetails(EntityId stopId) =>
+      _updatePlace(stopId, (place) => place.details?.applyTo(place) ?? place);
 
   /// Gives [place], found by the search, to a stop that had none ("Find the
   /// place", F1.2). A free stop becomes a stop at a place; the name stays

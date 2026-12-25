@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
@@ -18,6 +19,7 @@ import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/net/http_transport.dart';
+import 'package:itinerea/core/providers/service_providers.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_destinations_screen.dart';
 import 'package:itinerea/features/trips/trip_list.dart';
@@ -447,6 +449,26 @@ void main() {
       await goBack(tester);
       await goBack(tester);
       expect(find.textContaining('Tokyo, Kyoto'), findsOneWidget);
+    });
+
+    testWidgets('a place whose hours are on this device takes none of them', (
+      tester,
+    ) async {
+      await openPage(tester, const [_tokyo]);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TripDestinationsScreen)),
+      );
+      final lookup = await container.read(placeDetailsLookupProvider.future);
+      await lookup.load('R357794', language: 'en');
+      expect((await lookup.cached('R357794'))!.phone, isNotNull);
+
+      await search(tester, 'kyoto');
+      await tapKey(tester, 'placeSuggestion-0');
+
+      final kyoto = (await saved()).last;
+      expect(kyoto.osmId, 'R357794');
+      expect(kyoto.details, isNull);
+      expect(kyoto.phone, isNull);
     });
 
     testWidgets('one removed comes back where it was', (tester) async {

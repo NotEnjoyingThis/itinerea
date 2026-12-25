@@ -642,7 +642,6 @@ void main() {
             openingHours: 'Tu-Su 08:15-18:30',
             phone: '+39 055 000000',
           ),
-          previous: osm,
         );
 
         final place = (await stopOf(slot)).place!;
@@ -671,13 +670,53 @@ void main() {
               slot,
               osmId: 'W477279033',
               details: osm,
-              previous: osm,
             ),
             isFalse,
           );
           expect(await store.pendingOperations(), hasLength(before));
         },
       );
+
+      test('the same values downloaded later change the date', () async {
+        final slot = await addAt(uffizi);
+        await stops.applyPlaceDetails(slot, osmId: 'W477279033', details: osm);
+        final later = DateTime.utc(2026, 12, 20);
+
+        expect(
+          await stops.applyPlaceDetails(
+            slot,
+            osmId: 'W477279033',
+            details: PlaceDetails(
+              fetchedAt: later,
+              openingHours: osm.openingHours,
+              phone: osm.phone,
+              website: osm.website,
+            ),
+          ),
+          isTrue,
+        );
+
+        final place = (await stopOf(slot)).place!;
+        expect(place.details!.fetchedAt, later);
+        expect(place.openingHours, osm.openingHours);
+      });
+
+      test('another place has nothing of the one before, also when its details '
+          'arrive late', () async {
+        final slot = await addAt(uffizi);
+        await stops.applyPlaceDetails(slot, osmId: 'W477279033', details: osm);
+
+        await stops.setPlace(
+          (await stopOf(slot)).stopId,
+          const PlaceSnapshot(name: 'Bargello', osmId: 'N1'),
+        );
+        expect((await stopOf(slot)).place!.details, isNull);
+
+        await stops.applyPlaceDetails(slot, osmId: 'W477279033', details: osm);
+        final place = (await stopOf(slot)).place!;
+        expect(place.details, isNull);
+        expect(place.openingHours, isNull);
+      });
 
       test('details for a stop deleted meanwhile are dropped', () async {
         final slot = await addAt(uffizi);

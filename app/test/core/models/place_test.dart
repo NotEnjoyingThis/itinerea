@@ -173,14 +173,22 @@ void main() {
       });
 
       test('keeps what the user wrote', () {
-        final written = place.copyWith(phone: '+39 333 1234567');
+        final written = downloaded
+            .applyTo(place)
+            .copyWith(phone: '+39 333 1234567', website: 'https://uffizi.it');
 
         final after = PlaceDetails(
           fetchedAt: DateTime.utc(2026, 12, 20),
           phone: '+39 055 000000',
-        ).applyTo(written, previous: downloaded);
+        ).applyTo(written);
 
         expect(after.phone, '+39 333 1234567');
+        expect(
+          after.website,
+          'https://uffizi.it',
+          reason: 'gone from OpenStreetMap, but it was not its own',
+        );
+        expect(after.wikidataId, 'Q51252', reason: 'the newest one there is');
       });
 
       test('replaces a value the user left as it came', () {
@@ -191,7 +199,7 @@ void main() {
           openingHours: 'Tu-Su 08:15-19:00',
           website: 'https://www.uffizi.it',
           wikidataId: 'Q51252',
-        ).applyTo(before, previous: downloaded);
+        ).applyTo(before);
 
         expect(after.openingHours, 'Tu-Su 08:15-19:00');
         expect(after.phone, isNull, reason: 'gone from OpenStreetMap');
@@ -206,6 +214,54 @@ void main() {
         expect(after.phone, '+39 055 111111');
         expect(after.website, 'https://www.uffizi.it');
       });
+
+      test('the place remembers its date and what it gave for the hours and '
+          'contacts, nothing else', () {
+        final details = downloaded.applyTo(place).details!;
+
+        expect(details.toJson(), {
+          'fetchedAt': downloaded.fetchedAt.toIso8601String(),
+          'openingHours': 'Tu-Su 08:15-18:30; Mo off',
+          'phone': '+39 055 294883',
+          'website': 'https://www.uffizi.it',
+        });
+      });
+
+      test('what it remembers fills again what the user cleared', () {
+        final cleared = downloaded
+            .applyTo(place)
+            .copyWith(openingHours: null, phone: '+39 333 1234567');
+
+        final filled = cleared.details!.applyTo(cleared);
+
+        expect(filled.openingHours, 'Tu-Su 08:15-18:30; Mo off');
+        expect(filled.phone, '+39 333 1234567');
+        expect(filled.wikidataId, 'Q51252');
+      });
+    });
+
+    test('of a place survive JSON and a change, with the keys of a newer '
+        'version', () {
+      final json = {
+        'name': 'Uffizi',
+        'phone': '+39 055 294883',
+        'details': {
+          'fromANewerVersion': 1,
+          'fetchedAt': '2026-11-16T10:00:00.000Z',
+          'phone': '+39 055 294883',
+        },
+      };
+      final place = PlaceSnapshot.fromJson(json);
+
+      expect(place.toJson(), json);
+      expect(place.unknown, isEmpty);
+      expect(place.details!.fetchedAt, DateTime.utc(2026, 11, 16, 10));
+      final changed = place.copyWith(phone: '055 1234');
+      expect(changed.toJson()['details'], json['details']);
+      expect(
+        changed.details!.applyTo(changed).toJson()['details'],
+        json['details'],
+      );
     });
   });
 
