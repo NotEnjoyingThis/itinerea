@@ -188,6 +188,7 @@
   "placeDetailsOffline": "Senza connessione non si possono scaricare orari e contatti.",
   "placeDetailsBusy": "Il servizio è occupato. Riprova tra poco.",
   "placeDetailsFailed": "Non sono riuscito a scaricare orari e contatti. Riprova tra poco.",
+  "placeDetailsElsewhere": "Per OpenStreetMap questo luogo è altrove: gli orari e i contatti scaricati non si usano.",
   "placeDetailsNotSaved": "Non sono riuscito a salvare orari e contatti.",
   "stopAlternatives": "{count, plural, =1{1 alternativa, cambia piano} other{{count} alternative, cambia piano}}",
   "datesChangeStopsTitle": "Tappe nei giorni che togli",

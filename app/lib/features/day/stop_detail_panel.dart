@@ -613,8 +613,9 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
       _offer = _Offer.none;
     } else if (old.place.details?.fetchedAt !=
         widget.place.details?.fetchedAt) {
-      // Saved after all, for example with another plan at the same place.
+      // They came after all, for example with another plan at the same place.
       _notSaved = false;
+      _failure = null;
     }
   }
 
@@ -636,16 +637,13 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
     ServiceFailureKind? failure;
     var notSaved = false;
     try {
-      final details = await fillPlaceDetails(
+      await fillPlaceDetails(
         container,
         slotId: widget.stop.slotId,
         osmId: osmId,
         language: language,
         refresh: download,
       );
-      if (!details.areOf(asked.place.coordinates)) {
-        failure = ServiceFailureKind.badResponse;
-      }
     } on ServiceFailure catch (error) {
       failure = error.kind;
     } on Exception {
@@ -698,8 +696,10 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
     final own = place.details;
     final osmId = place.osmId;
     final lookup = ref.watch(placeDetailsLookupProvider).value;
+    var elsewhere = false;
     if (osmId != null) {
       final cached = ref.watch(cachedPlaceDetailsProvider(osmId));
+      elsewhere = !(cached.value?.areOf(place.coordinates) ?? true);
       if (lookup != null && !_loading && !widget.reading && !cached.isLoading) {
         _offer = _offerFor(lookup, cached.value);
       }
@@ -723,7 +723,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
         : placeDetailsSource(context, own, old: lookup.isOld(own));
     final message = switch (_failure) {
       final failure? => placeDetailsFailure(l10n, failure),
-      null => null,
+      null => elsewhere ? l10n.placeDetailsElsewhere : null,
     };
     final limit = [
       LengthLimitingTextInputFormatter(StopRepository.maxPlaceTextLength),

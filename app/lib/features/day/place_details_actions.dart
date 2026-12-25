@@ -38,15 +38,13 @@ String placeDetailsFailure(AppLocalizations l10n, ServiceFailureKind failure) =>
 
 /// Gets the opening hours and contacts of the place [osmId], from the cache
 /// or from the service, and puts them into the stop at [slotId] (F1.2).
-/// With [refresh] the user asked to download them again. Returns them: they
-/// may be of another place, and then the stop takes none
-/// ([PlaceDetails.areOf]).
+/// With [refresh] the user asked to download them again.
 ///
 /// Takes the container rather than a widget: the answer may arrive after
 /// the screen that asked is gone. Throws a ServiceFailure when the service
 /// cannot answer. What could not be saved is still in the cache: calling
 /// this again saves it, without asking the service.
-Future<PlaceDetails> fillPlaceDetails(
+Future<void> fillPlaceDetails(
   ProviderContainer container, {
   required EntityId slotId,
   required String osmId,
@@ -68,7 +66,6 @@ Future<PlaceDetails> fillPlaceDetails(
     );
     // Every day: the stop may have moved to another one in the meantime.
     if (changed) container.invalidate(dayStopsProvider);
-    return details;
   } finally {
     container.invalidate(cachedPlaceDetailsProvider(osmId));
   }
@@ -83,7 +80,10 @@ void fillPlaceDetailsLater(
   required String osmId,
   required String language,
 }) => unawaited(
-  fillPlaceDetails(container, slotId: slotId, osmId: osmId, language: language)
-      .then<void>((_) {})
-      .catchError((Object _) {}, test: (error) => error is Exception),
+  fillPlaceDetails(
+    container,
+    slotId: slotId,
+    osmId: osmId,
+    language: language,
+  ).catchError((Object _) {}, test: (error) => error is Exception),
 );

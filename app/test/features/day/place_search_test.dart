@@ -522,6 +522,10 @@ void main() {
     );
     final date = find.byKey(const Key('placeDetailsSource'));
     final differs = find.text('Different from OpenStreetMap');
+    final elsewhere = find.text(
+      'OpenStreetMap has this place somewhere else: the hours and contacts '
+      'downloaded are not used.',
+    );
     final now = DateTime.now().toUtc();
     final before = PlaceDetails(
       fetchedAt: now.subtract(const Duration(days: 3)),
@@ -852,6 +856,8 @@ void main() {
       await openDetails(tester, 'Uffizi');
       expect(toSave, findsNothing);
       expect(button(), isNull);
+      // Nor is there a button without a word.
+      expect(elsewhere, findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await download(
@@ -914,7 +920,7 @@ void main() {
       );
     });
 
-    testWidgets('an update that finds another place says it did not work', (
+    testWidgets('an update that finds another place says so, also later', (
       tester,
     ) async {
       final trip = await createTrip(
@@ -931,14 +937,39 @@ void main() {
 
       await tapKey(tester, 'placeDetailsRefresh');
 
-      expect(
-        find.text(
-          'I could not download hours and contacts. Try again in a moment.',
-        ),
-        findsOneWidget,
-      );
+      expect(elsewhere, findsOneWidget);
       expect(field(tester, 'stopOpeningHours'), isEmpty);
       expect(date, findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+      expect(elsewhere, findsOneWidget);
+      expect(lookups(), 1);
+    });
+
+    testWidgets('the error of a download goes once another way has brought '
+        'them', (tester) async {
+      final trip = await tripWith(null);
+      final stop = await stored(trip.day);
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+      transport.goOffline();
+      await tapKey(tester, 'placeDetailsRefresh');
+      final message = find.byKey(const Key('placeDetailsMessage'));
+      expect(message, findsOneWidget);
+
+      await (await stops()).applyPlaceDetails(
+        stop.slotId,
+        osmId: uffizi.osmId!,
+        details: PlaceDetails(fetchedAt: now, openingHours: _hours),
+      );
+      ProviderScope.containerOf(tester.element(find.byType(StopDetailPanel)))
+          .invalidate(dayStopsProvider);
+      await tester.pumpAndSettle();
+
+      expectUpdatedOn(tester, now);
+      expect(message, findsNothing);
     });
 
     testWidgets('an answer that comes after another plan is shown says '

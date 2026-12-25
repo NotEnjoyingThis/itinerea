@@ -918,6 +918,10 @@
   "@placeDetailsFailed": {
     "description": "Shown when the service of opening hours and contacts gives an error. No technical codes."
   },
+  "placeDetailsElsewhere": "OpenStreetMap has this place somewhere else: the hours and contacts downloaded are not used.",
+  "@placeDetailsElsewhere": {
+    "description": "Shown in the details of a stop when what OpenStreetMap gave for its place is of one more than 5 km away, so none of it is put in the stop."
+  },
   "placeDetailsNotSaved": "The hours and contacts could not be saved.",
   "@placeDetailsNotSaved": {
     "description": "Under the opening hours and contacts of a stop, when they were downloaded but could not be saved in the stop. The button beside it is \"Try again\"."
