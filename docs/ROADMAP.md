@@ -63,7 +63,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 - prova a mano dell'utente su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri e le 3 prove rimaste di "Apri nel navigatore" (stesso elenco, con le istruzioni per installare l'app sul telefono senza perdere i viaggi);
 - nella stessa prova su Windows, **un campo in errore con il mouse, nel tema chiaro e in quello scuro:** nel dettaglio di una tappa scrivere `http://` come sito e premere Invio. Bordo, etichetta, icona e testo dell'errore si devono leggere con il puntatore fuori e sopra il campo, e con il cursore dentro;
 - **"App chiusa mentre scrivi", da provare su Windows e Android:** se il testo si perde davvero è un bug, da correggere prima di chiudere M4 (stesso elenco);
-- da decidere: le tile salvate con una data nel futuro (stesso elenco);
+- tre punti trovati il 26/12/2026 (stesso elenco): il calendario della data di inizio, che non si apre se il viaggio è iniziato da più di un anno; le date sbagliate che tornano a sembrare vere; le tile salvate con una data nel futuro;
 - i dettagli rimasti aperti dal passo 7: il testo su OpenStreetMap e due casi senza test (stesso elenco);
 - da decidere se farlo qui o in M5: la mappa di un viaggio senza tappe che si apre sulla prima destinazione (stesso elenco);
 - documenti: PRD, ROADMAP, README e DECISIONS.

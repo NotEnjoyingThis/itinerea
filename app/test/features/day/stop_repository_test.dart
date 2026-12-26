@@ -773,6 +773,12 @@ void main() {
         expect(place.openingHours, osm.openingHours);
         expect(place.details!.fetchedAt, osm.fetchedAt);
 
+        // A few minutes ahead are only another clock.
+        final ahead = DateTime.utc(2026, 11, 20, 0, 4);
+        await apply(PlaceDetails(fetchedAt: ahead, phone: osm.phone));
+        expect(await apply(older), isFalse);
+        expect((await stopOf(slot)).place!.details!.fetchedAt, ahead);
+
         // A clock that was wrong must not stop every update after it.
         await apply(
           PlaceDetails(fetchedAt: DateTime.utc(2027), phone: osm.phone),

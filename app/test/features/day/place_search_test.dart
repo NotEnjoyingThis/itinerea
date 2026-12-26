@@ -1186,6 +1186,23 @@ void main() {
       expect(button(), 'placeDetailsSave');
     });
 
+    testWidgets('of a clock a few minutes ahead, they are not replaced by '
+        'what is on this device', (tester) async {
+      await download(PlaceDetails(fetchedAt: now, openingHours: 'Mo-Su'));
+      final trip = await tripWith(
+        PlaceDetails(
+          fetchedAt: now.add(const Duration(minutes: 3)),
+          openingHours: _hours,
+        ),
+      );
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+
+      expect(toSave, findsNothing);
+      expect(button(), isNull);
+      expect(tester.widget<Text>(date).data, isNot(contains('unknown')));
+    });
+
     // A bug: "updated on Jan 30, 2028".
     testWidgets('saved by a clock that was wrong, they have no known date and '
         'are updated with the right one', (tester) async {

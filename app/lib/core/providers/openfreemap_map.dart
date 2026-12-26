@@ -310,10 +310,11 @@ class OpenFreeMap implements MapTileProvider {
   Future<Uint8List?> _tile(String url) async {
     final pausedUntil = _pausedUntil;
     final now = _now();
-    // Not if the clock was put back meanwhile: the pause would not end.
-    if (pausedUntil != null &&
-        now.isBefore(pausedUntil) &&
-        pausedUntil.difference(now) <= busyPause) {
+    if (pausedUntil != null && now.isBefore(pausedUntil)) {
+      // The clock was put back meanwhile: the pause starts again from now.
+      if (pausedUntil.difference(now) > busyPause) {
+        _pausedUntil = now.add(busyPause);
+      }
       throw vmt.ProviderException(
         message: 'paused after the service asked to slow down',
         retryable: vmt.Retryable.none,

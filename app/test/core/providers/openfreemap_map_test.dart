@@ -342,20 +342,27 @@ void main() {
       });
     }
 
-    test(
-      'a clock put right during the pause does not make it longer',
-      () async {
-        tiles = (_) => const TransportResponse(503, '');
+    test('a clock put back during the pause makes it neither longer nor '
+        'shorter', () async {
+      tiles = (_) => const TransportResponse(503, '');
+      await expectLater(
+        provider.provide(florence),
+        throwsA(isA<ProviderException>()),
+      );
+      tiles = (_) => TransportResponse.bytes(200, ofmTile);
+      for (final back in const [Duration(seconds: 10), Duration(days: 400)]) {
+        now = now.subtract(back);
         await expectLater(
           provider.provide(florence),
           throwsA(isA<ProviderException>()),
+          reason: '$back',
         );
-        tiles = (_) => TransportResponse.bytes(200, ofmTile);
-        now = now.subtract(const Duration(days: 400));
+      }
+      expect(transport.requests, hasLength(1));
 
-        expect(await provider.provide(florence), ofmTile);
-      },
-    );
+      now = now.add(OpenFreeMap.busyPause);
+      expect(await provider.provide(florence), ofmTile);
+    });
 
     test('offline: the map knows it until an answer arrives', () async {
       transport.goOffline();
@@ -617,6 +624,18 @@ void main() {
           ..clear()
           ..clearLiveImages();
         final before = transport.requests.length;
+        // flutter_map prints a line for each tile that failed, also around the
+        // view, where nothing else tells.
+        var lost = 0;
+        final print = debugPrint;
+        debugPrint = (message, {wrapWidth}) {
+          if (message == 'HTTP 503' || message!.startsWith('paused after')) {
+            lost++;
+          } else {
+            print(message, wrapWidth: wrapWidth);
+          }
+        };
+        addTearDown(() => debugPrint = print);
         await tester.pumpWidget(
           Directionality(
             textDirection: TextDirection.ltr,
@@ -631,8 +650,10 @@ void main() {
             ),
           ),
         );
-        // Until the tiles in view have all failed, or have all come with those
-        // around them, which only the cache of the images knows about.
+        // Until all the tiles have failed, or all have come, with those around
+        // the view: the cache of the images counts the ones asked for and not
+        // come, failed or not. One still on its way would fail with nobody
+        // listening, once its map is gone, and fail the test.
         final waited = Stopwatch()..start();
         while (true) {
           final tiles = [
@@ -643,8 +664,9 @@ void main() {
           final come = tiles.where((tile) => tile.imageInfo != null).length;
           final loading = PaintingBinding.instance.imageCache.pendingImageCount;
           if (tiles.isNotEmpty &&
-              (failed == tiles.length ||
+              (failed == tiles.length && loading == lost ||
                   come == tiles.length && loading == 0)) {
+            debugPrint = print;
             break;
           }
           // Four maps take less than the 10 minutes given to a widget test.
@@ -652,7 +674,7 @@ void main() {
             fail(
               'Map $layers is not done after a minute: of ${tiles.length} '
               'tiles in view $come have come and $failed have failed; '
-              '$loading images, also around the view, are loading or failed',
+              'also around the view, $lost have failed of the $loading not come',
             );
           }
           await Future<void>.delayed(const Duration(milliseconds: 10));
