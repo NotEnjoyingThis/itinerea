@@ -195,14 +195,15 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     if (_saving) return;
     final navigator = Navigator.of(context);
     final body = AppLocalizations.of(context).editRouteLeaveBody;
-    if (await askToLeave(context, body) && mounted) navigator.pop();
+    final messages = ref.read(messagesProvider);
+    if (await messages.askToLeave(context, body) && mounted) navigator.pop();
   }
 
   /// Saves the route in the plan of the leg, or in a new one that is not put
   /// in use ([asPlan], F1.6), and closes the screen.
   Future<void> _save({bool asPlan = false}) async {
     final l10n = AppLocalizations.of(context);
-    final navigator = Navigator.of(context);
+    final page = ModalRoute.of(context)!;
     final container = ProviderScope.containerOf(context, listen: false);
     final step = _edit.current;
     setState(() => _saving = true);
@@ -245,7 +246,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     }
     container.invalidate(dayLegsProvider(widget.dayId));
     if (!mounted) return;
-    if (problem == null) return navigator.pop(plan);
+    if (problem == null) return closePage(page, plan);
     setState(() {
       _saving = false;
       _notSaved = SaveProblem(problem!);

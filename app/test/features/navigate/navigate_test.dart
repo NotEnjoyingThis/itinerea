@@ -594,6 +594,30 @@ void main() {
       ]);
     });
 
+    testWidgets('its sheet closes also under the question of the window', (
+      tester,
+    ) async {
+      final question = find.text('Leave without saving?');
+      final trip = await create([planStop('Uffizi')]);
+      await trip.openDay(tester);
+      await trip.openStop(tester, 'Uffizi');
+      // It cannot be saved.
+      await tester.enterText(find.byKey(const Key('stopName')), '');
+      await tapNavigate(tester, await trip.slot('Uffizi'));
+      final waits = trip.links.waits = Completer<void>();
+      await tapKey(tester, 'navigator-waze');
+      unawaited(tester.binding.handleRequestAppExit());
+      await tester.pumpAndSettle();
+      expect(question, findsOneWidget);
+
+      waits.complete();
+      await tester.pumpAndSettle();
+      expect(question, findsOneWidget);
+      await tapKey(tester, 'editRouteStay');
+      expect(find.byType(NavigatorSheet), findsNothing);
+      expect(find.byType(TripScreen), findsOneWidget);
+    });
+
     testWidgets('after a flight it is still there', (tester) async {
       final trip = await create([
         planStop('Peretola'),

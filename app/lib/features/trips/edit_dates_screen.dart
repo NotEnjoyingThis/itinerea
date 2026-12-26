@@ -37,7 +37,7 @@ class _EditDatesScreenState extends ConsumerState<EditDatesScreen> {
     if (dates.isIncomplete) return;
     final l10n = AppLocalizations.of(context);
     final messages = ref.read(messagesProvider);
-    final navigator = Navigator.of(context);
+    final page = ModalRoute.of(context)!;
     setState(() => _saving = true);
     try {
       final trips = await ref.read(tripRepositoryProvider.future);
@@ -93,7 +93,7 @@ class _EditDatesScreenState extends ConsumerState<EditDatesScreen> {
         ProviderScope.containerOf(context, listen: false),
         widget.tripId,
       );
-      navigator.pop();
+      closePage(page);
     } on Object catch (error, stack) {
       reportMistake(error, stack);
       if (!mounted) return;
