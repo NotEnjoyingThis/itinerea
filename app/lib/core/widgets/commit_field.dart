@@ -16,6 +16,9 @@ import 'messages.dart';
 /// again on "done", when the field is left, with "Try again" ([save]) and
 /// before the field goes away ([Messages.leave]).
 ///
+/// It is also saved with the cursor in it, when the app is covered or closes:
+/// then what is written stays as it is until the field is left.
+///
 /// The field holds a [T]: a text, or the minutes of a duration.
 abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
     extends ConsumerState<W>
@@ -67,6 +70,8 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
 
   List<String> get _texts => [for (final box in boxes) box.text.text];
 
+  bool get _hasCursor => boxes.any((box) => box.focus.hasFocus);
+
   (T, String?) _read() {
     final texts = _texts;
     final stored = storedIn(widget);
@@ -113,7 +118,8 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
     // otherwise the old value would be saved again when the field is left.
     // The same value written in another way is not a change either.
     final same = sent == null && _holds(before) && read(_settled).$1 == before;
-    if (same || listEquals(_texts, _settled)) _show(stored);
+    final writing = _hasCursor && _holds(stored);
+    if (!writing && (same || listEquals(_texts, _settled))) _show(stored);
     _sent = null;
     if (_holds(stored)) {
       _settled = _texts;
@@ -137,8 +143,7 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
 
   // Going from one box to another is not leaving the field.
   void _onFocusChange() {
-    final left = !boxes.any((box) => box.focus.hasFocus);
-    if (left && !_messages.asking) unawaited(save());
+    if (!_hasCursor && !_messages.asking) unawaited(save());
   }
 
   void _redraw(VoidCallback change) {
@@ -146,8 +151,9 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
   }
 
   @override
-  Future<bool> save() async {
+  Future<bool> save({bool writing = false}) async {
     final (value, problem) = _read();
+    if (writing && (problem != null || clears)) return false;
     _redraw(() {
       this.problem = problem;
       if (problem != null) notSaved = false;
@@ -163,7 +169,11 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
     // While another text is being saved, the saved one is new: the last one
     // written wins.
     if (last == null && value == storedIn(widget)) {
-      _settled = texts;
+      if (_gone || _hasCursor) {
+        _settled = texts;
+      } else {
+        _show(value);
+      }
       _redraw(() => notSaved = false);
       return true;
     }

@@ -181,9 +181,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
 
         ref.listen(dayStopsProvider(day.id), (_, stops) {
           final now = stops.value;
-          if (now == null || isThere(now) || !sheet.isActive) return;
-          if (sheet.isCurrent) return navigator.pop();
-          navigator.removeRoute(sheet);
+          if (now != null && !isThere(now)) closePage(sheet);
         });
         return PopScope(
           canPop: false,

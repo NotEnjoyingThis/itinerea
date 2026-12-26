@@ -5,6 +5,7 @@
 // answers when the test says so. Never the network.
 
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:drift/drift.dart' show ApplyInterceptor;
 import 'package:drift/native.dart';
@@ -283,6 +284,80 @@ void main() {
     await _settle(tester);
     expect(_screen, findsNothing);
     expect(find.byType(TripScreen), findsOneWidget);
+  });
+
+  group('the window that closes', () {
+    final question = find.text('Leave without saving?');
+    AppExitResponse? answer;
+
+    /// The route changed, over the details of the stop with [name]: without
+    /// one it cannot be saved.
+    Future<void> openChanged(WidgetTester tester, {String name = ''}) async {
+      answer = null;
+      await createTrip();
+      await saveRoute(40);
+      await openTrip(tester);
+      final stops = StopRepository(await EntityStore.open(database));
+      final stop = (await stops.stopsOfDay(day)).first;
+      await tapKey(tester, 'stop-${stop.slotId.value}');
+      await tester.enterText(find.byKey(const Key('stopName')), name);
+      await openEditor(tester);
+      await _drag(tester, _handle(0), const Offset(80, 0));
+      routing.answer(50);
+      await _settle(tester);
+    }
+
+    Future<void> closeWindow(WidgetTester tester) async {
+      unawaited(
+        tester.binding.handleRequestAppExit().then((said) => answer = said),
+      );
+      await _settle(tester);
+    }
+
+    for (final asPlan in [false, true]) {
+      testWidgets('asks over the screen that saves${asPlan ? ' a plan' : ''}, '
+          'and that closes', (tester) async {
+        await openChanged(tester);
+        final saved = disk.answer = Completer<void>();
+        await _tap(tester, asPlan ? 'editRouteSaveAsPlan' : 'editRouteSave');
+        await closeWindow(tester);
+        expect(question, findsOneWidget);
+
+        saved.complete();
+        await _settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(question, findsOneWidget);
+        expect(_screen, findsNothing);
+        await _tap(tester, 'editRouteStay');
+
+        expect(answer, AppExitResponse.cancel);
+        expect(find.byType(TripScreen), findsOneWidget);
+        expect(
+          find.text('Saved as plan B'),
+          asPlan ? findsOneWidget : findsNothing,
+        );
+        final leg = await storedLeg();
+        final route = asPlan ? leg.alternatives.single.route : leg.route;
+        expect(route!.durationMin, 50);
+      });
+    }
+
+    for (final name in ['', 'Florence']) {
+      testWidgets('waits for the answer to the question of the screen, over a '
+          'stop named "$name"', (tester) async {
+        await openChanged(tester, name: name);
+        await _tap(tester, 'closeEditRoute');
+        expect(question, findsOneWidget);
+
+        await closeWindow(tester);
+        expect(question, findsOneWidget);
+        expect(answer, AppExitResponse.cancel);
+        await _tap(tester, 'editRouteLeave');
+        expect(question, findsNothing);
+        expect(_screen, findsNothing);
+        expect(find.byType(TripScreen), findsOneWidget);
+      });
+    }
   });
 
   testWidgets('can be left after a mistake of the app while it saves', (
