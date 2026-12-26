@@ -1728,6 +1728,7 @@ Stesso formato delle operazioni (8.6), ma trasportate via WebSocket. Il server c
 
 - Ogni orario si salva con il fuso del luogo (8.1) e si mostra **nell'ora locale del luogo**, con l'indicazione del fuso quando è diverso da quello del dispositivo.
 - I voli mostrano partenza e arrivo ciascuno nel proprio fuso (es. "10:05 Roma → 12:20 Dublino").
+- **Spostamenti tra due fusi nello stesso giorno (M5, deciso il 26/12/2026):** vale per volo, treno e traghetto. L'arrivo è nel fuso della tappa di arrivo. La durata è tempo assoluto, cioè la differenza tra i due istanti in UTC. L'arrivo può quindi avere un'ora, o una data, precedente alla partenza (per esempio Tokyo–Honolulu): non è un errore.
 - Le notifiche si calcolano sull'istante assoluto, così arrivano giuste anche cambiando fuso.
 
 ---

@@ -63,10 +63,27 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 - prova a mano dell'utente su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri e le 3 prove rimaste di "Apri nel navigatore" (stesso elenco, con le istruzioni per installare l'app sul telefono senza perdere i viaggi);
 - nella stessa prova su Windows, **un campo in errore con il mouse, nel tema chiaro e in quello scuro:** nel dettaglio di una tappa scrivere `http://` come sito e premere Invio. Bordo, etichetta, icona e testo dell'errore si devono leggere con il puntatore fuori e sopra il campo, e con il cursore dentro;
 - **"App chiusa mentre scrivi", da provare su Windows e Android:** se il testo si perde davvero è un bug, da correggere prima di chiudere M4 (stesso elenco);
-- tre punti trovati il 26/12/2026 (stesso elenco): il calendario della data di inizio, che non si apre se il viaggio è iniziato da più di un anno; le date sbagliate che tornano a sembrare vere; le tile salvate con una data nel futuro;
+- quattro punti trovati il 26/12/2026 (stesso elenco): il calendario della data di inizio, che non si apre se il viaggio è iniziato da più di 365 giorni, da provare in release; le date sbagliate che tornano a sembrare vere, con due alternative da valutare; le tile salvate con una data nel futuro; i tre punti senza test di "data non nota";
+- **la card "Oggi" con il telefono e il giorno in due date diverse** mostra il giorno sbagliato: decide l'utente quando correggerla (stesso elenco);
 - i dettagli rimasti aperti dal passo 7: il testo su OpenStreetMap e due casi senza test (stesso elenco);
 - da decidere se farlo qui o in M5: la mappa di un viaggio senza tappe che si apre sulla prima destinazione (stesso elenco);
 - documenti: PRD, ROADMAP, README e DECISIONS.
+
+### M5: requisiti già decisi
+
+Il piano di M5 si scrive quando la milestone inizia. Un requisito è già deciso (26/12/2026): **spostamenti tra due fusi nello stesso giorno** (volo, treno, traghetto; F1.9 e PRD 9.6).
+
+- L'orario di arrivo è nel fuso della tappa di arrivo, quello di partenza nel fuso della tappa di partenza.
+- La durata è tempo assoluto: la differenza tra i due istanti in UTC, mai tra i due orari locali.
+
+**Casi da provare, ognuno con un test:**
+
+- un viaggio con tre fusi;
+- l'arrivo il giorno dopo;
+- l'arrivo a un'ora, o a una data, precedente alla partenza, attraversando la linea del cambio di data (per esempio Tokyo–Honolulu);
+- i fusi con mezz'ora (per esempio Asia/Kolkata).
+
+Da risolvere nel piano: oggi un giorno ha un solo fuso (`Day.timezone`), quindi un giorno con due fusi può chiedere un cambio del modello dati.
 
 ### M6 passo per passo
 
