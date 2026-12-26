@@ -4,6 +4,10 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart';
+// The package does not export the widget of a tile, which knows how its image
+// is doing.
+// ignore: implementation_imports
+import 'package:flutter_map/src/layer/tile_layer/tile.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/models/cache.dart';
 import 'package:itinerea/core/models/place.dart';
@@ -559,6 +563,8 @@ void main() {
       var layers = 0;
       // A new layer each time: new caches in memory, the same folder.
       Future<int> showMap() async {
+        // The old layer goes first: its tiles are not of this map.
+        await tester.pumpWidget(const SizedBox());
         PaintingBinding.instance.imageCache
           ..clear()
           ..clearLiveImages();
@@ -577,11 +583,31 @@ void main() {
             ),
           ),
         );
-        // Until no more tiles are asked for.
-        var count = -1;
-        for (var i = 0; i < 40 && count != transport.requests.length; i++) {
-          count = transport.requests.length;
-          await Future<void>.delayed(const Duration(milliseconds: 150));
+        // Until the tiles in view have all failed, or have all come with those
+        // around them, which only the cache of the images knows about.
+        final waited = Stopwatch()..start();
+        while (true) {
+          final tiles = [
+            for (final tile in tester.widgetList<Tile>(find.byType(Tile)))
+              tile.tileImage,
+          ];
+          final failed = tiles.where((tile) => tile.loadError).length;
+          final come = tiles.where((tile) => tile.imageInfo != null).length;
+          final loading = PaintingBinding.instance.imageCache.pendingImageCount;
+          if (tiles.isNotEmpty &&
+              (failed == tiles.length ||
+                  come == tiles.length && loading == 0)) {
+            break;
+          }
+          // Four maps take less than the 10 minutes given to a widget test.
+          if (waited.elapsed > const Duration(minutes: 1)) {
+            fail(
+              'Map $layers is not done after a minute: of ${tiles.length} '
+              'tiles in view $come have come and $failed have failed; '
+              '$loading images, also around the view, are loading or failed',
+            );
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
           await tester.pump();
         }
         return transport.requests.length - before;
