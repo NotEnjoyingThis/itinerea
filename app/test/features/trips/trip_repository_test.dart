@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
@@ -11,8 +13,12 @@ import 'package:itinerea/core/models/route.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/sync/fractional_index.dart';
+import 'package:itinerea/features/day/day_schedule.dart';
+import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 void main() {
   late DataDatabase db;
@@ -521,6 +527,15 @@ void main() {
       });
     }
 
+    // The CI runs this file in Italy too: in UTC, days counted on local times
+    // would pass. Without that time zone the step would prove nothing.
+    if (Platform.environment['TZ'] == 'Europe/Rome') {
+      test('the device is in the time zone asked for', () {
+        expect(DateTime(2027).timeZoneOffset, const Duration(hours: 1));
+        expect(DateTime(2027, 7).timeZoneOffset, const Duration(hours: 2));
+      });
+    }
+
     test('a refused change leaves the trip exactly as it was', () async {
       final id = await repository.createTrip(
         draft(startDate: start, dayCount: 3),
@@ -628,6 +643,76 @@ void main() {
         expect(days.last.startTime, isNull);
       },
     );
+
+    test('three zones in one trip, across the changes of summer time: each '
+        'day keeps its date and its times in its own zone', () async {
+      tzdata.initializeTimeZones();
+      final stops = StopRepository(store);
+      final id = await repository.createTrip(
+        draft(startDate: LocalDate(2027, 3, 26), dayCount: 6),
+      );
+      for (final day in await repository.days(id)) {
+        if (day.index >= 4) {
+          await repository.setDayTimezone(
+            day.id,
+            day.index == 6 ? 'Asia/Tokyo' : 'Europe/Istanbul',
+          );
+        }
+        // One stop from the start of the day, at 9:00, and one at 20:30.
+        await stops.addStop(tripId: id, dayId: day.id, name: 'Morning');
+        await stops.addStop(tripId: id, dayId: day.id, name: 'Evening');
+        final evening = (await stops.stopsOfDay(day.id)).last;
+        await stops.setStartTime(evening.stopId, const LocalTime(20, 30));
+      }
+
+      /// The day, its zone and when its two stops are, in UTC.
+      Future<List<String>> days() async => [
+        for (final day in await repository.days(id))
+          [
+            day.date!.toIso(),
+            day.timezone,
+            for (final stop in scheduleDay(
+              stops: await stops.stopsOfDay(day.id),
+              date: day.date,
+              dayStart: day.startTime,
+              segment: (await repository.segments(id)).single,
+            ))
+              tz.TZDateTime(
+                tz.getLocation(day.timezone),
+                day.date!.year,
+                day.date!.month,
+                day.date!.day,
+                stop.start! ~/ 60,
+                stop.start! % 60,
+              ).toUtc().toIso8601String().substring(5, 16),
+          ].join(' '),
+      ];
+
+      // Written out by hand: Italy changes on 28 March and on 31 October,
+      // Turkey and Japan never do.
+      expect(await days(), [
+        '2027-03-26 Europe/Rome 03-26T08:00 03-26T19:30',
+        '2027-03-27 Europe/Rome 03-27T08:00 03-27T19:30',
+        '2027-03-28 Europe/Rome 03-28T07:00 03-28T18:30',
+        '2027-03-29 Europe/Istanbul 03-29T06:00 03-29T17:30',
+        '2027-03-30 Europe/Istanbul 03-30T06:00 03-30T17:30',
+        '2027-03-31 Asia/Tokyo 03-31T00:00 03-31T11:30',
+      ]);
+
+      await repository.changeDates(
+        id,
+        startDate: LocalDate(2027, 10, 29),
+        dayCount: 6,
+      );
+      expect(await days(), [
+        '2027-10-29 Europe/Rome 10-29T07:00 10-29T18:30',
+        '2027-10-30 Europe/Rome 10-30T07:00 10-30T18:30',
+        '2027-10-31 Europe/Rome 10-31T08:00 10-31T19:30',
+        '2027-11-01 Europe/Istanbul 11-01T06:00 11-01T17:30',
+        '2027-11-02 Europe/Istanbul 11-02T06:00 11-02T17:30',
+        '2027-11-03 Asia/Tokyo 11-03T00:00 11-03T11:30',
+      ]);
+    });
 
     test('days added later take the zone of the trip and its origin', () async {
       final id = await repository.createTrip(draft(dayCount: 1));
