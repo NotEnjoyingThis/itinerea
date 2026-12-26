@@ -1,7 +1,7 @@
 # Itinerea — Avanzamento
 
 > Questo documento dice **a che punto siamo**. Che cosa va costruito e perché sta in [`PRD.md`](PRD.md); le decisioni prese e i punti aperti stanno in [`DECISIONS.md`](DECISIONS.md).
-> Si aggiorna alla fine di ogni milestone e di ogni passo di quella in corso. Ultimo aggiornamento: **25/12/2026**.
+> Si aggiorna alla fine di ogni milestone e di ogni passo di quella in corso. Ultimo aggiornamento: **26/12/2026**.
 
 ## Dove siamo
 
