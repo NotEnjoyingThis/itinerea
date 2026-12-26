@@ -8,6 +8,7 @@ import '../../core/models/place.dart';
 import '../../core/models/stop.dart';
 import '../../core/net/open_link.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../day/leg_row.dart' show legModeName;
 import '../day/schedule_text.dart';
@@ -123,9 +124,7 @@ class _NavigatorSheetState extends ConsumerState<NavigatorSheet> {
 
   /// Closes the sheet, unless the user closed it meanwhile.
   void _close() {
-    if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
-      Navigator.of(context).pop();
-    }
+    if (mounted) closePage(ModalRoute.of(context)!);
   }
 
   Future<void> _openStop(NavigatorApp app, StopTarget stop) async {

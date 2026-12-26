@@ -67,7 +67,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 
 "App chiusa mentre si scrive" è stata provata il 26/12/2026, su Windows (× e Alt+F4) e sull'emulatore Android (chiusa dal sistema e tolta dalle recenti): **il testo di un campo e le modifiche a un percorso si perdono in tutti e quattro i casi.** È quindi un bug. Il testo dei campi di tappe e tratte ora si salva (PR 2); le modifiche a un percorso arrivano con la PR 3.
 
-**Spostate in M6** (decisione dell'utente, 26/12/2026), insieme alla gestione degli orologi per la sincronizzazione: le date sbagliate che tornano a sembrare vere e le tile salvate con una data nel futuro (punti aperti di [`DECISIONS.md`](DECISIONS.md)).
+**Spostate in M6** (decisione dell'utente, 26/12/2026), insieme alla gestione degli orologi per la sincronizzazione: le date sbagliate che tornano a sembrare vere e le tile salvate con una data nel futuro (punti aperti di [`DECISIONS.md`](DECISIONS.md)). In M6 anche **"Nuovo viaggio" lasciato a metà:** oggi, se l'app si chiude, ciò che si è scritto si perde; la bozza può stare in `MetaRows`.
 
 **Parte B, prove a mano e chiusura:**
 
