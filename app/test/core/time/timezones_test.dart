@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/time/timezones.dart';
@@ -50,5 +53,45 @@ void main() {
         noon.toUtc(),
       );
     }
+  });
+
+  testWidgets('the zone of the device is read again on return to the app', (
+    tester,
+  ) async {
+    var zone = 'Europe/Rome';
+    const channel = MethodChannel('flutter_timezone');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (_) async => zone,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    final container = ProviderContainer.test();
+    final shown = <String?>[];
+    container.listen(
+      deviceTimezoneProvider,
+      (_, zone) => shown.add(zone.value),
+    );
+    await tester.pump();
+    expect(shown.last, 'Europe/Rome');
+
+    // A flight with the app in the background.
+    shown.clear();
+    zone = 'Asia/Tokyo';
+    tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    // Riverpod reads it again with a timer: a pump without a time skips it.
+    await tester.pump(Duration.zero);
+
+    expect(shown.lastOrNull, 'Asia/Tokyo');
+    // The old one until the new one is known, never none.
+    expect(shown, isNot(contains(null)));
   });
 }

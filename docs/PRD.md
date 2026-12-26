@@ -1337,7 +1337,7 @@ Così le cose che servono in viaggio sono a **1 tocco** dall'apertura dell'app.
 | Tutti i giorni sono finiti | viaggio passato, senza card |
 
 - **"Tra X"** è la differenza tra due istanti, quindi è giusto anche nella notte del cambio dell'ora (9.6). Gli orari del giorno, invece, si sommano ancora come minuti sull'orologio: a cavallo del cambio l'errore resta fino a M5 (DECISIONS, punti aperti).
-- **Fuso degli orari:** se non è quello del telefono la card lo dice, come il giorno: "Orari nel fuso Asia/Tokyo" (9.6).
+- **Fuso degli orari:** se non è quello del telefono la card lo dice, come il giorno: "Orari nel fuso Asia/Tokyo" (9.6). Quello del telefono si rilegge a ogni ritorno nell'app, perché può cambiare durante il viaggio.
 - **La Home segue l'orologio:** si aggiorna al cambio di minuto finché si vede, e subito quando ci si torna. Gli screen reader non leggono la card da soli.
 
 **"Naviga" nella card (F1.12, 23/12/2026).** Vale la stessa regola del testo della card: la prima tappa "da visitare" la cui fine non è ancora passata.
