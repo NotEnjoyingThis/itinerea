@@ -71,6 +71,7 @@ class PlaceSnapshot {
     this.openingHours,
     this.phone,
     this.website,
+    this.details,
     this.unknown = const {},
   });
 
@@ -94,6 +95,13 @@ class PlaceSnapshot {
       openingHours: object.readOptional<String>(_openingHours),
       phone: object.readOptional<String>(_phone),
       website: object.readOptional<String>(_website),
+      details: switch (object.readOptional<Map<Object?, Object?>>(_details)) {
+        // Without a date they cannot say of when they are.
+        final Map<Object?, Object?> value
+            when DateTime.tryParse('${value['fetchedAt']}') != null =>
+          PlaceDetails.fromJson(value.cast<String, Object?>()),
+        _ => null,
+      },
       unknown: object.unknownExcept(const {
         _name,
         _coordinates,
@@ -104,6 +112,7 @@ class PlaceSnapshot {
         _openingHours,
         _phone,
         _website,
+        _details,
       }),
     );
   }
@@ -117,6 +126,7 @@ class PlaceSnapshot {
   static const String _openingHours = 'openingHours';
   static const String _phone = 'phone';
   static const String _website = 'website';
+  static const String _details = 'details';
 
   // Marks a value of copyWith that was not given, so that null can mean
   // "clear this value".
@@ -155,11 +165,18 @@ class PlaceSnapshot {
   /// Website: always an http or https address.
   final String? website;
 
+  /// What OpenStreetMap gave last time for [openingHours], [phone] and
+  /// [website], and when: a value that differs is not the one of that date.
+  /// Only [PlaceDetails.applyTo] writes it, so only stops have it; null when
+  /// the app does not know where the values come from.
+  final PlaceDetails? details;
+
   /// Keys written by a newer version of the app, kept as they are.
   final Map<String, Object?> unknown;
 
   /// Returns a copy with some values replaced. A value given as null is
-  /// cleared; a value not given is kept. The unknown keys are kept.
+  /// cleared; a value not given is kept. The unknown keys are kept, and so are
+  /// the [details] unless new ones are given.
   PlaceSnapshot copyWith({
     String? name,
     Object? address = _keep,
@@ -167,6 +184,7 @@ class PlaceSnapshot {
     Object? openingHours = _keep,
     Object? phone = _keep,
     Object? website = _keep,
+    PlaceDetails? details,
   }) {
     String? pick(Object? value, String? current) =>
         identical(value, _keep) ? current : value as String?;
@@ -180,6 +198,7 @@ class PlaceSnapshot {
       openingHours: pick(openingHours, this.openingHours),
       phone: pick(phone, this.phone),
       website: pick(website, this.website),
+      details: details ?? this.details,
       unknown: unknown,
     );
   }
@@ -196,6 +215,7 @@ class PlaceSnapshot {
     if (openingHours != null) _openingHours: openingHours,
     if (phone != null) _phone: phone,
     if (website != null) _website: website,
+    if (details != null) _details: details!.toJson(),
   };
 }
 
@@ -227,13 +247,15 @@ class PlaceDetails {
     this.fee,
     this.charge,
     this.coordinates,
+    this.unknown = const {},
   });
 
   /// How far from a place its details may be, in metres: OpenStreetMap may
   /// have moved it, or have another point of a large one.
   static const double maxDistanceM = 5000;
 
-  /// Reads details saved in the cache. Missing or wrong values are ignored.
+  /// Reads details saved in the cache or in a stop. Missing or wrong values
+  /// are ignored.
   factory PlaceDetails.fromJson(Map<String, Object?> json) {
     String? text(String key) => switch (json[key]) {
       final String value when value.isNotEmpty => value,
@@ -257,6 +279,17 @@ class PlaceDetails {
         ),
         _ => null,
       },
+      unknown: JsonObject(json).unknownExcept(const {
+        'fetchedAt',
+        'openingHours',
+        'phone',
+        'website',
+        'wikidataId',
+        'access',
+        'fee',
+        'charge',
+        'coordinates',
+      }),
     );
   }
 
@@ -289,8 +322,12 @@ class PlaceDetails {
   /// When the details were downloaded, in UTC.
   final DateTime fetchedAt;
 
-  /// The details as saved in the cache.
+  /// Keys written by a newer version of the app, kept as they are.
+  final Map<String, Object?> unknown;
+
+  /// The details as a JSON object, unknown keys included.
   Map<String, Object?> toJson() => {
+    ...unknown,
     'fetchedAt': fetchedAt.toUtc().toIso8601String(),
     'openingHours': ?openingHours,
     'phone': ?phone,
@@ -315,14 +352,15 @@ class PlaceDetails {
   /// if they are of another place ([areOf]).
   ///
   /// A value of the place is replaced when it is empty, or when it is still
-  /// the one OpenStreetMap gave last time ([previous]): then the user did not
-  /// change it, and the newer value is better. A value the user wrote stays.
-  PlaceSnapshot applyTo(PlaceSnapshot place, {PlaceDetails? previous}) {
+  /// the one OpenStreetMap gave last time ([PlaceSnapshot.details]): then the
+  /// user did not change it, and the newer value is better. A value the user
+  /// wrote stays. The user cannot write the Wikidata identifier: the newest
+  /// one is better.
+  PlaceSnapshot applyTo(PlaceSnapshot place) {
     if (!areOf(place.coordinates)) return place;
+    final previous = place.details;
     String? merge(String? current, String? last, String? fresh) =>
-        current == null || current.isEmpty || current == last
-        ? fresh ?? (current == last ? null : current)
-        : current;
+        current == null || current.isEmpty || current == last ? fresh : current;
     return place.copyWith(
       openingHours: merge(
         place.openingHours,
@@ -331,7 +369,14 @@ class PlaceDetails {
       ),
       phone: merge(place.phone, previous?.phone, phone),
       website: merge(place.website, previous?.website, website),
-      wikidataId: merge(place.wikidataId, previous?.wikidataId, wikidataId),
+      wikidataId: wikidataId ?? place.wikidataId,
+      details: PlaceDetails(
+        fetchedAt: fetchedAt,
+        openingHours: openingHours,
+        phone: phone,
+        website: website,
+        unknown: {...?previous?.unknown, ...unknown},
+      ),
     );
   }
 }

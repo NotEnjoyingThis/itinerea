@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import '../database/cache_store.dart';
-import '../models/ids.dart';
 import '../models/place.dart';
 import 'providers.dart';
 
@@ -19,8 +18,6 @@ class PlaceDetailsLookup {
   /// Kind of the values in the cache.
   static const String cacheKind = 'placeDetails';
 
-  static const String _unsavedKind = 'placeDetailsUnsaved';
-
   /// After this time the details are shown as possibly old (PRD T4), and
   /// choosing the place again downloads them again.
   static const Duration lifetime = Duration(days: 30);
@@ -35,8 +32,7 @@ class PlaceDetailsLookup {
 
   // Loads under way, by place: asking again meanwhile waits for the same
   // answer instead of sending the same request twice.
-  final _loading =
-      <String, Future<({PlaceDetails details, PlaceDetails? previous})>>{};
+  final _loading = <String, Future<PlaceDetails>>{};
 
   /// The details kept on this device for [osmId], however old; null if none.
   /// The details do not depend on the language, so neither does the cache.
@@ -55,10 +51,8 @@ class PlaceDetailsLookup {
   /// [lifetime], otherwise downloaded and kept. With [refresh] (the user
   /// asked) they are downloaded again unless [canRefresh] is false.
   ///
-  /// Also returns the details known before, if any, for
-  /// [PlaceDetails.applyTo]. Throws a ServiceFailure when the service
-  /// cannot answer.
-  Future<({PlaceDetails details, PlaceDetails? previous})> load(
+  /// Throws a ServiceFailure when the service cannot answer.
+  Future<PlaceDetails> load(
     String osmId, {
     required String language,
     bool refresh = false,
@@ -69,7 +63,7 @@ class PlaceDetailsLookup {
         _loading.remove(osmId)?.ignore();
       });
 
-  Future<({PlaceDetails details, PlaceDetails? previous})> _load(
+  Future<PlaceDetails> _load(
     String osmId, {
     required String language,
     required bool refresh,
@@ -77,7 +71,7 @@ class PlaceDetailsLookup {
     final known = await cached(osmId);
     if (known != null &&
         _isYoungerThan(known, refresh ? minimumRefreshAge : lifetime)) {
-      return (details: known, previous: known);
+      return known;
     }
     final fresh = await _provider.details(osmId, language: language);
     await _cache.write(
@@ -87,36 +81,8 @@ class PlaceDetailsLookup {
       fetchedAt: fresh.fetchedAt,
       expiresAt: fresh.fetchedAt.add(lifetime),
     );
-    return (details: fresh, previous: known);
+    return fresh;
   }
-
-  /// Null unless the details of [osmId] are on this device but could not be
-  /// saved in the stop at [slotId]; then, those the stop has from before.
-  Future<({PlaceDetails? previous})?> unsaved(
-    EntityId slotId,
-    String osmId,
-  ) async =>
-      switch ((await _cache.read(_unsavedKind, _key(slotId, osmId)))?.value) {
-        {'previous': final Map<String, Object?> json} => (
-          previous: PlaceDetails.fromJson(json),
-        ),
-        {'previous': null} => (previous: null),
-        _ => null,
-      };
-
-  /// Keeps what [unsaved] gives, also after the app is closed.
-  Future<void> setUnsaved(
-    EntityId slotId,
-    String osmId,
-    ({PlaceDetails? previous})? unsaved,
-  ) => _cache.write(
-    _unsavedKind,
-    _key(slotId, osmId),
-    unsaved == null ? null : {'previous': unsaved.previous?.toJson()},
-    fetchedAt: _now().toUtc(),
-  );
-
-  static String _key(EntityId slotId, String osmId) => '${slotId.value} $osmId';
 
   /// True if [details] are older than [lifetime]: they are shown as such.
   bool isOld(PlaceDetails details) => !_isYoungerThan(details, lifetime);

@@ -65,11 +65,18 @@ class OpenWebButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => IconButton(
     key: Key('openWeb-$address'),
-    tooltip: AppLocalizations.of(context).linkOpen(address),
+    tooltip: AppLocalizations.of(context).linkOpen(_shown(address)),
     onPressed: () =>
         _show(context, ref.read(linkOpenerProvider).openWeb(address), address),
     icon: const Icon(Icons.open_in_new_rounded),
   );
+}
+
+/// What is shown of a link: a very long one would fill the screen.
+String _shown(String text) {
+  const longest = 100;
+  final characters = text.characters;
+  return characters.length > longest ? '${characters.take(longest)}…' : text;
 }
 
 /// Waits for [text] to be opened. If it was not, says so and offers to copy
@@ -87,7 +94,8 @@ Future<void> _show(
   await showDialog<void>(
     context: context,
     builder: (dialog) => AlertDialog(
-      content: Text(refused ? l10n.linkRefused : l10n.linkFailed(text)),
+      scrollable: true,
+      content: Text(refused ? l10n.linkRefused : l10n.linkFailed(_shown(text))),
       actions: [
         if (!refused)
           TextButton(

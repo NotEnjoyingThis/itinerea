@@ -8,8 +8,11 @@
 
 import 'package:drift/native.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:itinerea/core/database/cache_store.dart';
 import 'package:itinerea/core/database/data_database.dart';
+import 'package:itinerea/core/database/database_providers.dart';
 import 'package:itinerea/core/database/entity_store.dart';
 import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
@@ -18,6 +21,7 @@ import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/providers/map_places.dart';
+import 'package:itinerea/core/providers/place_details_lookup.dart';
 import 'package:itinerea/core/widgets/messages.dart';
 import 'package:itinerea/features/day/add_stop_sheet.dart';
 import 'package:itinerea/features/day/leg_repository.dart';
@@ -33,6 +37,7 @@ import 'package:itinerea/features/routes/route_preferences.dart';
 import 'package:itinerea/features/settings/settings_screen.dart';
 import 'package:itinerea/features/trips/trip_destinations_screen.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_providers.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/features/trips/trip_screen.dart';
 import 'package:latlong2/latlong.dart';
@@ -444,6 +449,50 @@ void main() {
       expect(find.byKey(const Key('dayRoutesStopped')), findsOneWidget);
     },
     'stop details': openDetails,
+    'hours and contacts of a stop': (tester) async {
+      await openDetails(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(StopDetailPanel)),
+      );
+      final now = DateTime.now().toUtc();
+      final fresh = PlaceDetails(
+        fetchedAt: now,
+        openingHours: 'Mo-Su 08:15-18:30',
+      );
+      final cache = CacheStore(
+        await container.read(cacheDatabaseProvider.future),
+      );
+      await cache.write(
+        PlaceDetailsLookup.cacheKind,
+        'W477279033',
+        fresh.toJson(),
+        fetchedAt: now,
+      );
+      final stops = await container.read(stopRepositoryProvider.future);
+      final day = tester
+          .widget<StopDetailPanel>(find.byType(StopDetailPanel))
+          .dayId;
+      final stop = (await stops.stopsOfDay(day))
+          .firstWhere((stop) => stop.slotId == uffizi);
+      await stops.setPlace(
+        stop.stopId,
+        PlaceSnapshot(
+          name: stop.name,
+          osmId: 'W477279033',
+          phone: '+39 333 1234567',
+          openingHours: 'Tu-Su 08:15-18:30; Mo off',
+          details: PlaceDetails(
+            fetchedAt: now.subtract(const Duration(days: 31)),
+            openingHours: 'Tu-Su 08:15-18:30; Mo off',
+          ),
+        ),
+      );
+      container.invalidate(dayStopsProvider);
+      await tester.pumpAndSettle();
+      await reach(tester, find.byKey(const Key('placeDetailsSave')));
+      expect(find.byKey(const Key('phoneDiffers')), findsOneWidget);
+      expect(find.byKey(const Key('placeDetailsSource')), findsOneWidget);
+    },
     'map of the day': showMap,
     'map of the trip': (tester) async {
       await showMap(tester);

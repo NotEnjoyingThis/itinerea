@@ -9,6 +9,8 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
@@ -17,6 +19,7 @@ import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/net/http_transport.dart';
+import 'package:itinerea/core/providers/service_providers.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_destinations_screen.dart';
 import 'package:itinerea/features/trips/trip_list.dart';
@@ -437,6 +440,15 @@ void main() {
       await openPage(tester, const [_tokyo]);
 
       await search(tester, 'kyoto');
+      // The keyboard went away.
+      expect(
+        tester
+            .state<EditableTextState>(find.byType(EditableText))
+            .widget
+            .focusNode
+            .hasFocus,
+        isFalse,
+      );
       await tapKey(tester, 'placeSuggestion-0');
 
       expect(shown(tester), ['Tokyo', 'Kyoto']);
@@ -446,6 +458,26 @@ void main() {
       await goBack(tester);
       await goBack(tester);
       expect(find.textContaining('Tokyo, Kyoto'), findsOneWidget);
+    });
+
+    testWidgets('a place whose hours are on this device takes none of them', (
+      tester,
+    ) async {
+      await openPage(tester, const [_tokyo]);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TripDestinationsScreen)),
+      );
+      final lookup = await container.read(placeDetailsLookupProvider.future);
+      await lookup.load('R357794', language: 'en');
+      expect((await lookup.cached('R357794'))!.phone, isNotNull);
+
+      await search(tester, 'kyoto');
+      await tapKey(tester, 'placeSuggestion-0');
+
+      final kyoto = (await saved()).last;
+      expect(kyoto.osmId, 'R357794');
+      expect(kyoto.details, isNull);
+      expect(kyoto.phone, isNull);
     });
 
     testWidgets('one removed comes back where it was', (tester) async {
@@ -1181,5 +1213,30 @@ void main() {
     await search(tester, 'kyoto');
 
     expect(transport.requests.single.queryParameters['accept-language'], 'it');
+  });
+
+  testWidgets('after a search without a cursor the keys stay in the page', (
+    tester,
+  ) async {
+    await openPage(tester, [_aiko]);
+    final page = FocusScope.of(
+      tester.element(find.byKey(const Key('destinationName'))),
+    );
+    // As after a click: no field has the cursor.
+    page.focusedChild?.unfocus();
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'destinationFind-0');
+    expect(page.hasFocus, isTrue);
+
+    for (final key in [
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.arrowLeft,
+      LogicalKeyboardKey.arrowUp,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      expect(page.hasFocus, isTrue, reason: '$key');
+    }
   });
 }

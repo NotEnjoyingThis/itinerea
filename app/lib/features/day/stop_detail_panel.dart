@@ -15,9 +15,11 @@ import '../../core/models/stop.dart';
 import '../../core/models/time.dart';
 import '../../core/models/web_address.dart';
 import '../../core/net/http_transport.dart';
+import '../../core/providers/place_details_lookup.dart';
 import '../../core/providers/service_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/commit_field.dart';
+import '../../core/widgets/honesty_label.dart';
 import '../../core/widgets/messages.dart';
 import '../../core/widgets/open_link_buttons.dart';
 import '../../l10n/generated/app_localizations.dart';
@@ -39,6 +41,16 @@ String formatDuration(AppLocalizations l10n, int minutes) {
   if (hours == 0) return l10n.durationMinutes(rest);
   if (rest == 0) return l10n.durationHours(hours);
   return l10n.durationHoursMinutes(hours, rest);
+}
+
+/// Why [text] cannot be saved as a web address; null if it can, or if empty.
+String? _webAddressProblem(AppLocalizations l10n, String text) {
+  if (text.trim().isEmpty) return null;
+  final address = parseWebAddress(text);
+  if (address == null) return l10n.stopLinkInvalid;
+  return address.toString().length > maxWebAddressLength
+      ? l10n.webAddressTooLong(maxWebAddressLength)
+      : null;
 }
 
 /// Details of a stop (S04): its warnings, "Navigate here" (F1.12), name,
@@ -87,7 +99,8 @@ class StopDetailPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final dayStops = ref.watch(dayStopsProvider(dayId)).value ?? const [];
+    final read = ref.watch(dayStopsProvider(dayId));
+    final dayStops = read.value ?? const [];
     final stop = dayStops
         .where((candidate) => candidate.slotId == slotId)
         .firstOrNull;
@@ -395,6 +408,7 @@ class StopDetailPanel extends ConsumerWidget {
             _PlaceInfo(
               stop: stop,
               place: place,
+              reading: read.isLoading,
               hours: scheduled.hours,
               change: change,
             ),
@@ -494,10 +508,7 @@ class StopDetailPanel extends ConsumerWidget {
             value: '',
             clears: true,
             keyboard: TextInputType.url,
-            validate: (text) =>
-                text.trim().isEmpty || parseWebAddress(text) != null
-                ? null
-                : l10n.stopLinkInvalid,
+            validate: (text) => _webAddressProblem(l10n, text),
             onCommit: (text) async {
               final link = parseWebAddress(text);
               if (link == null || stop.links.contains(link)) return true;
@@ -539,6 +550,22 @@ class StopDetailPanel extends ConsumerWidget {
   }
 }
 
+/// What can be done for the opening hours and contacts of a stop, one thing at
+/// a time.
+enum _Offer {
+  /// Nothing: they are of today, or it is not known yet.
+  none,
+
+  /// Save in the stop those already downloaded, which would change it.
+  save,
+
+  /// Download them again.
+  refresh,
+
+  /// Put back in the empty fields what OpenStreetMap gave last time.
+  fill,
+}
+
 /// Opening hours, phone and website of the place of a stop (F1.2), with
 /// where they come from and when they were downloaded (PRD T4). The user
 /// can change them; a new download keeps what the user wrote.
@@ -546,12 +573,16 @@ class _PlaceInfo extends ConsumerStatefulWidget {
   const _PlaceInfo({
     required this.stop,
     required this.place,
+    required this.reading,
     required this.hours,
     required this.change,
   });
 
   final DayStop stop;
   final PlaceSnapshot place;
+
+  /// Whether [stop] is being read again: it may be about to change.
+  final bool reading;
   final HoursCheck hours;
   final Future<bool> Function(
     Future<void> Function(StopRepository stops) action,
@@ -564,18 +595,50 @@ class _PlaceInfo extends ConsumerStatefulWidget {
 
 class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
   bool _loading = false;
+  bool _notSaved = false;
   ServiceFailureKind? _failure;
+
+  // Kept while the stop or the cache are read again, so as not to flash what
+  // is no longer true once both are read.
+  _Offer _offer = _Offer.none;
+  bool _elsewhere = false;
+
+  @override
+  void didUpdateWidget(_PlaceInfo old) {
+    super.didUpdateWidget(old);
+    // Another plan, or another place: what was said is not about it.
+    if (!_isOf(old)) {
+      _loading = false;
+      _notSaved = false;
+      _failure = null;
+      _offer = _Offer.none;
+      _elsewhere = false;
+    } else if (old.place.details?.fetchedAt !=
+        widget.place.details?.fetchedAt) {
+      // They came after all, for example with another plan at the same place.
+      _notSaved = false;
+      _failure = null;
+    }
+  }
+
+  bool _isOf(_PlaceInfo other) =>
+      other.stop.stopId == widget.stop.stopId &&
+      other.place.osmId == widget.place.osmId;
 
   /// Downloads the details again or, without [download], saves those already
   /// on this device.
-  Future<void> _refresh(String osmId, {required bool download}) async {
+  Future<void> _update(String osmId, {required bool download}) async {
     final container = ProviderScope.containerOf(context, listen: false);
     final language = Localizations.localeOf(context).languageCode;
+    final asked = widget;
     setState(() {
       _loading = true;
+      _notSaved = false;
       _failure = null;
+      _elsewhere = false;
     });
     ServiceFailureKind? failure;
+    var notSaved = false;
     try {
       await fillPlaceDetails(
         container,
@@ -587,13 +650,63 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
     } on ServiceFailure catch (error) {
       failure = error.kind;
     } on Exception {
-      // Not saved: said below, also the next time the details are open.
+      notSaved = true;
     }
-    if (!mounted) return;
+    if (!mounted || !_isOf(asked)) return;
     setState(() {
       _loading = false;
+      _notSaved = notSaved;
       _failure = failure;
+      _offer = _Offer.none;
     });
+  }
+
+  /// What is to say and to offer, given what this device has [cached].
+  void _compare(PlaceDetailsLookup lookup, PlaceDetails? cached) {
+    final own = widget.place.details;
+    // Older than those of the stop, or than 30 days, they say nothing of it.
+    // Those of the stop dated in the future (a clock that was wrong) do not
+    // count, as in [StopRepository.applyPlaceDetails].
+    final newer =
+        cached != null &&
+            !lookup.isOld(cached) &&
+            (own == null ||
+                cached.fetchedAt.isAfter(own.fetchedAt) ||
+                own.fetchedAt.isAfter(DateTime.now()))
+        ? cached
+        : null;
+    _elsewhere = newer != null && !newer.areOf(widget.place.coordinates);
+    _offer = _offerFor(lookup, cached, newer: _elsewhere ? null : newer);
+  }
+
+  _Offer _offerFor(
+    PlaceDetailsLookup lookup,
+    PlaceDetails? cached, {
+    required PlaceDetails? newer,
+  }) {
+    final place = widget.place;
+    final own = place.details;
+    if (newer != null) {
+      final updated = newer.applyTo(place);
+      bool gives(String? value, String? current) =>
+          value != null && value != current;
+      return gives(updated.openingHours, place.openingHours) ||
+              gives(updated.phone, place.phone) ||
+              gives(updated.website, place.website)
+          ? _Offer.save
+          // Only the date is new, or OpenStreetMap has less than before.
+          : _Offer.refresh;
+    }
+    // Downloaded less than a day ago: asking again is not offered, the date
+    // says why (PRD 5.6, repeated queries).
+    if (lookup.canRefresh(cached) && lookup.canRefresh(own)) {
+      return _Offer.refresh;
+    }
+    return (place.openingHours == null && own?.openingHours != null) ||
+            (place.phone == null && own?.phone != null) ||
+            (place.website == null && own?.website != null)
+        ? _Offer.fill
+        : _Offer.none;
   }
 
   @override
@@ -602,35 +715,79 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
     final theme = Theme.of(context);
     final stop = widget.stop;
     final place = widget.place;
+    final own = place.details;
     final osmId = place.osmId;
     final lookup = ref.watch(placeDetailsLookupProvider).value;
-    final known = osmId == null
-        ? null
-        : ref.watch(cachedPlaceDetailsProvider(osmId)).value;
-    // Null while it is read.
-    final unsaved = osmId == null
-        ? null
-        : ref
-              .watch(
-                unsavedPlaceDetailsProvider((
-                  slotId: stop.slotId,
-                  osmId: osmId,
-                )),
-              )
-              .value;
+    if (osmId != null) {
+      final details = cachedPlaceDetailsProvider(osmId);
+      // Another stop, or the map, may download what could not be before.
+      ref.listen(details, (before, after) {
+        if (_failure != null &&
+            before?.value?.fetchedAt != after.value?.fetchedAt) {
+          setState(() => _failure = null);
+        }
+      });
+      final cached = ref.watch(details);
+      if (lookup != null && !_loading && !widget.reading && !cached.isLoading) {
+        _compare(lookup, cached.value);
+      }
+    }
     final quiet = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final source = known == null || lookup == null || (unsaved ?? true)
+    final values = [
+      (place.openingHours, own?.openingHours),
+      (place.phone, own?.phone),
+      (place.website, own?.website),
+    ];
+    // The date is of the values still as OpenStreetMap gave them, or of its
+    // having none.
+    final source =
+        own == null ||
+            lookup == null ||
+            !(values.any((pair) => pair.$1 != null && pair.$1 == pair.$2) ||
+                values.every((pair) => pair.$1 == pair.$2))
         ? null
-        : placeDetailsSource(context, known, old: lookup.isOld(known));
+        : placeDetailsSource(context, own, old: lookup.isOld(own));
     final message = switch (_failure) {
       final failure? => placeDetailsFailure(l10n, failure),
-      null => null,
+      null => _elsewhere ? l10n.placeDetailsElsewhere : null,
     };
     final limit = [
       LengthLimitingTextInputFormatter(StopRepository.maxPlaceTextLength),
     ];
+
+    /// Says that [value] is not the one OpenStreetMap gave.
+    Widget differs(String key, String? value, String? given) =>
+        own == null || value == null || value == given
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: HonestyLabel(l10n.placeDetailsDiffers, key: Key(key)),
+            ),
+          );
+
+    Widget button(
+      String key,
+      IconData icon,
+      String label,
+      VoidCallback onPressed,
+    ) => Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: TextButton.icon(
+        key: Key(key),
+        onPressed: _loading ? null : onPressed,
+        icon: _loading
+            ? const SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : Icon(icon),
+        label: Text(label),
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -654,6 +811,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
             (stops) => stops.setOpeningHours(stop.stopId, text),
           ),
         ),
+        differs('hoursDiffer', place.openingHours, own?.openingHours),
         const SizedBox(height: 12),
         _CommitField(
           key: const Key('stopPhone'),
@@ -665,6 +823,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
           onCommit: (text) =>
               widget.change((stops) => stops.setPhone(stop.stopId, text)),
         ),
+        differs('phoneDiffers', place.phone, own?.phone),
         const SizedBox(height: 12),
         _CommitField(
           key: const Key('stopWebsite'),
@@ -672,15 +831,12 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
           value: place.website ?? '',
           tidy: (text) => '${parseWebAddress(text) ?? text.trim()}',
           keyboard: TextInputType.url,
-          formatters: limit,
           action: OpenWebButton.forText,
-          validate: (text) =>
-              text.trim().isEmpty || parseWebAddress(text) != null
-              ? null
-              : l10n.stopLinkInvalid,
+          validate: (text) => _webAddressProblem(l10n, text),
           onCommit: (text) =>
               widget.change((stops) => stops.setWebsite(stop.stopId, text)),
         ),
+        differs('websiteDiffers', place.website, own?.website),
         if (osmId != null) ...[
           const SizedBox(height: 8),
           if (source != null)
@@ -694,33 +850,48 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
                 style: quiet,
               ),
             ),
-          if (!_loading && (unsaved ?? false))
+          if (_notSaved && _offer != _Offer.none)
             NotSaved(
               text: l10n.placeDetailsNotSaved,
               live: true,
-              onRetry: () => _refresh(osmId, download: false),
-            )
-          // Downloaded less than a day ago: asking again is not offered, the
-          // date above says why (PRD 5.6, repeated queries).
-          else if (_loading || (lookup?.canRefresh(known) ?? false))
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                key: const Key('placeDetailsRefresh'),
-                onPressed: _loading
-                    ? null
-                    : () => _refresh(osmId, download: true),
-                icon: _loading
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.refresh_rounded),
-                label: Text(l10n.placeDetailsRefresh),
-              ),
+              onRetry: () => _update(osmId, download: false),
             )
           else
-            const SizedBox(height: 8),
+            ...switch (_offer) {
+              _Offer.none => const [SizedBox(height: 8)],
+              _Offer.save => [
+                if (!_loading)
+                  Text(
+                    l10n.placeDetailsToSave,
+                    key: const Key('placeDetailsToSave'),
+                    style: quiet,
+                  ),
+                button(
+                  'placeDetailsSave',
+                  Icons.download_done_rounded,
+                  l10n.placeDetailsSave,
+                  () => _update(osmId, download: false),
+                ),
+              ],
+              _Offer.refresh => [
+                button(
+                  'placeDetailsRefresh',
+                  Icons.refresh_rounded,
+                  l10n.placeDetailsRefresh,
+                  () => _update(osmId, download: true),
+                ),
+              ],
+              _Offer.fill => [
+                button(
+                  'placeDetailsFill',
+                  Icons.settings_backup_restore_rounded,
+                  l10n.placeDetailsFill,
+                  () => widget.change(
+                    (stops) => stops.fillFromDetails(stop.stopId),
+                  ),
+                ),
+              ],
+            },
           Text(
             l10n.osmAttribution,
             style: theme.textTheme.labelSmall?.copyWith(

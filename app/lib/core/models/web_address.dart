@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+/// Longest web address the user can save, measured as it is saved: the length
+/// RFC 9110 asks everyone to support. [parseWebAddress] has no limit, so a
+/// longer link already saved still opens.
+const int maxWebAddressLength = 8000;
+
 /// Reads a web address written by a person or found in OpenStreetMap:
 /// "www.uffizi.it" becomes https://www.uffizi.it.
 ///

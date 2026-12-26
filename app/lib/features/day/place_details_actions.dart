@@ -41,10 +41,10 @@ String placeDetailsFailure(AppLocalizations l10n, ServiceFailureKind failure) =>
 /// With [refresh] the user asked to download them again.
 ///
 /// Takes the container rather than a widget: the answer may arrive after
-/// the screen that asked is gone. Returns true if the stop changed. Throws
-/// a ServiceFailure when the service cannot answer. What could not be saved
-/// is kept in mind: calling this again saves it, without asking the service.
-Future<bool> fillPlaceDetails(
+/// the screen that asked is gone. Throws a ServiceFailure when the service
+/// cannot answer. What could not be saved is still in the cache: calling
+/// this again saves it, without asking the service.
+Future<void> fillPlaceDetails(
   ProviderContainer container, {
   required EntityId slotId,
   required String osmId,
@@ -52,39 +52,28 @@ Future<bool> fillPlaceDetails(
   bool refresh = false,
 }) async {
   final lookup = await container.read(placeDetailsLookupProvider.future);
-  final (:details, :previous) = await lookup.load(
+  final details = await lookup.load(
     osmId,
     language: language,
     refresh: refresh,
   );
-  // After an error the stop still has the details of before it.
-  final unsaved = await lookup.unsaved(slotId, osmId);
-  final old = unsaved == null ? previous : unsaved.previous;
   try {
     final stops = await container.read(stopRepositoryProvider.future);
     final changed = await stops.applyPlaceDetails(
       slotId,
       osmId: osmId,
       details: details,
-      previous: old,
     );
-    if (unsaved != null) await lookup.setUnsaved(slotId, osmId, null);
     // Every day: the stop may have moved to another one in the meantime.
     if (changed) container.invalidate(dayStopsProvider);
-    return changed;
-  } on Exception {
-    await lookup.setUnsaved(slotId, osmId, (previous: old));
-    rethrow;
   } finally {
-    container
-      ..invalidate(cachedPlaceDetailsProvider(osmId))
-      ..invalidate(unsavedPlaceDetailsProvider((slotId: slotId, osmId: osmId)));
+    container.invalidate(cachedPlaceDetailsProvider(osmId));
   }
 }
 
 /// Starts [fillPlaceDetails] without waiting, for a place the user has just
 /// chosen. The stop is complete without the details, so an error says nothing
-/// here: the details of the stop offer to try again.
+/// here: the details of the stop offer to download or save them.
 void fillPlaceDetailsLater(
   ProviderContainer container, {
   required EntityId slotId,
@@ -96,5 +85,5 @@ void fillPlaceDetailsLater(
     slotId: slotId,
     osmId: osmId,
     language: language,
-  ).catchError((Object _) => false, test: (error) => error is Exception),
+  ).catchError((Object _) {}, test: (error) => error is Exception),
 );

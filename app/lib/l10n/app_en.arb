@@ -791,6 +791,17 @@
   "@stopLinkInvalid": {
     "description": "Error when the link typed is not a web address."
   },
+  "webAddressTooLong": "Address too long: at most {max} characters",
+  "@webAddressTooLong": {
+    "description": "Error under the website or a link of a stop when the web address typed is too long to be saved.",
+    "placeholders": {
+      "max": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "8,000"
+      }
+    }
+  },
   "stopLinkRemove": "Remove link",
   "@stopLinkRemove": {
     "description": "Tooltip of the button that removes a link."
@@ -879,6 +890,22 @@
   "@placeDetailsRefresh": {
     "description": "Button: downloads again the opening hours and contacts of the place of a stop. What the user wrote is kept."
   },
+  "placeDetailsToSave": "Hours and contacts are already downloaded, but not saved in this stop yet.",
+  "@placeDetailsToSave": {
+    "description": "Shown in the details of a stop when this device has newer opening hours and contacts of its place than the stop, for example downloaded from another stop at the same place. It is not an error. The button placeDetailsSave is under it."
+  },
+  "placeDetailsSave": "Save in the stop",
+  "@placeDetailsSave": {
+    "description": "Button under placeDetailsToSave: puts the opening hours and contacts already downloaded into this stop. What the user wrote is kept."
+  },
+  "placeDetailsFill": "Fill the empty fields",
+  "@placeDetailsFill": {
+    "description": "Button: puts back what OpenStreetMap gave last time into the opening hours, phone and website of a stop that are empty. The other fields do not change."
+  },
+  "placeDetailsDiffers": "Different from OpenStreetMap",
+  "@placeDetailsDiffers": {
+    "description": "Label under the opening hours, the phone or the website of a stop when the value is not the one OpenStreetMap gave, whoever wrote it."
+  },
   "placeDetailsOffline": "No connection: hours and contacts cannot be downloaded.",
   "@placeDetailsOffline": {
     "description": "Shown when the opening hours and contacts cannot be downloaded because there is no network."
@@ -890,6 +917,10 @@
   "placeDetailsFailed": "I could not download hours and contacts. Try again in a moment.",
   "@placeDetailsFailed": {
     "description": "Shown when the service of opening hours and contacts gives an error. No technical codes."
+  },
+  "placeDetailsElsewhere": "OpenStreetMap has this place somewhere else: the hours and contacts downloaded are not used.",
+  "@placeDetailsElsewhere": {
+    "description": "Shown in the details of a stop when what OpenStreetMap gave for its place is of one more than 5 km away, so none of it is put in the stop."
   },
   "placeDetailsNotSaved": "The hours and contacts could not be saved.",
   "@placeDetailsNotSaved": {

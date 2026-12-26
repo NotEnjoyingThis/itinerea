@@ -19,11 +19,13 @@ import 'package:itinerea/core/net/http_transport.dart';
 import 'package:itinerea/core/providers/providers.dart';
 import 'package:itinerea/core/providers/service_providers.dart';
 import 'package:itinerea/features/day/leg_repository.dart';
+import 'package:itinerea/features/day/leg_row.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/routes/edit_route_screen.dart';
 import 'package:itinerea/features/routes/leg_panel.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
+import 'package:itinerea/l10n/generated/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/fake_routing.dart';
@@ -136,6 +138,52 @@ void main() {
     );
     expect(find.byKey(const Key('dayLegsWithoutDuration')), findsNothing);
     semantics.dispose();
+  });
+
+  test('a distance is rounded to tens, then to tenths and to kilometres', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+
+    for (final (metres, text) in [
+      (0, '0 m'),
+      (1, '1 m'),
+      (4, '4 m'),
+      (5, '10 m'),
+      (994, '990 m'),
+      (995, '1 km'),
+      (1240, '1.2 km'),
+      (80400, '80 km'),
+    ]) {
+      expect(formatDistance(l10n, metres), text, reason: '$metres');
+    }
+  });
+
+  testWidgets('a few metres are never "0 m", in the row and in the details', (
+    tester,
+  ) async {
+    final [a, b] = await createDay([_uffizi, _duomo]);
+    final leg = (await storedLegs()).single;
+    await (await legs()).setMode(
+      tripId: trip,
+      dayId: day,
+      leg: leg,
+      mode: LegMode.car,
+    );
+    await (await legs()).setRouteProfile(
+      tripId: trip,
+      dayId: day,
+      leg: (await storedLegs()).single,
+      profile: const RouteProfile(avoidHighways: true),
+    );
+    await openDay(tester);
+    routing.answer(12, metres: 960, unpaved: 4, highway: 3);
+    await settle(tester);
+
+    expect(find.text('4 m unpaved'), findsOneWidget);
+    expect(find.text('Uses a motorway anyway (3 m)'), findsOneWidget);
+
+    await tapKey(tester, legKey(a, b));
+    expect(find.text('4 m unpaved').hitTestable(), findsOneWidget);
+    expect(find.textContaining(RegExp(r'\b0 m\b')), findsNothing);
   });
 
   testWidgets('the details of the leg say where the route comes from; '

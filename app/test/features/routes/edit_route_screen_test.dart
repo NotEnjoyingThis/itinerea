@@ -329,6 +329,17 @@ void main() {
       }
     });
 
+    testWidgets('a few metres of the route are never "0 m"', (tester) async {
+      await createTrip();
+      await saveRoute(40, geometry: 'damaged');
+      await openTrip(tester);
+      await openEditor(tester);
+      routing.answer(42, unpaved: 4);
+      await _settle(tester);
+
+      expect(find.text('4 m unpaved').hitTestable(), findsOneWidget);
+    });
+
     testWidgets('without a route, or with one that cannot be read, it asks '
         'for it', (tester) async {
       await createTrip();

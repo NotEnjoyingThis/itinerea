@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:convert';
+
 import '../../core/database/entity_store.dart';
 import '../../core/models/entity_kinds.dart';
 import '../../core/models/ids.dart';
@@ -109,7 +111,7 @@ class StopRepository {
   /// Longest duration of a stop: one day.
   static const int maxDurationMin = 24 * 60;
 
-  /// Longest opening hours, phone or website accepted for a place.
+  /// Longest opening hours or phone accepted for a place.
   static const int maxPlaceTextLength = 500;
 
   final EntityStore _store;
@@ -289,31 +291,41 @@ class StopRepository {
   /// Puts the opening hours and contacts downloaded for the place [osmId]
   /// into the stops at [slotId] that are at that place, keeping what the
   /// user wrote (see [PlaceDetails.applyTo]). A stop deleted, or moved to
-  /// another place, in the meantime is left as it is.
+  /// another place, in the meantime is left as it is; so is one that has
+  /// newer details, unless they are dated after [now] (a clock that was
+  /// wrong).
   ///
-  /// Returns true if a stop changed.
+  /// Returns true if a stop changed, also only in the date of its details.
   Future<bool> applyPlaceDetails(
     EntityId slotId, {
     required String osmId,
     required PlaceDetails details,
-    PlaceDetails? previous,
+    DateTime? now,
   }) => _store.atomically(() async {
     var changed = false;
     for (final stop in await _store.list(EntityKinds.stop, parentId: slotId)) {
       final place = _placeIn(stop);
       if (place == null || place.osmId != osmId) continue;
-      final updated = details.applyTo(place, previous: previous);
-      if (updated.openingHours == place.openingHours &&
-          updated.phone == place.phone &&
-          updated.website == place.website &&
-          updated.wikidataId == place.wikidataId) {
+      final own = place.details?.fetchedAt;
+      if (own != null &&
+          own.isAfter(details.fetchedAt) &&
+          !own.isAfter(now ?? DateTime.now())) {
         continue;
       }
-      await _store.set(stop.id, {'place': updated.toJson()});
+      final updated = details.applyTo(place).toJson();
+      if (jsonEncode(updated) == jsonEncode(place.toJson())) continue;
+      await _store.set(stop.id, {'place': updated});
       changed = true;
     }
     return changed;
   });
+
+  /// Puts back into the empty fields of the place of a stop what
+  /// OpenStreetMap gave last time ([PlaceSnapshot.details]).
+  ///
+  /// Throws a [StateError] if the stop has no place.
+  Future<void> fillFromDetails(EntityId stopId) =>
+      _updatePlace(stopId, (place) => place.details?.applyTo(place) ?? place);
 
   /// Gives [place], found by the search, to a stop that had none ("Find the
   /// place", F1.2). A free stop becomes a stop at a place; the name stays
@@ -349,19 +361,18 @@ class StopRepository {
   }
 
   /// Sets the website of the place of a stop; empty clears it. Only web
-  /// addresses are accepted.
+  /// addresses up to [maxWebAddressLength] are accepted.
   ///
   /// Throws a [StateError] if the stop has no place.
   Future<void> setWebsite(EntityId stopId, String text) {
-    final site = _placeText(text, 'website');
-    final address = site == null ? null : parseWebAddress(site);
-    if (site != null && address == null) {
+    final address = parseWebAddress(text)?.toString();
+    if (address == null && text.trim().isNotEmpty) {
       throw ArgumentError.value(text, 'text', 'Not a web address');
     }
-    return _updatePlace(
-      stopId,
-      (place) => place.copyWith(website: address?.toString()),
-    );
+    if (address != null && address.length > maxWebAddressLength) {
+      throw ArgumentError.value(text, 'text', 'Too long');
+    }
+    return _updatePlace(stopId, (place) => place.copyWith(website: address));
   }
 
   /// Replaces the links of a stop. Only web addresses are accepted.

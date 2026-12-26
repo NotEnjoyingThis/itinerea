@@ -85,7 +85,8 @@ class _DestinationsEditorState extends ConsumerState<DestinationsEditor> {
   Future<void> _find(String text, {PlaceSnapshot? row}) async {
     if (_searching || text.trim().isEmpty) return;
     // The keyboard goes away: the places appear under the field.
-    FocusManager.instance.primaryFocus?.unfocus();
+    // Only of a field: otherwise the keys would go to the page under this one.
+    FocusScope.of(context).focusedChild?.unfocus();
     final language = Localizations.localeOf(context).languageCode;
     setState(() {
       _forget();

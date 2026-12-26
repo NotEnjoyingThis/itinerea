@@ -4,6 +4,7 @@
 // (F1.12): the whole app on a database in memory.
 
 import 'package:drift/native.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
@@ -121,6 +122,44 @@ void main() {
 
     expect(copied, ['055294883']);
     expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('a very long address that does not open: the message is all on '
+      'a small screen, and it is copied whole', (tester) async {
+    final address = 'https://example.org/${'a' * 7980}';
+    final copied = clipboard(tester);
+    final trip = await openStop(tester, website: address);
+    trip.links.works = false;
+    tester.view
+      ..physicalSize = const Size(360, 640)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'openWeb-$address');
+
+    final message = find.textContaining('No app opened https://example.org/a');
+    // Nothing of it is cut.
+    final text = tester.renderObject<RenderParagraph>(
+      find.descendant(of: message, matching: find.byType(RichText)),
+    );
+    expect(
+      text.size.height,
+      greaterThanOrEqualTo(text.getMaxIntrinsicHeight(text.size.width)),
+    );
+    expect(message.hitTestable(), findsOneWidget);
+    expect(find.byKey(const Key('closeLinkMessage')).hitTestable(), findsOne);
+    await tapKey(tester, 'copyLink');
+    expect(copied, [address]);
+    // Nor does the name of the button fill the screen.
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(Key('openWeb-$address')))
+          .tooltip!
+          .length,
+      lessThan(200),
+    );
   });
 
   testWidgets('a kind of link that could be dangerous is refused', (
