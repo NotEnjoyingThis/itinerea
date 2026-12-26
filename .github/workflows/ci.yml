@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: 3.50.0
+  FLUTTER_VERSION: 3.50.4
   JAVA_VERSION: 21
 
 # bash on Windows too, for the syntax of the steps that try twice.

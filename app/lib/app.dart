@@ -67,14 +67,7 @@ class _ItinereaAppState extends ConsumerState<ItinereaApp> {
       scaffoldMessengerKey: ref.watch(messagesProvider).key,
       locale: ref.watch(localeProvider),
       supportedLocales: AppLocalizations.supportedLocales,
-      // Not AppLocalizations.localizationsDelegates: that list carries the
-      // delegates of flutter_localizations, which do not serve the widgets of
-      // the material_ui package. Its own delegates cover Material, Cupertino
-      // and Widgets.
-      localizationsDelegates: const [
-        AppLocalizations.delegate,
-        ...GlobalMaterialLocalizations.delegates,
-      ],
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       themeMode: ref.watch(themeModeProvider),
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

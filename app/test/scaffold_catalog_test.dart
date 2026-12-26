@@ -83,10 +83,7 @@ void main() {
           MaterialApp(
             locale: locale,
             supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: const [
-              AppLocalizations.delegate,
-              ...GlobalMaterialLocalizations.delegates,
-            ],
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
             home: Builder(builder: entry.builder),
           ),
         );

@@ -27,7 +27,7 @@ No ads, no payments, no accounts, no telemetry and no central server: your trips
 
 ## Building
 
-You need the [Flutter SDK](https://docs.flutter.dev/get-started/install) (stable channel, 3.50 or later) and the toolchain of the platform you build for (run `flutter doctor`). Android builds use JDK 21.
+You need the [Flutter SDK](https://docs.flutter.dev/get-started/install) (stable channel, 3.50.2 or later) and the toolchain of the platform you build for (run `flutter doctor`). Do not use 3.50.0 or 3.50.1: they have [a bug](https://github.com/flutter/flutter/issues/196618) that can close the Windows app on its own while a map is open, and on every platform they generate localization delegates that do not work with this app. Android builds use JDK 21.
 
 ```sh
 cd app
@@ -65,6 +65,6 @@ Niente pubblicità, pagamenti, account, telemetria o server centrale: i viaggi r
 - **Stato:** in sviluppo, nessuna versione pubblicata. Con la milestone M3 conclusa l'app pianifica un viaggio senza mappa: viaggi e giorni, tappe trovate con la ricerca dei luoghi (orari di apertura e contatti da OpenStreetMap), orari automatici con avvisi, orari fissi, piani A–D di una tappa e card "Oggi", in italiano e in inglese, con tema chiaro e scuro. Poi arriva la mappa con i percorsi (M4). L'avanzamento è in [ROADMAP](docs/ROADMAP.md).
 - **Piattaforme:** Android, Windows 11, macOS e Linux. iOS non è distribuito, ma il codice resta compilabile.
 - **Licenza:** GPL-3.0-or-later (vedi [LICENSE](LICENSE)).
-- **Come compilare:** installa Flutter (canale stable, 3.50 o successivo), poi `cd app`, `flutter pub get`, `dart run tool/generate.dart` e `flutter run`. I comandi di build per ogni piattaforma sono nella sezione [Building](#building).
+- **Come compilare:** installa Flutter (canale stable, 3.50.2 o successivo: la 3.50.0 e la 3.50.1 hanno [un difetto](https://github.com/flutter/flutter/issues/196618) che può far chiudere da sola l'app Windows con la mappa aperta, e su ogni piattaforma generano delegati di localizzazione che con quest'app non funzionano), poi `cd app`, `flutter pub get`, `dart run tool/generate.dart` e `flutter run`. I comandi di build per ogni piattaforma sono nella sezione [Building](#building).
 - **Documenti di progetto** (in italiano): [PRD](docs/PRD.md), [decisioni](docs/DECISIONS.md), [stile](docs/DESIGN.md).
 - **Contribuire:** leggi [CONTRIBUTING.md](CONTRIBUTING.md) (in inglese).
