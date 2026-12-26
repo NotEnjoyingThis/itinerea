@@ -689,7 +689,10 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - la data "aggiornati il…" è quella dei dati della tappa, anche se lo stesso luogo è in due tappe e se ne aggiorna una. Senza `details` (tappe create prima, primo salvataggio non riuscito) non c'è nessuna data;
   - un valore diverso da quello di OpenStreetMap ha l'etichetta **"Diverso da OpenStreetMap"** (T4). Se nessuno dei valori mostrati è di OpenStreetMap, la data non compare. Resta se i tre campi sono vuoti perché OpenStreetMap non li conosce;
   - sotto c'è un pulsante alla volta, il primo che vale: **"Salva nella tappa"**, con la frase "Ci sono orari e contatti già scaricati, non ancora salvati in questa tappa.", se i dati su questo dispositivo sono più recenti (e hanno meno di 30 giorni) e cambierebbero un campo; **"Aggiorna da OpenStreetMap"**, non due volte nello stesso giorno; **"Riempi i campi vuoti"**, che rimette i valori di `details` nei campi svuotati, anche offline. Con dati di un giorno o più vale prima "Aggiorna da OpenStreetMap", che ha bisogno della rete. Il primo e il terzo non interrogano Nominatim. Se il download toglie soltanto dei valori, il pulsante è "Aggiorna da OpenStreetMap", senza la frase. Nessuno cambia ciò che l'utente ha scritto;
-  - un download più vecchio dei dati della tappa non li sostituisce, nemmeno quando si aggiunge un altro piano con lo stesso luogo, salvo che quelli della tappa abbiano una data nel futuro (orologio sbagliato). Se per OpenStreetMap il luogo è a più di 5 km, la tappa non prende niente e il dettaglio lo dice, anche riaperto: "Per OpenStreetMap questo luogo è altrove: gli orari e i contatti scaricati non si usano." Non lo dice se quel download è più vecchio dei dati della tappa, o di 30 giorni
+  - **un download si salva solo nella tappa per cui è stato chiesto** (26/12/2026): quella appena aggiunta, o quella aperta. Aggiungendo un'alternativa con lo stesso luogo, l'altra resta com'era, anche nei campi svuotati; se i dati nuovi le servono, offre "Salva nella tappa";
+  - un download con la stessa data dei dati della tappa, o più vecchio, non li sostituisce e non riempie i campi svuotati, salvo che quelli della tappa abbiano una data nel futuro;
+  - **data nel futuro** (orologio sbagliato, 26/12/2026): la data vera non si sa. L'app scrive "Da OpenStreetMap, data di aggiornamento non nota: potrebbero essere cambiati" e i dati contano come vecchi, nella tappa e nella cache: "Aggiorna da OpenStreetMap" li sostituisce. Fino a 5 minuti in avanti la data vale: due orologi non sono mai uguali. Limite noto: quando il calendario la raggiunge, la data torna a sembrare vera (DECISIONS, punti aperti);
+  - se per OpenStreetMap il luogo è a più di 5 km, la tappa non prende niente e il dettaglio lo dice, anche riaperto: "Per OpenStreetMap questo luogo è altrove: gli orari e i contatti scaricati non si usano." Non lo dice se quel download è più vecchio dei dati della tappa, o di 30 giorni
 - **Indirizzi web lunghi** (M4, 25/12/2026): sito e link si salvano fino a 8.000 caratteri, contati sull'indirizzo salvato. Oltre, il campo lo dice e tiene il testo. Un link più lungo già salvato resta. Orari e telefono: al massimo 500 caratteri.
 - Ogni giorno può avere l'**alloggio della notte**: hotel, campeggio, area sosta o notte in auto (di solito l'ultimo giorno non ce l'ha). **Arriva con M5**, insieme alle prenotazioni, con queste regole (decise il 15/11/2026):
   - è **sempre facoltativo**: un giorno senza alloggio è normale e si mostra come "da decidere", **senza avvisi né blocchi**. Spesso si decide la sera stessa;
@@ -782,7 +785,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
     - **442**, nessun percorso con quel mezzo ("No path could be found for input"): "Nessun percorso in auto tra queste tappe";
   - 441 ("Location is unreachable") riguarda i calcoli a matrice e non si gestisce. Ogni altro errore (richiesta rifiutata, errore del server, risposta illeggibile) dà "Percorso non calcolabile ora. Inserisci la durata a mano o riprova" (7.7), e il calcolo passa alla tratta dopo;
   - **riga della tratta (T4):** "≈ 6 min · 450 m", che gli screen reader leggono "circa 6 min, 450 m"; durante il calcolo "Calcolo del percorso…"; senza un percorso che vale "Da calcolare" o "Da ricalcolare". Lo sterrato è un avviso ("300 m di sterrato", decisione del 05/12/2026); gli errori sono avvisi solo se la tratta non ha una durata che conta. In fondo al giorno, solo se ci sono durate calcolate, la legenda "≈ stima di Valhalla (FOSSGIS), senza traffico";
-  - **calcolo vecchio:** oltre 180 giorni la riga ha l'etichetta "Calcolato il 2 gen 2026" e il dettaglio offre "Ricalcola". La durata conta comunque e non si ricalcola da sola;
+  - **calcolo vecchio:** oltre 180 giorni la riga ha l'etichetta "Calcolato il 2 gen 2026" e il dettaglio offre "Ricalcola". Lo stesso con una data nel futuro (orologio sbagliato, 26/12/2026), ma l'etichetta è "Data del calcolo non nota". La durata conta comunque e non si ricalcola da sola;
   - **dettaglio della tratta (S05):** per a piedi, auto, moto e bici una sezione "Percorso" con distanza, durata calcolata, sterrato, "Stima di Valhalla (FOSSGIS), calcolata il …" e "© OpenStreetMap contributors". Gli errori hanno "Riprova"; "Ricalcola" c'è per un percorso vecchio o modificato a mano; con una durata a mano, "Usa quella calcolata" la toglie. Senza il luogo di entrambe le tappe: "Senza il luogo di entrambe le tappe il percorso non si calcola: inserisci la durata a mano";
   - la durata a mano vince sempre; il percorso si calcola lo stesso, per la distanza e, dal passo 4, per la mappa;
   - **percorso modificato a mano** (`editedByUser`; si modifica dal passo 5): non si ricalcola da solo, nemmeno se cambiano mezzo o tappe; lo sostituisce solo "Ricalcola" (CA 2);
@@ -1529,7 +1532,7 @@ Un `LegSlot` si crea solo quando la sua tratta riceve un dato (mezzo scelto, dur
 | `provider` | testo | Es. `valhalla-fossgis` |
 | `profileUsed` | `RouteProfile` | Le opzioni applicate a quel mezzo: gli "evita" in auto e in moto, "Con curve" solo in moto, nessuna a piedi e in bici (F1.5). Se sono diverse da quelle della tratta, il percorso conta con "Da ricalcolare" |
 | `fastestMin` | intero? | Per un percorso con curve trovato, la durata del più veloce ("+1 h 21 min rispetto al più veloce"). Manca se il percorso non è con curve, o se un percorso con curve non è stato trovato: allora è il più veloce, con l'avviso (F1.5) |
-| `computedAt` | istante | Oltre 180 giorni il calcolo è vecchio: etichetta e "Ricalcola" (F1.5) |
+| `computedAt` | istante | Oltre 180 giorni, o con una data nel futuro, il calcolo è vecchio: etichetta e "Ricalcola" (F1.5) |
 | `editedByUser` | booleano | Se `true` non si ricalcola da solo (F1.5). È `true` solo con almeno un punto di passaggio (22/12/2026) |
 
 **RouteProfile** (Profilo di percorso, oggetto incorporato)
@@ -1611,6 +1614,8 @@ Il **saldo** (`Settlement`) non si salva: si calcola ogni volta da spese, presti
 | **ImportedItinerary** | file `.itinerea` importati, con data |
 
 ### 8.5 Cache (non sincronizzata)
+
+**Date nel futuro** (26/12/2026): un dato salvato con una data oltre 5 minuti nel futuro (orologio sbagliato) conta come scaduto. Vale per i dettagli dei luoghi, la ricerca delle destinazioni, lo stile della mappa e il suo TileJSON. Per i file delle tile non ancora: li gestisce il pacchetto della mappa (DECISIONS, punti aperti).
 
 | Entità | Contenuto | Durata |
 |---|---|---|
@@ -1723,6 +1728,7 @@ Stesso formato delle operazioni (8.6), ma trasportate via WebSocket. Il server c
 
 - Ogni orario si salva con il fuso del luogo (8.1) e si mostra **nell'ora locale del luogo**, con l'indicazione del fuso quando è diverso da quello del dispositivo.
 - I voli mostrano partenza e arrivo ciascuno nel proprio fuso (es. "10:05 Roma → 12:20 Dublino").
+- **Spostamenti tra due fusi nello stesso giorno (M5, deciso il 26/12/2026):** vale per volo, treno e traghetto. L'arrivo è nel fuso della tappa di arrivo. La durata è tempo assoluto, cioè la differenza tra i due istanti in UTC. L'arrivo può quindi avere un'ora, o una data, precedente alla partenza (per esempio Tokyo–Honolulu): non è un errore.
 - Le notifiche si calcolano sull'istante assoluto, così arrivano giuste anche cambiando fuso.
 
 ---

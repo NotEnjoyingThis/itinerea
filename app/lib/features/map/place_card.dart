@@ -378,7 +378,7 @@ class _PlaceCardState extends ConsumerState<PlaceCard> {
             ),
           if (known != null && lookup != null)
             Text(
-              placeDetailsSource(context, known, old: lookup.isOld(known)),
+              placeDetailsSource(context, known, lookup),
               key: const Key('placeDetailsSource'),
               style: quiet,
             ),

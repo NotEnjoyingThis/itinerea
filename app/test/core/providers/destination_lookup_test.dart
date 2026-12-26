@@ -157,6 +157,10 @@ void main() {
 
   test('an answer dated in the future counts as old', () async {
     await lookup().search('Kyoto', language: 'it');
+    // A few minutes are not a wrong clock.
+    clock = clock.subtract(const Duration(minutes: 5));
+    await lookup().search('Kyoto', language: 'it');
+    expect(transport.requests, hasLength(1));
     clock = clock.subtract(const Duration(days: 2));
 
     await lookup().search('Kyoto', language: 'it');

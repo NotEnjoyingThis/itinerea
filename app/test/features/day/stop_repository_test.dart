@@ -614,7 +614,7 @@ void main() {
         final slot = await addAt(uffizi);
 
         final changed = await stops.applyPlaceDetails(
-          slot,
+          (await stopOf(slot)).stopId,
           osmId: 'W477279033',
           details: osm,
         );
@@ -630,12 +630,16 @@ void main() {
 
       test('what the user wrote stays when details arrive again', () async {
         final slot = await addAt(uffizi);
-        await stops.applyPlaceDetails(slot, osmId: 'W477279033', details: osm);
+        await stops.applyPlaceDetails(
+          (await stopOf(slot)).stopId,
+          osmId: 'W477279033',
+          details: osm,
+        );
         final stop = await stopOf(slot);
         await stops.setPhone(stop.stopId, '+39 333 1234567');
 
         await stops.applyPlaceDetails(
-          slot,
+          (await stopOf(slot)).stopId,
           osmId: 'W477279033',
           details: PlaceDetails(
             fetchedAt: DateTime.utc(2026, 12, 20),
@@ -655,19 +659,23 @@ void main() {
         () async {
           final slot = await addAt(uffizi);
           await stops.applyPlaceDetails(
-            slot,
+            (await stopOf(slot)).stopId,
             osmId: 'W477279033',
             details: osm,
           );
           final before = (await store.pendingOperations()).length;
 
           expect(
-            await stops.applyPlaceDetails(slot, osmId: 'N1', details: osm),
+            await stops.applyPlaceDetails(
+              (await stopOf(slot)).stopId,
+              osmId: 'N1',
+              details: osm,
+            ),
             isFalse,
           );
           expect(
             await stops.applyPlaceDetails(
-              slot,
+              (await stopOf(slot)).stopId,
               osmId: 'W477279033',
               details: osm,
             ),
@@ -677,14 +685,57 @@ void main() {
         },
       );
 
+      // A bug: the field was filled again without a word.
+      test('a field cleared stays so when the same details come again, and '
+          'only "Fill the empty fields" fills it', () async {
+        final slot = await addAt(uffizi);
+        final stop = await stopOf(slot);
+        Future<bool> apply() => stops.applyPlaceDetails(
+          stop.stopId,
+          osmId: 'W477279033',
+          details: osm,
+        );
+        await apply();
+        await stops.setPhone(stop.stopId, '');
+
+        expect(await apply(), isFalse);
+        expect((await stopOf(slot)).place!.phone, isNull);
+
+        await stops.fillFromDetails(stop.stopId);
+        expect((await stopOf(slot)).place!.phone, osm.phone);
+      });
+
+      test('the other plans at the same place are left alone', () async {
+        final slot = await addAt(uffizi);
+        final added = EntityId.generate();
+        await stops.addPlan(
+          tripId: trip,
+          slotId: slot,
+          stopId: added,
+          name: 'Uffizi, by night',
+          place: uffizi,
+        );
+
+        await stops.applyPlaceDetails(added, osmId: 'W477279033', details: osm);
+
+        final plans = await stops.plansOf(slot);
+        expect(plans.first.place!.details, isNull);
+        expect(plans.last.stopId, added);
+        expect(plans.last.place!.openingHours, osm.openingHours);
+      });
+
       test('the same values downloaded later change the date', () async {
         final slot = await addAt(uffizi);
-        await stops.applyPlaceDetails(slot, osmId: 'W477279033', details: osm);
+        await stops.applyPlaceDetails(
+          (await stopOf(slot)).stopId,
+          osmId: 'W477279033',
+          details: osm,
+        );
         final later = DateTime.utc(2026, 12, 20);
 
         expect(
           await stops.applyPlaceDetails(
-            slot,
+            (await stopOf(slot)).stopId,
             osmId: 'W477279033',
             details: PlaceDetails(
               fetchedAt: later,
@@ -708,19 +759,25 @@ void main() {
           fetchedAt: DateTime.utc(2026, 11, 10),
           openingHours: 'Mo-Fr 09:00-17:00',
         );
+        final stop = await stopOf(slot);
         Future<bool> apply(PlaceDetails details) => stops.applyPlaceDetails(
-          slot,
+          stop.stopId,
           osmId: 'W477279033',
           details: details,
           now: DateTime.utc(2026, 11, 20),
         );
         await apply(osm);
 
-        // As when another plan at the same place is added.
         expect(await apply(older), isFalse);
         final place = (await stopOf(slot)).place!;
         expect(place.openingHours, osm.openingHours);
         expect(place.details!.fetchedAt, osm.fetchedAt);
+
+        // A few minutes ahead are only another clock.
+        final ahead = DateTime.utc(2026, 11, 20, 0, 4);
+        await apply(PlaceDetails(fetchedAt: ahead, phone: osm.phone));
+        expect(await apply(older), isFalse);
+        expect((await stopOf(slot)).place!.details!.fetchedAt, ahead);
 
         // A clock that was wrong must not stop every update after it.
         await apply(
@@ -733,7 +790,11 @@ void main() {
       test('another place has nothing of the one before, also when its details '
           'arrive late', () async {
         final slot = await addAt(uffizi);
-        await stops.applyPlaceDetails(slot, osmId: 'W477279033', details: osm);
+        await stops.applyPlaceDetails(
+          (await stopOf(slot)).stopId,
+          osmId: 'W477279033',
+          details: osm,
+        );
 
         await stops.setPlace(
           (await stopOf(slot)).stopId,
@@ -741,7 +802,11 @@ void main() {
         );
         expect((await stopOf(slot)).place!.details, isNull);
 
-        await stops.applyPlaceDetails(slot, osmId: 'W477279033', details: osm);
+        await stops.applyPlaceDetails(
+          (await stopOf(slot)).stopId,
+          osmId: 'W477279033',
+          details: osm,
+        );
         final place = (await stopOf(slot)).place!;
         expect(place.details, isNull);
         expect(place.openingHours, isNull);
@@ -749,11 +814,12 @@ void main() {
 
       test('details for a stop deleted meanwhile are dropped', () async {
         final slot = await addAt(uffizi);
+        final stop = await stopOf(slot);
         await stops.deleteStop(slot);
 
         expect(
           await stops.applyPlaceDetails(
-            slot,
+            stop.stopId,
             osmId: 'W477279033',
             details: osm,
           ),

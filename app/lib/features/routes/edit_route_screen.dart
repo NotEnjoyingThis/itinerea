@@ -438,13 +438,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
                 ],
                 if (route != null) ...[
                   const SizedBox(height: 16),
-                  Text(
-                    l10n.legRouteSource(
-                      l10n.routingServiceName,
-                      routeDate(context, route),
-                    ),
-                    style: quiet,
-                  ),
+                  Text(routeSource(context, route), style: quiet),
                   Text(l10n.osmAttribution, style: quiet),
                 ],
                 if (!pinned) ...buttons,

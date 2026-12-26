@@ -143,6 +143,9 @@ abstract final class AppTheme {
       onSecondaryContainer: Color(0xFF0A4F47),
       error: Color(0xFFB3261E),
       onError: Color(0xFFFFFFFF),
+      errorContainer: Color(0xFFF9DEDC),
+      // Also a field in error under the pointer: never leave it out.
+      onErrorContainer: Color(0xFF8C1D18),
       surface: Color(0xFFFFFFFF),
       onSurface: Color(0xFF14201D),
       onSurfaceVariant: Color(0xFF55645F),
@@ -171,6 +174,8 @@ abstract final class AppTheme {
       onSecondaryContainer: Color(0xFFB5ECE2),
       error: Color(0xFFFFB4AB),
       onError: Color(0xFF690005),
+      errorContainer: Color(0xFF8C1D18),
+      onErrorContainer: Color(0xFFF9DEDC),
       surface: Color(0xFF182120),
       onSurface: Color(0xFFE6EEEB),
       onSurfaceVariant: Color(0xFF9FB0AA),

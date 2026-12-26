@@ -487,10 +487,7 @@ class _RouteSection extends StatelessWidget {
               WarningLine(warning),
             const SizedBox(height: 4),
             Text(
-              l10n.legRouteSource(
-                l10n.routingServiceName,
-                routeDate(context, route),
-              ),
+              routeSource(context, route),
               key: const Key('legRouteSource'),
               style: quiet,
             ),

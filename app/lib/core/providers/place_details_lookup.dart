@@ -2,6 +2,7 @@
 
 import '../database/cache_store.dart';
 import '../models/place.dart';
+import '../time/saved_dates.dart';
 import 'providers.dart';
 
 /// Opening hours and contacts of places: from the cache of this device when
@@ -87,9 +88,13 @@ class PlaceDetailsLookup {
   /// True if [details] are older than [lifetime]: they are shown as such.
   bool isOld(PlaceDetails details) => !_isYoungerThan(details, lifetime);
 
-  // A download dated in the future (a clock that was wrong) counts as old.
-  bool _isYoungerThan(PlaceDetails details, Duration age) {
-    final elapsed = _now().toUtc().difference(details.fetchedAt);
-    return !elapsed.isNegative && elapsed < age;
+  /// False if [details] are dated in the future: a clock was wrong, and when
+  /// they were downloaded is not known. They count as old.
+  bool knowsDateOf(PlaceDetails details) =>
+      ageOf(details.fetchedAt, now: _now()) != null;
+
+  bool _isYoungerThan(PlaceDetails details, Duration limit) {
+    final age = ageOf(details.fetchedAt, now: _now());
+    return age != null && age < limit;
   }
 }

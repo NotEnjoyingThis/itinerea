@@ -163,9 +163,11 @@ class PlansSheet extends ConsumerWidget {
     }
 
     Future<void> save(NewStop choice) async {
+      final stopId = EntityId.generate();
       await (await stops()).addPlan(
         tripId: tripId,
         slotId: slotId,
+        stopId: stopId,
         name: choice.name,
         place: choice.place,
       );
@@ -173,7 +175,7 @@ class PlansSheet extends ConsumerWidget {
       if (choice.place?.osmId case final String osmId) {
         fillPlaceDetailsLater(
           container,
-          slotId: slotId,
+          stopId: stopId,
           osmId: osmId,
           language: language,
         );

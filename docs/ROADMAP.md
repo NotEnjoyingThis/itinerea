@@ -5,7 +5,7 @@
 
 ## Dove siamo
 
-**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca. I quattro bug da correggere prima del passo 9 sono corretti: restano due piccole correzioni, da fare prima del passo 9, e la chiusura ([M4 passo per passo](#m4-passo-per-passo)).
+**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca. I bug e le due piccole correzioni da fare prima del passo 9 sono corretti: resta la chiusura ([M4 passo per passo](#m4-passo-per-passo)).
 
 Con M3 l'app pianifica un viaggio senza mappa: viaggi e giorni, tappe trovate con la ricerca dei luoghi, orari automatici con avvisi, orari fissi, piani A–D delle tappe e la card "Oggi".
 
@@ -51,7 +51,8 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | Prima del 9 | **Bug:** l'app poteva non dire che una modifica non era stata salvata, e perdere ciò che l'utente aveva scritto. Ora l'errore si vede subito e il testo resta (PRD 9.5) | **Corretto** il 24/12/2026 |
 | Prima del 9 | **Bug:** con lo stesso luogo in due tappe, aggiornando gli orari da una l'altra teneva quelli vecchi con la data di oggi. Ora ogni tappa ha la data dei suoi (F1.2) | **Corretto** il 25/12/2026 |
 | Prima del 9 | **Altri tre bug:** un sito oltre 500 caratteri si tagliava quando lo si modificava; dopo la ricerca di una destinazione le frecce della tastiera agivano sulla pagina coperta; una tratta poteva dire "0 m di sterrato" ([`DECISIONS.md`](DECISIONS.md), 25/12/2026) | **Corretti** il 25/12/2026 |
-| Prima del 9 | **Due correzioni:** il contrasto dei campi in errore nel tema scuro, controllato in tutti gli stati (normale, puntatore sopra, attivo) e nei due temi; il test instabile delle tile ([`DECISIONS.md`](DECISIONS.md), punti aperti del 26/12/2026) | **Da fare,** scadenza: prima del passo 9 |
+| Prima del 9 | **Due correzioni:** un campo in errore con il puntatore sopra non si leggeva, nel tema scuro e ancora meno in quello chiaro; il test instabile delle tile ([`DECISIONS.md`](DECISIONS.md), 26/12/2026) | **Corretti** il 26/12/2026 |
+| Prima del 9 | **Altri due bug:** una data salvata con l'orologio sbagliato si mostrava come vera, per esempio "aggiornati il 30 gen 2028"; un campo svuotato di una tappa si riempiva da solo aggiungendo un'alternativa con lo stesso luogo ([`DECISIONS.md`](DECISIONS.md), 26/12/2026) | **Corretti** il 26/12/2026 |
 | 9 | Chiusura di M4 | Da fare |
 
 **Che cosa comprende il passo 9:**
@@ -60,10 +61,29 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 - tocchi contati nei flussi FL5, FL7 e FL9 su desktop (PRD 7.5);
 - **due bug da correggere, ognuno con un test che lo riproduce:** l'orario di due o più giorni dopo che mostra "(+1)", e "Ricalcola" dimenticato senza connessione (punti aperti di [`DECISIONS.md`](DECISIONS.md));
 - prova a mano dell'utente su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri e le 3 prove rimaste di "Apri nel navigatore" (stesso elenco, con le istruzioni per installare l'app sul telefono senza perdere i viaggi);
+- nella stessa prova su Windows, **un campo in errore con il mouse, nel tema chiaro e in quello scuro:** nel dettaglio di una tappa scrivere `http://` come sito e premere Invio. Bordo, etichetta, icona e testo dell'errore si devono leggere con il puntatore fuori e sopra il campo, e con il cursore dentro;
 - **"App chiusa mentre scrivi", da provare su Windows e Android:** se il testo si perde davvero è un bug, da correggere prima di chiudere M4 (stesso elenco);
+- quattro punti trovati il 26/12/2026 (stesso elenco): il calendario della data di inizio, che non si apre se il viaggio è iniziato da più di 365 giorni, da provare in release; le date sbagliate che tornano a sembrare vere, con due alternative da valutare; le tile salvate con una data nel futuro; i tre punti senza test di "data non nota";
+- **la card "Oggi" con il telefono e il giorno in due date diverse** mostra il giorno sbagliato: **bug da correggere, con un test che lo riproduce** (deciso il 26/12/2026, stesso elenco);
 - i dettagli rimasti aperti dal passo 7: il testo su OpenStreetMap e due casi senza test (stesso elenco);
 - da decidere se farlo qui o in M5: la mappa di un viaggio senza tappe che si apre sulla prima destinazione (stesso elenco);
 - documenti: PRD, ROADMAP, README e DECISIONS.
+
+### M5: requisiti già decisi
+
+Il piano di M5 si scrive quando la milestone inizia. Un requisito è già deciso (26/12/2026): **spostamenti tra due fusi nello stesso giorno** (volo, treno, traghetto; F1.9 e PRD 9.6).
+
+- L'orario di arrivo è nel fuso della tappa di arrivo, quello di partenza nel fuso della tappa di partenza.
+- La durata è tempo assoluto: la differenza tra i due istanti in UTC, mai tra i due orari locali.
+
+**Casi da provare, ognuno con un test:**
+
+- un viaggio con tre fusi;
+- l'arrivo il giorno dopo;
+- l'arrivo a un'ora, o a una data, precedente alla partenza, attraversando la linea del cambio di data (per esempio Tokyo–Honolulu);
+- i fusi con mezz'ora (per esempio Asia/Kolkata).
+
+Da risolvere nel piano: oggi un giorno ha un solo fuso (`Day.timezone`), quindi un giorno con due fusi può chiedere un cambio del modello dati.
 
 ### M6 passo per passo
 

@@ -143,8 +143,7 @@ class LegPlansSheet extends ConsumerWidget {
           if (route.editedByUser) l10n.legRouteEdited,
           if (plan.routeFit(mode) == RouteFit.otherPreferences)
             l10n.legRouteToRecalculate,
-          if (route.isOldAt(DateTime.now()))
-            l10n.legRouteComputedOn(routeDate(context, route)),
+          if (route.isOldAt(DateTime.now())) routeComputedOn(context, route),
         ],
       ];
       return PlanTile(

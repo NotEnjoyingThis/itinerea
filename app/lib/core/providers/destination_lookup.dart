@@ -2,6 +2,7 @@
 
 import '../database/cache_store.dart';
 import '../models/place.dart';
+import '../time/saved_dates.dart';
 import 'providers.dart';
 
 /// The searches of the destinations of a trip (F1.1): from the cache of this
@@ -56,10 +57,8 @@ class DestinationLookup {
     final entry = await _cache.read(cacheKind, key);
     if (entry != null) {
       // An answer dated in the future (a clock that was wrong) is old too.
-      final age = _now().toUtc().difference(entry.fetchedAt);
-      final known = !age.isNegative && age < lifetime
-          ? _read(entry.value)
-          : null;
+      final age = ageOf(entry.fetchedAt, now: _now());
+      final known = age != null && age < lifetime ? _read(entry.value) : null;
       if (known != null) return known;
     }
     final found = await _provider.search(query, language: language);

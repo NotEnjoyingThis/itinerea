@@ -56,6 +56,12 @@ jobs:
         run: dart run tool/check_spdx.dart
       - name: Test
         run: flutter test
+      # The runner is in UTC, which has no summer time: days counted on local
+      # times would pass there. The file checks that this time zone is in use.
+      - name: Test the days of a trip in Italy
+        env:
+          TZ: Europe/Rome
+        run: flutter test test/features/trips/trip_repository_test.dart
 
   build-android:
     name: Build Android

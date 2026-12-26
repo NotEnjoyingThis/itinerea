@@ -12,6 +12,7 @@ import 'package:vector_tile_renderer/vector_tile_renderer.dart' as vtr;
 
 import '../models/cache.dart';
 import '../net/http_transport.dart';
+import '../time/saved_dates.dart';
 import 'map_places.dart';
 import 'providers.dart';
 import 'service_provider.dart';
@@ -211,14 +212,15 @@ class OpenFreeMap implements MapTileProvider {
   }
 
   /// [url] as kept on the device, read again from the service when the copy
-  /// is older than [styleMaxAge]. Without network the copy is used, however
+  /// is older than [styleMaxAge], or dated in the future. Without network the copy is used, however
   /// old; without a copy, the failure is thrown.
   Future<_Copy> _read(Uri url, bool Function(Uint8List) usable) async {
     final file = _fileOf(url);
     _Copy? kept;
     if (file.existsSync()) {
       kept = _Copy(await file.readAsBytes(), file.lastModifiedSync());
-      if (_now().difference(kept.readAt) < styleMaxAge) return kept;
+      final age = ageOf(kept.readAt, now: _now());
+      if (age != null && age < styleMaxAge) return kept;
     }
     try {
       return await _download(url, usable);
@@ -307,7 +309,12 @@ class OpenFreeMap implements MapTileProvider {
   /// Any other answer throws, so that the package keeps nothing.
   Future<Uint8List?> _tile(String url) async {
     final pausedUntil = _pausedUntil;
-    if (pausedUntil != null && _now().isBefore(pausedUntil)) {
+    final now = _now();
+    if (pausedUntil != null && now.isBefore(pausedUntil)) {
+      // The clock was put back meanwhile: the pause starts again from now.
+      if (pausedUntil.difference(now) > busyPause) {
+        _pausedUntil = now.add(busyPause);
+      }
       throw vmt.ProviderException(
         message: 'paused after the service asked to slow down',
         retryable: vmt.Retryable.none,
@@ -422,9 +429,10 @@ class _SourceTiles extends vmt.VectorTileProvider {
   Future<Uint8List> _download(vmt.TileIdentity tile) async {
     var bytes = await _map._tile(_urlOf(tile));
     final tileJson = this.tileJson;
+    final age = ageOf(_readAt, now: _map._now());
     if (bytes == null &&
         tileJson != null &&
-        _map._now().difference(_readAt) >= OpenFreeMap.tileJsonMaxAge) {
+        (age == null || age >= OpenFreeMap.tileJsonMaxAge)) {
       // Missing from a TileJSON read a while ago: the weekly version of the
       // tiles it names may be gone. Read it again, then ask once more.
       await (_rereading ??= _reread(tileJson)

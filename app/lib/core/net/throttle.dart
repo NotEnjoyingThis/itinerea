@@ -31,7 +31,10 @@ class Throttle {
       final last = _lastStart;
       if (last != null) {
         final remaining = last.add(interval).difference(_now());
-        if (remaining > Duration.zero) await _wait(remaining);
+        // Never longer than the interval: the clock may have been put back.
+        if (remaining > Duration.zero) {
+          await _wait(remaining < interval ? remaining : interval);
+        }
       }
       _lastStart = _now();
       return request();

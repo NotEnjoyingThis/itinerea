@@ -1,6 +1,6 @@
 # Itinerea — Stile e design
 
-> **Stato:** **approvato dall'utente il 14/11/2026** (domanda **D2** del PRD), dopo una revisione che ha reso evidenti le tratte e la modifica del percorso. L'app usa ancora il tema provvisorio di M0 (`app/lib/core/theme/app_theme.dart`): lo stile si applica a partire da M3, quando esistono le schermate vere.
+> **Stato:** **approvato dall'utente il 14/11/2026** (domanda **D2** del PRD), dopo una revisione che ha reso evidenti le tratte e la modifica del percorso. L'app lo usa da M3 (`app/lib/core/theme/app_theme.dart`).
 > **Riferimento:** Wanderlog (lista + mappa affiancate), da rendere più snello, moderno e veloce (PRD 7.1).
 > **Vincoli:** tema chiaro e scuro (T5), accessibilità (T7), layout adattivo (T8), niente login, numero di tocchi dei flussi FL1–FL9 (PRD 7.5).
 
@@ -38,6 +38,7 @@ Un accento verde-petrolio, neutri leggermente virati verso lo stesso verde, colo
 | Percorso alternativo | `#7F8F8A` | `#70807B` | Percorsi non scelti |
 | Avviso | `#9A4F00` su `#FFE9CC` | `#FFB95C` su `#4A2E00` | Orari stretti, chiusure, ritardi |
 | Errore | `#B3261E` | `#FFB4AB` | Errori, sovrapposizioni |
+| Errore tenue | `#F9DEDC` (testo `#8C1D18`) | `#8C1D18` (testo `#F9DEDC`) | Il colore del testo è anche quello di bordo, etichetta e icona di un campo in errore con il puntatore sopra |
 | Offline / dato salvato | `#3F5B74` | `#9DBAD3` | "Offline – aggiornato il…" |
 | Fatto | `#23703F` | `#86D6A2` | Tappa visitata, spesa saldata |
 
@@ -53,6 +54,8 @@ Un accento verde-petrolio, neutri leggermente virati verso lo stesso verde, colo
 | Testo su accento tenue | 7,8 | 8,8 | 4,5 |
 | Avviso su superficie | 6,0 | 9,7 | 4,5 |
 | Errore su superficie | 6,5 | 9,7 | 4,5 |
+| Campo in errore con il puntatore sopra, su superficie | 9,1 | 12,9 | 4,5 |
+| Testo su errore tenue | 7,2 | 7,2 | 4,5 |
 | Offline su superficie | 7,1 | 8,1 | 4,5 |
 | Fatto su superficie | 6,1 | 9,5 | 4,5 |
 | Percorso sul terreno della mappa | 4,9 | 6,5 | 3 |

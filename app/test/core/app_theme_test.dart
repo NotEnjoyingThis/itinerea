@@ -3,6 +3,7 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/theme/app_theme.dart';
 import 'package:itinerea/core/theme/font_licenses.dart';
@@ -55,6 +56,10 @@ void main() {
             scheme.primaryContainer,
           ),
           'error on surface': (scheme.error, scheme.surface),
+          'text on soft error': (
+            scheme.onErrorContainer,
+            scheme.errorContainer,
+          ),
           'warning on surface': (extra.warning, scheme.surface),
           'text on warning band': (
             extra.onWarningContainer,
@@ -79,6 +84,93 @@ void main() {
           greaterThanOrEqualTo(3),
         );
       });
+
+      // Material draws a field in error with other colours under the pointer.
+      // With a text the label is above it, in a style of its own.
+      for (final (state, text, hovered, focused) in [
+        for (final (name, text) in [('empty', ''), ('with a text', 'http://')])
+          for (final (state, hovered, focused) in [
+            ('at rest', false, false),
+            ('under the pointer', true, false),
+            ('focused', false, true),
+            ('focused, under the pointer', true, true),
+          ])
+            ('$name, $state', text, hovered, focused),
+      ]) {
+        testWidgets('a field in error is readable $state (T7)', (tester) async {
+          final controller = TextEditingController(text: text);
+          addTearDown(controller.dispose);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: Scaffold(
+                body: TextField(
+                  controller: controller,
+                  autofocus: focused,
+                  decoration: InputDecoration(
+                    labelText: 'Label',
+                    errorText: 'Problem',
+                    suffixIcon: IconButton(
+                      onPressed: () {},
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            ),
+          );
+          if (hovered) {
+            final mouse = await tester.createGesture(
+              kind: PointerDeviceKind.mouse,
+            );
+            await mouse.addPointer(
+              location: tester.getCenter(find.byType(EditableText)),
+            );
+          }
+          await tester.pumpAndSettle();
+
+          Color textColor(Finder finder) => tester
+              .widget<RichText>(
+                find.descendant(of: finder, matching: find.byType(RichText)),
+              )
+              .text
+              .style!
+              .color!;
+          final icon = textColor(find.byIcon(Icons.close_rounded));
+          // The state is the one meant: the pointer is over the field.
+          expect(icon, hovered ? scheme.onErrorContainer : scheme.error);
+          late Color border;
+          expect(
+            find.byType(InputDecorator),
+            paints..something((_, arguments) {
+              final paint = arguments.whereType<Paint>().firstOrNull;
+              if (paint?.style != PaintingStyle.stroke) return false;
+              border = paint!.color;
+              return true;
+            }),
+          );
+
+          for (final (part, color, minimum) in [
+            ('label', textColor(find.text('Label')), 4.5),
+            ('problem', textColor(find.text('Problem')), 4.5),
+            ('icon', icon, 3.0),
+            ('border', border, 3.0),
+          ]) {
+            for (final (place, background) in [
+              ('background', theme.scaffoldBackgroundColor),
+              ('surface', scheme.surface),
+              ('dialog', scheme.surfaceContainerHigh),
+            ]) {
+              expect(
+                _contrast(Color.alphaBlend(color, background), background),
+                greaterThanOrEqualTo(minimum),
+                reason: '$part on $place',
+              );
+            }
+          }
+        });
+      }
 
       test('titles use Manrope and text uses Inter, as variable fonts', () {
         final text = theme.textTheme;

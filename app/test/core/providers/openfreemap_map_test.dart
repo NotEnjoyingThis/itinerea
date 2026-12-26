@@ -4,6 +4,10 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_map/flutter_map.dart';
+// The package does not export the widget of a tile, which knows how its image
+// is doing.
+// ignore: implementation_imports
+import 'package:flutter_map/src/layer/tile_layer/tile.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/models/cache.dart';
 import 'package:itinerea/core/models/place.dart';
@@ -117,6 +121,27 @@ void main() {
       await openMap().style(dark: false);
 
       expect(transport.requests, hasLength(4));
+    });
+
+    // A bug: a copy dated in 2028 was not read again until then.
+    test('dated in the future (a clock that was wrong): read again, but still '
+        'used offline', () async {
+      final right = now;
+      now = DateTime.utc(2028, 1, 30);
+      await openMap().style(dark: false);
+      transport.requests.clear();
+      now = right;
+      final handler = transport.handler;
+      transport.goOffline();
+      expect((await openMap().style(dark: false)).sprites, isNotNull);
+      transport
+        ..requests.clear()
+        ..handler = handler;
+
+      await openMap().style(dark: false);
+      expect(transport.requests, hasLength(4));
+      await openMap().style(dark: false);
+      expect(transport.requests, hasLength(4), reason: 'with the right date');
     });
 
     test('offline days later: the copy kept, and the map knows it is '
@@ -255,6 +280,18 @@ void main() {
       ]);
     });
 
+    test('404 from a TileJSON dated in the future: read again too', () async {
+      now = now.subtract(const Duration(days: 400));
+      tiles = (_) => const TransportResponse(404, '');
+
+      await provider.provide(florence);
+
+      expect(
+        transport.requests.where((uri) => uri.path == '/planet'),
+        hasLength(1),
+      );
+    });
+
     test('many missing tiles read the TileJSON once', () async {
       now = now.add(const Duration(hours: 2));
       tiles = (_) => const TransportResponse(404, '');
@@ -304,6 +341,28 @@ void main() {
         expect(transport.requests, hasLength(2));
       });
     }
+
+    test('a clock put back during the pause makes it neither longer nor '
+        'shorter', () async {
+      tiles = (_) => const TransportResponse(503, '');
+      await expectLater(
+        provider.provide(florence),
+        throwsA(isA<ProviderException>()),
+      );
+      tiles = (_) => TransportResponse.bytes(200, ofmTile);
+      for (final back in const [Duration(seconds: 10), Duration(days: 400)]) {
+        now = now.subtract(back);
+        await expectLater(
+          provider.provide(florence),
+          throwsA(isA<ProviderException>()),
+          reason: '$back',
+        );
+      }
+      expect(transport.requests, hasLength(1));
+
+      now = now.add(OpenFreeMap.busyPause);
+      expect(await provider.provide(florence), ofmTile);
+    });
 
     test('offline: the map knows it until an answer arrives', () async {
       transport.goOffline();
@@ -559,10 +618,24 @@ void main() {
       var layers = 0;
       // A new layer each time: new caches in memory, the same folder.
       Future<int> showMap() async {
+        // The old layer goes first: its tiles are not of this map.
+        await tester.pumpWidget(const SizedBox());
         PaintingBinding.instance.imageCache
           ..clear()
           ..clearLiveImages();
         final before = transport.requests.length;
+        // flutter_map prints a line for each tile that failed, also around the
+        // view, where nothing else tells.
+        var lost = 0;
+        final print = debugPrint;
+        debugPrint = (message, {wrapWidth}) {
+          if (message == 'HTTP 503' || message!.startsWith('paused after')) {
+            lost++;
+          } else {
+            print(message, wrapWidth: wrapWidth);
+          }
+        };
+        addTearDown(() => debugPrint = print);
         await tester.pumpWidget(
           Directionality(
             textDirection: TextDirection.ltr,
@@ -577,11 +650,34 @@ void main() {
             ),
           ),
         );
-        // Until no more tiles are asked for.
-        var count = -1;
-        for (var i = 0; i < 40 && count != transport.requests.length; i++) {
-          count = transport.requests.length;
-          await Future<void>.delayed(const Duration(milliseconds: 150));
+        // Until all the tiles have failed, or all have come, with those around
+        // the view: the cache of the images counts the ones asked for and not
+        // come, failed or not. One still on its way would fail with nobody
+        // listening, once its map is gone, and fail the test.
+        final waited = Stopwatch()..start();
+        while (true) {
+          final tiles = [
+            for (final tile in tester.widgetList<Tile>(find.byType(Tile)))
+              tile.tileImage,
+          ];
+          final failed = tiles.where((tile) => tile.loadError).length;
+          final come = tiles.where((tile) => tile.imageInfo != null).length;
+          final loading = PaintingBinding.instance.imageCache.pendingImageCount;
+          if (tiles.isNotEmpty &&
+              (failed == tiles.length && loading == lost ||
+                  come == tiles.length && loading == 0)) {
+            debugPrint = print;
+            break;
+          }
+          // Four maps take less than the 10 minutes given to a widget test.
+          if (waited.elapsed > const Duration(minutes: 1)) {
+            fail(
+              'Map $layers is not done after a minute: of ${tiles.length} '
+              'tiles in view $come have come and $failed have failed; '
+              'also around the view, $lost have failed of the $loading not come',
+            );
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
           await tester.pump();
         }
         return transport.requests.length - before;
