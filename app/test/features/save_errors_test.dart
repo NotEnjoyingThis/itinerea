@@ -6,6 +6,7 @@
 
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show AppExitResponse;
 
 import 'package:drift/drift.dart' show ApplyInterceptor;
 import 'package:drift/native.dart';
@@ -2543,6 +2544,362 @@ void main() {
       expect(textOf(tester, 'stopName'), 'Battistero');
       await tapKey(tester, 'closeStopDetail');
       expect(find.text(_leaveQuestion), findsOneWidget);
+    });
+  });
+
+  group('while a field is being written,', () {
+    Future<int> operations() async =>
+        (await database.select(database.operationRows).get()).length;
+
+    EditableText box(WidgetTester tester, String key) =>
+        tester.widget(inside(key, find.byType(EditableText)));
+
+    /// Writes [text] in the field with [key], with the cursor after its first
+    /// character.
+    Future<void> write(WidgetTester tester, String key, String text) async {
+      await touch(tester, key);
+      tester.testTextInput.updateEditingValue(
+        TextEditingValue(
+          text: text,
+          selection: const TextSelection.collapsed(offset: 1),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// Something covers the app: on Android the notifications, and also the
+    /// recent apps, from where it can be closed without another word.
+    Future<void> cover(WidgetTester tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> uncover(WidgetTester tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+    }
+
+    /// The cursor is still where the user put it, with the keyboard.
+    void expectWriting(WidgetTester tester, String key, String text) {
+      expect(textOf(tester, key), text);
+      expect(box(tester, key).focusNode.hasFocus, isTrue);
+      expect(
+        box(tester, key).controller.selection,
+        const TextSelection.collapsed(offset: 1),
+      );
+      expect(tester.testTextInput.isVisible, isTrue);
+    }
+
+    Future<void> leaveField(WidgetTester tester) async {
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openDuomo(WidgetTester tester, [Size size = _phone]) async {
+      await createTrip([('Uffizi', null), ('Duomo', _duomo)]);
+      await openTrip(tester, size: size);
+      await openStop(tester, 1);
+    }
+
+    Future<void> openLeg(WidgetTester tester, [Size size = _phone]) async {
+      await createTrip();
+      await openTrip(tester, size: size);
+      await tapKey(tester, legKey(0, 1));
+    }
+
+    group('an app that is covered saves it, and does not touch it:', () {
+      for (final (field, text, saved, tidy) in [
+        ('stopName', 'Battistero ', 'Battistero', 'Battistero'),
+        ('stopCost', '25', '2500', '25.00'),
+        ('stopWebsite', 'duomo.it', 'https://duomo.it', 'https://duomo.it'),
+        ('stopPhone', ' 055 1234', '055 1234', '055 1234'),
+      ]) {
+        testWidgets(field, (tester) async {
+          await openDuomo(tester);
+          final before = await operations();
+          await write(tester, field, text);
+
+          await cover(tester);
+          final stop = (await stored())[1];
+          expect(switch (field) {
+            'stopName' => stop.name,
+            'stopCost' => '${stop.estimatedCost?.amountMinor}',
+            'stopWebsite' => stop.place!.website,
+            _ => stop.place!.phone,
+          }, saved);
+          expectWriting(tester, field, text);
+
+          await uncover(tester);
+          expectWriting(tester, field, text);
+          await leaveField(tester);
+          expect(textOf(tester, field), tidy);
+          expect(await operations(), before + 1);
+        });
+      }
+
+      testWidgets('the hours of a leg, without the minutes', (tester) async {
+        await openLeg(tester);
+        await write(tester, 'legHours', '1');
+
+        await cover(tester);
+        expect((await firstLeg()).durationMin, 60);
+        expectWriting(tester, 'legHours', '1');
+        expect(textOf(tester, 'legMinutes'), isEmpty);
+
+        await uncover(tester);
+        expectWriting(tester, 'legHours', '1');
+        await leaveField(tester);
+        expect(textOf(tester, 'legMinutes'), '0');
+      });
+    });
+
+    testWidgets('the rest of the text is saved too, once it is written', (
+      tester,
+    ) async {
+      await openDuomo(tester);
+      await write(tester, 'stopName', 'Batti');
+      await cover(tester);
+      expect((await names())[1], 'Batti');
+      await uncover(tester);
+
+      tester.testTextInput.enterText('Battistero');
+      await tester.pumpAndSettle();
+      await leaveField(tester);
+
+      expect((await names())[1], 'Battistero');
+      expect(textOf(tester, 'stopName'), 'Battistero');
+    });
+
+    testWidgets('also if it goes on before the first part is saved', (
+      tester,
+    ) async {
+      await openDuomo(tester);
+      await write(tester, 'stopName', 'Batti');
+      final answer = disk.answer = Completer<void>();
+      await cover(tester);
+      await uncover(tester);
+      tester.testTextInput.enterText('Battistero');
+      await tester.pumpAndSettle();
+
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect((await names())[1], 'Batti');
+      expect(textOf(tester, 'stopName'), 'Battistero');
+
+      await leaveField(tester);
+      expect((await names())[1], 'Battistero');
+    });
+
+    testWidgets('a link waits until the app is in the background', (
+      tester,
+    ) async {
+      const link = 'www.duomo.it';
+      Future<List<Uri>> links() async => (await stored())[1].links;
+      await openDuomo(tester);
+      await write(tester, 'stopLinkAdd', link);
+
+      await cover(tester);
+      expect(await links(), isEmpty);
+      expectWriting(tester, 'stopLinkAdd', link);
+      await uncover(tester);
+      expectWriting(tester, 'stopLinkAdd', link);
+
+      await background(tester, on: true);
+      await background(tester, on: false);
+      expect(await links(), [Uri.parse('https://$link')]);
+      expect(textOf(tester, 'stopLinkAdd'), isEmpty);
+    });
+
+    testWidgets('a text that is not valid is not a mistake yet', (
+      tester,
+    ) async {
+      const wrong = 'From 0 to 59';
+      await openLeg(tester);
+      await write(tester, 'legMinutes', '75');
+
+      await cover(tester);
+      await uncover(tester);
+      expect(find.text(wrong), findsNothing);
+      expectWriting(tester, 'legMinutes', '75');
+
+      await leaveField(tester);
+      expect(find.text(wrong), findsOneWidget);
+    });
+
+    testWidgets('a text that is saved already is not saved again', (
+      tester,
+    ) async {
+      await openDuomo(tester);
+      final before = await operations();
+      await write(tester, 'stopName', 'Duomo ');
+
+      await background(tester, on: true);
+      await background(tester, on: false);
+      expectWriting(tester, 'stopName', 'Duomo ');
+      await leaveField(tester);
+      expect(textOf(tester, 'stopName'), 'Duomo');
+      expect(await operations(), before);
+
+      await write(tester, 'stopName', 'Battistero');
+      await background(tester, on: true);
+      await background(tester, on: false);
+      await leaveField(tester);
+      expect(await operations(), before + 1);
+    });
+
+    testWidgets('another window in front saves it', (tester) async {
+      await openDuomo(tester, _desktop);
+      await write(tester, 'stopName', 'Battistero');
+
+      await cover(tester);
+      expect((await names())[1], 'Battistero');
+
+      await uncover(tester);
+      expect(box(tester, 'stopName').focusNode.hasFocus, isTrue);
+    }, variant: TargetPlatformVariant.desktop());
+
+    group('the window that closes', () {
+      final question = find.text(_leaveQuestion);
+
+      /// What the app answers to the cross of the window: null until then.
+      Future<AppExitResponse? Function()> close(WidgetTester tester) async {
+        AppExitResponse? answer;
+        unawaited(
+          tester.binding.handleRequestAppExit().then((said) => answer = said),
+        );
+        await tester.pump();
+        return () => answer;
+      }
+
+      testWidgets('with nothing to save closes', (tester) async {
+        await createTrip();
+        await openTrip(tester, size: _desktop);
+        final answer = await close(tester);
+        await tester.pumpAndSettle();
+        expect(answer(), AppExitResponse.exit);
+      });
+
+      for (final (field, text) in [
+        ('stopName', 'Battistero'),
+        ('stopLinkAdd', 'www.duomo.it'),
+      ]) {
+        testWidgets('waits until it is saved: $field', (tester) async {
+          await openDuomo(tester, _desktop);
+          final before = await operations();
+          await write(tester, field, text);
+          final saved = disk.answer = Completer<void>();
+
+          final answer = await close(tester);
+          await tester.pump(const Duration(seconds: 2));
+          expect(answer(), isNull);
+          saved.complete();
+          await tester.pumpAndSettle();
+
+          expect(answer(), AppExitResponse.exit);
+          expect(question, findsNothing);
+          expect(await operations(), before + 1);
+        });
+      }
+
+      testWidgets('waits 3 seconds for a disk that does not answer', (
+        tester,
+      ) async {
+        await openDuomo(tester, _desktop);
+        await write(tester, 'stopName', 'Battistero');
+        disk.answer = Completer<void>();
+
+        final answer = await close(tester);
+        await tester.pump(const Duration(milliseconds: 2900));
+        expect(answer(), isNull);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(answer(), AppExitResponse.exit);
+      });
+
+      testWidgets('also if the details were waiting for it to close', (
+        tester,
+      ) async {
+        await openDuomo(tester, _desktop);
+        await write(tester, 'stopName', 'Battistero');
+        disk.answer = Completer<void>();
+        await tapKey(tester, 'closeStopDetail');
+
+        final answer = await close(tester);
+        await tester.pump(const Duration(seconds: 3));
+        expect(answer(), AppExitResponse.exit);
+      });
+
+      for (final (what, text, broken) in [
+        ('cannot be saved', '25', true),
+        ('is not valid', '75', false),
+      ]) {
+        testWidgets('asks about a text that $what', (tester) async {
+          await openLeg(tester, _desktop);
+          await write(tester, 'legMinutes', text);
+          if (broken) await breakDisk(database);
+
+          final stay = await close(tester);
+          await tester.pumpAndSettle();
+          expect(question, findsOneWidget);
+          expect(find.text(_lost), findsOneWidget);
+          // Nor is it tried again behind the question.
+          await background(tester, on: true);
+          await background(tester, on: false);
+          expect(find.byType(SnackBar), findsNothing);
+          expect(stay(), isNull);
+          await tapKey(tester, 'editRouteStay');
+          expect(stay(), AppExitResponse.cancel);
+          expect(question, findsNothing);
+          expect(textOf(tester, 'legMinutes'), text);
+
+          final leave = await close(tester);
+          await tester.pumpAndSettle();
+          // The user has all the time to answer.
+          await tester.pump(const Duration(minutes: 1));
+          expect(leave(), isNull);
+          await tapKey(tester, 'editRouteLeave');
+          expect(leave(), AppExitResponse.exit);
+          expect((await firstLeg()).durationMin, isNull);
+        });
+      }
+
+      for (final (what, ask) in <(String, Future<void> Function(WidgetTester))>[
+        ('the window', close),
+        ('the details', (tester) => tapKey(tester, 'closeLegDetail')),
+      ]) {
+        testWidgets('asks once, also if $what asked before', (tester) async {
+          await openLeg(tester, _desktop);
+          await write(tester, 'legMinutes', '75');
+          await ask(tester);
+          await tester.pumpAndSettle();
+          expect(question, findsOneWidget);
+
+          final answer = await close(tester);
+          await tester.pumpAndSettle();
+          expect(question, findsOneWidget);
+          expect(answer(), AppExitResponse.cancel);
+
+          await tapKey(tester, 'editRouteStay');
+          expect(question, findsNothing);
+          expect(textOf(tester, 'legMinutes'), '75');
+        });
+      }
+
+      testWidgets('asks over whatever is open', (tester) async {
+        await openDuomo(tester);
+        await breakDisk(database);
+        await write(tester, 'stopName', 'Battistero');
+        await tapKey(tester, 'stopPlans');
+        await letErrorGo(tester);
+        final sheet = find.byType(BottomSheet).evaluate().length;
+
+        final answer = await close(tester);
+        await tester.pumpAndSettle();
+        expect(question.hitTestable(), findsOneWidget);
+        await tapKey(tester, 'editRouteStay');
+
+        expect(answer(), AppExitResponse.cancel);
+        expect(find.byType(BottomSheet), findsNWidgets(sheet));
+      });
     });
   });
 

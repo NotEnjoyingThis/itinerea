@@ -60,12 +60,12 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | PR | Contenuto | Stato |
 |---|---|---|
 | 1 | Card "Oggi" con il telefono e il giorno in due date diverse, tempo che manca nella notte del cambio dell'ora, card che non seguiva l'orologio e non diceva il fuso dei suoi orari, "(+1)" per due o più giorni dopo (F1.3, F1.12, PRD 7.4) | **Fatta** il 26/12/2026 (PR n. 54) |
-| 2 | App chiusa mentre si scrive: il testo dei campi si salva (F1.2, PRD 9.5) | Da fare |
+| 2 | App chiusa mentre si scrive: il testo dei campi si salva (F1.2, PRD 9.5) | **Fatta** il 26/12/2026 (PR n. 55) |
 | 3 | App chiusa in "Modifica percorso": le modifiche restano come bozza (F1.5, S07) | Da fare |
 | 4 | "Ricalcola" dimenticato senza connessione; calendario della data di inizio; menu di una tappa e fogli su un telefono in orizzontale con il testo al 200% (F1.5, F1.1, F1.2) | Da fare |
 | 5 | Mappa di un viaggio senza tappe aperta sulla prima destinazione; testo di OpenStreetMap con il menu ☰; test mancanti: "data non nota" in tre punti, due casi di "Apri nel navigatore", accessibilità e testo al 200% sulle schermate nuove di M4, tocchi contati nei flussi FL5, FL7 e FL9 su desktop (PRD 7.5) | Da fare |
 
-"App chiusa mentre si scrive" è stata provata il 26/12/2026, su Windows (× e Alt+F4) e sull'emulatore Android (chiusa dal sistema e tolta dalle recenti): **il testo di un campo e le modifiche a un percorso si perdono in tutti e quattro i casi.** È quindi un bug.
+"App chiusa mentre si scrive" è stata provata il 26/12/2026, su Windows (× e Alt+F4) e sull'emulatore Android (chiusa dal sistema e tolta dalle recenti): **il testo di un campo e le modifiche a un percorso si perdono in tutti e quattro i casi.** È quindi un bug. Il testo dei campi ora si salva (PR 2); le modifiche a un percorso arrivano con la PR 3.
 
 **Spostate in M6** (decisione dell'utente, 26/12/2026), insieme alla gestione degli orologi per la sincronizzazione: le date sbagliate che tornano a sembrare vere e le tile salvate con una data nel futuro (punti aperti di [`DECISIONS.md`](DECISIONS.md)).
 
@@ -74,6 +74,8 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 - prova a mano dell'utente su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri e le 3 prove rimaste di "Apri nel navigatore" (punti aperti di [`DECISIONS.md`](DECISIONS.md), con le istruzioni per installare l'app sul telefono senza perdere i viaggi);
 - nella stessa prova su Windows, **un campo in errore con il mouse, nel tema chiaro e in quello scuro:** nel dettaglio di una tappa scrivere `http://` come sito e premere Invio. Bordo, etichetta, icona e testo dell'errore si devono leggere con il puntatore fuori e sopra il campo, e con il cursore dentro;
 - **lo screen reader di Windows sulla card "Oggi":** con l'Assistente vocale acceso e fermo sulla card, aspettare che cambi il minuto. Non deve rileggerla da solo. Nei test l'app non manda annunci, ma come si comporta l'Assistente vocale non si può provare lì;
+- **spegnere Windows** dal menu Start (1) con il cursore in un campo e un testo appena scritto, (2) con una modifica al percorso non salvata. Poi le stesse due con il **tasto di accensione** e Itinerea in primo piano: lì il testo del campo si può perdere, la modifica al percorso no (dalla PR 3);
+- **su Windows, con il cursore in un campo di una tappa:** passare a un'altra finestra con Alt+Tab, e un link appena scritto chiuso con la ×. Il testo si deve ritrovare;
 - documenti: PRD, ROADMAP, README e DECISIONS.
 
 ### M5: requisiti già decisi

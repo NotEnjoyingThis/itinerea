@@ -26,8 +26,9 @@ abstract interface class OpenField {
   Object? get of;
 
   /// Saves what is written, unless it is saved already; false if it cannot
-  /// be.
-  Future<bool> save();
+  /// be. With [writing] the user may be in the middle of a word: what is not
+  /// valid yet, or would leave the field, stays as it is.
+  Future<bool> save({bool writing = false});
 
   /// Drops what is written and shows what is saved.
   void giveUp();
@@ -52,11 +53,12 @@ class Messages {
   SnackBar? _offer;
   Object? _offerOf;
   final _fields = <OpenField>{};
-  bool _asking = false;
+  bool _leaving = false;
+  bool _question = false;
 
-  /// True while [leave] saves and asks: the question takes the focus, and the
-  /// field that loses it has just been tried.
-  bool get asking => _asking;
+  /// True while [leave] saves, or a question is open: it takes the focus, and
+  /// the field that loses it has just been tried.
+  bool get asking => _leaving || _question;
 
   /// Makes [change]: true once it is saved; otherwise false, and says so.
   Future<bool> attempt(Future<void> Function() change) => _attempt(change);
@@ -229,10 +231,10 @@ class Messages {
       _fields.where((field) => of == null || field.of == of);
 
   /// Saves what is written in every open field, or only in those [of]
-  /// something; false if one cannot be.
-  Future<bool> saveFields({Object? of}) async {
+  /// something; false if one cannot be. [writing] is for [OpenField.save].
+  Future<bool> saveFields({Object? of, bool writing = false}) async {
     final saved = await Future.wait([
-      for (final field in _fieldsOf(of)) field.save(),
+      for (final field in _fieldsOf(of)) field.save(writing: writing),
     ]);
     return !saved.contains(false);
   }
@@ -248,12 +250,32 @@ class Messages {
   /// Before the open fields, or only those [of] something, go away: true if
   /// nothing is lost, or if the user says to leave what cannot be saved.
   Future<bool> leave(BuildContext context, {Object? of}) async {
-    // Already asking: the answer closes, or not, what is there.
-    if (_asking) return false;
-    _asking = true;
+    if (asking) return false;
+    _leaving = true;
     try {
       if (await saveFields(of: of)) return true;
-      if (!context.mounted) return false;
+      return context.mounted && await _ask(context, of: of);
+    } finally {
+      _leaving = false;
+    }
+  }
+
+  /// Before the window closes: as [leave] for all that is open, but a disk
+  /// that does not answer does not keep it on the screen.
+  Future<bool> leaveApp(BuildContext context) async {
+    if (_question) return false;
+    final saved = await saveFields().timeout(
+      const Duration(seconds: 3),
+      onTimeout: () => true,
+    );
+    return saved || (context.mounted && await _ask(context));
+  }
+
+  Future<bool> _ask(BuildContext context, {Object? of}) async {
+    // One at a time: the answer closes, or not, what is there.
+    if (_question) return false;
+    _question = true;
+    try {
       // The question says it.
       _forgetText();
       final body = AppLocalizations.of(context).textNotSaved;
@@ -261,7 +283,7 @@ class Messages {
       giveUp(of: of);
       return true;
     } finally {
-      _asking = false;
+      _question = false;
     }
   }
 }
