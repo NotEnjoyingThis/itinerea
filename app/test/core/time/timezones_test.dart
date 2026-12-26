@@ -33,6 +33,11 @@ void main() {
       instantIn('Europe/Rome', LocalDate(2027, 10, 31), 9 * 60),
       DateTime.utc(2027, 10, 31, 8),
     );
+    // 2:30 does not exist that night: the clocks go from 2:00 to 3:00.
+    expect(
+      instantIn('Europe/Rome', LocalDate(2027, 3, 28), 2 * 60 + 30),
+      DateTime.utc(2027, 3, 28, 1, 30),
+    );
   });
 
   test('an unknown zone, or none, counts as the one of the device', () {

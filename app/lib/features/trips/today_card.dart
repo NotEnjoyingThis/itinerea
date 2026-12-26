@@ -62,6 +62,7 @@ class TodayCard extends ConsumerWidget {
         .firstOrNull;
     final date = day?.date;
     if (day == null || date == null) return const SizedBox.shrink();
+    final deviceTimezone = ref.watch(deviceTimezoneProvider).value;
     final stops = ref.watch(dayStopsProvider(day.id));
     final legs = ref.watch(dayLegsProvider(day.id));
     // The means of the legs depend on the segment of the day (F1.4).
@@ -169,6 +170,14 @@ class TodayCard extends ConsumerWidget {
                   (clock) => l10n.todayThen(stop.name, clock(start)),
                   key: const Key('todayThen'),
                   style: theme.textTheme.bodyLarge,
+                ),
+              // Of the times above and of the warnings below (PRD 9.6).
+              if (deviceTimezone != null &&
+                  day.timezone != deviceTimezone &&
+                  schedule.isNotEmpty)
+                Text(
+                  l10n.dayTimezoneNote(day.timezone.replaceAll('_', ' ')),
+                  style: quiet,
                 ),
               if (next != null)
                 Padding(

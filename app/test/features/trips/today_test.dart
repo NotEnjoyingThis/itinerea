@@ -16,6 +16,7 @@ import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/navigate/navigator_sheet.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/features/trips/trips_home_screen.dart';
@@ -149,18 +150,8 @@ void main() {
         (_rome, ['Uffizi']),
         (_rome, ['Duomo']),
       ]);
-      // In Rome it is 9:30 AM of the 11th.
-      now = clockAt('Pacific/Kiritimati', DateTime(2027, 3, 11, 22, 30));
-      await openApp(tester, phone: 'Pacific/Kiritimati');
-      expect(card(tester), [
-        'Today',
-        'Viaggio, day 1',
-        'Uffizi, since 9:00 AM',
-      ]);
-
       // Rome: 7:00 PM of the 11th; the phone is already on the 12th.
       now = clockAt(_rome, DateTime(2027, 3, 11, 19));
-      await tester.pumpWidget(const SizedBox());
       await openApp(tester, phone: _tokyo);
       expect(card(tester), ['Today', 'Viaggio, day 1', 'No more stops today']);
     });
@@ -186,6 +177,21 @@ void main() {
       });
     }
 
+    testWidgets('two days are today, and the phone is on neither date', (
+      tester,
+    ) async {
+      await createTrip(LocalDate(2027, 3, 12), [
+        (_rome, ['Uffizi']),
+        ('Pacific/Kiritimati', ['Aeon Field']),
+      ]);
+      // 11:30 AM of the 12th in Rome, 0:30 AM of the 13th in Kiritimati,
+      // 11:30 PM of the 11th for the phone.
+      now = DateTime.utc(2027, 3, 12, 10, 30);
+      await openApp(tester, phone: 'Pacific/Pago_Pago');
+
+      expect(card(tester), ['Today', 'Viaggio, day 1', 'No more stops today']);
+    });
+
     for (final (locale, title, trip, stop) in [
       (
         const Locale('en'),
@@ -206,31 +212,67 @@ void main() {
         await createTrip(LocalDate(2027, 3, 12), [
           (_tokyo, ['Shibuya']),
           (_rome, ['Colosseo']),
+          (_rome, ['Pantheon']),
         ]);
         // 1:00 AM of the 13th in Tokyo, 5:00 PM of the 12th in Rome.
         now = clockAt(_rome, DateTime(2027, 3, 12, 17));
         await openApp(tester, locale: locale);
 
         expect(card(tester), [title, trip, stop]);
+        expect(
+          find.text(locale.languageCode == 'it' ? 'In corso' : 'Now'),
+          findsOneWidget,
+        );
       });
     }
 
-    testWidgets('no day is today, and the next one has no stops', (
-      tester,
-    ) async {
+    // Not "today": the card is about tomorrow.
+    for (final (what, stops, en, it) in [
+      (
+        'has no stops',
+        <String>[],
+        'No stops on this day',
+        'Nessuna tappa in questo giorno',
+      ),
+      (
+        'has only visited stops',
+        ['✓Colosseo'],
+        'No more stops on this day',
+        "Nessun'altra tappa in questo giorno",
+      ),
+    ]) {
+      for (final (locale, text) in [('en', en), ('it', it)]) {
+        testWidgets('no day is today, and the next one $what ($locale)', (
+          tester,
+        ) async {
+          await createTrip(LocalDate(2027, 3, 12), [
+            (_tokyo, ['Shibuya']),
+            (_rome, stops),
+          ]);
+          now = clockAt(_rome, DateTime(2027, 3, 12, 17));
+          await openApp(tester, locale: Locale(locale));
+
+          expect(next(tester), text);
+        });
+      }
+    }
+
+    testWidgets('the card says the zone of its times, if not the one of the '
+        'phone', (tester) async {
       await createTrip(LocalDate(2027, 3, 12), [
         (_tokyo, ['Shibuya']),
-        (_rome, []),
+        (_rome, ['Colosseo']),
       ]);
-      now = clockAt(_rome, DateTime(2027, 3, 12, 17));
+      now = clockAt(_rome, DateTime(2027, 3, 11, 23));
       await openApp(tester);
+      expect(next(tester), 'Shibuya at 9:00 AM, in 2 h');
+      expect(find.text('Times in Asia/Tokyo'), findsOneWidget);
 
-      // Not "No stops today": the card is about tomorrow.
-      expect(card(tester), [
-        'Sat, Mar 13',
-        'Viaggio, day 2',
-        'No stops on this day',
-      ]);
+      now = clockAt(_rome, DateTime(2027, 3, 13, 8));
+      await background(tester, on: true);
+      await background(tester, on: false);
+      expect(next(tester), 'Colosseo at 9:00 AM, in 1 h');
+      expect(find.textContaining('Times in'), findsNothing);
     });
 
     for (final (what, timezone, phone, at, group) in [
@@ -313,6 +355,11 @@ void main() {
         'before the clocks go back',
         DateTime(2027, 10, 31, 1, 30),
         'Uffizi at 9:00 AM, in 8 h 30 min',
+      ),
+      (
+        'in the hour that comes twice, the second time',
+        DateTime(2027, 10, 31, 2, 30),
+        'Uffizi at 9:00 AM, in 6 h 30 min',
       ),
       (
         'after they went back',
@@ -400,6 +447,19 @@ void main() {
       expect(next(tester), 'Uffizi at 9:00 AM, in 59 min');
     });
 
+    testWidgets('also in a window behind another one', (tester) async {
+      await openAt8(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+
+      await wait(tester, const Duration(minutes: 1));
+      expect(next(tester), 'Uffizi at 9:00 AM, in 59 min');
+    });
+
     testWidgets('not in the background, and at once on return', (tester) async {
       await openAt8(tester);
       await background(tester, on: true);
@@ -442,33 +502,47 @@ void main() {
     const left = '1 stop already visited is left out';
     const stops = ['✓Colazione', 'Uffizi', 'Pranzo'];
 
-    testWidgets('leaves the visited stops out on the day of the card', (
-      tester,
-    ) async {
-      final trip = await createTrip(LocalDate(2027, 3, 11), [
-        (_tokyo, stops),
-        (_tokyo, stops),
-      ]);
-      now = clockAt(_rome, DateTime(2027, 3, 11, 23));
-      await openApp(tester);
-
-      await tapKey(tester, 'trip-${trip.value}');
-      await tapKey(tester, 'dayMenu');
+    /// Opens the day shown in a navigation app: whether the visited stops
+    /// are left out.
+    Future<bool> leavesOut(WidgetTester tester, {bool menu = true}) async {
+      if (menu) await tapKey(tester, 'dayMenu');
       await tapKey(tester, 'dayOpenInNavigator');
-      expect(find.text(left), findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
+      expect(find.byType(NavigatorSheet), findsOneWidget);
+      return find.text(left).evaluate().isNotEmpty;
+    }
 
-      await tester.tap(find.text('Day 2'));
-      await tester.pumpAndSettle();
-      await tapKey(tester, 'dayMenu');
-      await tapKey(tester, 'dayOpenInNavigator');
-      expect(find.text(left), findsOneWidget);
-    });
+    for (final (what, zones, phone, at, today) in [
+      ('the second', [_tokyo, _tokyo], _rome, DateTime.utc(2027, 3, 12, 22), 2),
+      (
+        'the one of the phone, of two',
+        [_honolulu, _tokyo],
+        _honolulu,
+        DateTime.utc(2027, 3, 12, 20, 30),
+        1,
+      ),
+      ('none', [_tokyo, _rome], _rome, DateTime.utc(2027, 3, 12, 16), null),
+    ]) {
+      testWidgets('leaves the visited stops out on the day that is today: '
+          '$what', (tester) async {
+        final trip = await createTrip(LocalDate(2027, 3, 12), [
+          for (final zone in zones) (zone, stops),
+        ]);
+        now = at;
+        await openApp(tester, phone: phone);
+        await tapKey(tester, 'trip-${trip.value}');
+
+        expect(await leavesOut(tester), today == 1);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Day 2'));
+        await tester.pumpAndSettle();
+        expect(await leavesOut(tester), today == 2);
+      });
+    }
 
     for (final (what, before, after, leftOut) in [
-      ('the day begins', 11, 12, findsOneWidget),
-      ('the day ends', 12, 13, findsNothing),
+      ('the day begins', 11, 12, true),
+      ('the day ends', 12, 13, false),
     ]) {
       for (final menu in [false, true]) {
         testWidgets('$what ${menu ? 'with the menu open' : 'on the screen'}', (
@@ -483,10 +557,8 @@ void main() {
           if (menu) await tapKey(tester, 'dayMenu');
 
           now = clockAt(_rome, DateTime(2027, 3, after, 0, 1));
-          if (!menu) await tapKey(tester, 'dayMenu');
-          await tapKey(tester, 'dayOpenInNavigator');
 
-          expect(find.text(left), leftOut);
+          expect(await leavesOut(tester, menu: !menu), leftOut);
         });
       }
     }

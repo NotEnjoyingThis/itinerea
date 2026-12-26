@@ -59,7 +59,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 
 | PR | Contenuto | Stato |
 |---|---|---|
-| 1 | Card "Oggi" con il telefono e il giorno in due date diverse, tempo che manca nella notte del cambio dell'ora, card che non seguiva l'orologio, "(+1)" per due o più giorni dopo (F1.3, F1.12, PRD 7.4) | **Fatta** il 26/12/2026 (PR n. 54) |
+| 1 | Card "Oggi" con il telefono e il giorno in due date diverse, tempo che manca nella notte del cambio dell'ora, card che non seguiva l'orologio e non diceva il fuso dei suoi orari, "(+1)" per due o più giorni dopo (F1.3, F1.12, PRD 7.4) | **Fatta** il 26/12/2026 (PR n. 54) |
 | 2 | App chiusa mentre si scrive: il testo dei campi si salva (F1.2, PRD 9.5) | Da fare |
 | 3 | App chiusa in "Modifica percorso": le modifiche restano come bozza (F1.5, S07) | Da fare |
 | 4 | "Ricalcola" dimenticato senza connessione; calendario della data di inizio; menu di una tappa e fogli su un telefono in orizzontale con il testo al 200% (F1.5, F1.1, F1.2) | Da fare |
