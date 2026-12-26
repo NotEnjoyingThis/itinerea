@@ -64,7 +64,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 - nella stessa prova su Windows, **un campo in errore con il mouse, nel tema chiaro e in quello scuro:** nel dettaglio di una tappa scrivere `http://` come sito e premere Invio. Bordo, etichetta, icona e testo dell'errore si devono leggere con il puntatore fuori e sopra il campo, e con il cursore dentro;
 - **"App chiusa mentre scrivi", da provare su Windows e Android:** se il testo si perde davvero è un bug, da correggere prima di chiudere M4 (stesso elenco);
 - quattro punti trovati il 26/12/2026 (stesso elenco): il calendario della data di inizio, che non si apre se il viaggio è iniziato da più di 365 giorni, da provare in release; le date sbagliate che tornano a sembrare vere, con due alternative da valutare; le tile salvate con una data nel futuro; i tre punti senza test di "data non nota";
-- **la card "Oggi" con il telefono e il giorno in due date diverse** mostra il giorno sbagliato: decide l'utente quando correggerla (stesso elenco);
+- **la card "Oggi" con il telefono e il giorno in due date diverse** mostra il giorno sbagliato: **bug da correggere, con un test che lo riproduce** (deciso il 26/12/2026, stesso elenco);
 - i dettagli rimasti aperti dal passo 7: il testo su OpenStreetMap e due casi senza test (stesso elenco);
 - da decidere se farlo qui o in M5: la mappa di un viaggio senza tappe che si apre sulla prima destinazione (stesso elenco);
 - documenti: PRD, ROADMAP, README e DECISIONS.
