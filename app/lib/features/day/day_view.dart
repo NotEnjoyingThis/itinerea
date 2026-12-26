@@ -33,6 +33,7 @@ import '../trips/trip_list.dart';
 import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import '../trips/trip_repository.dart';
+import '../trips/trip_today.dart';
 import 'add_stop_sheet.dart';
 import 'day_schedule.dart';
 import 'leg_repository.dart';
@@ -441,8 +442,23 @@ class DayViewState extends ConsumerState<DayView> {
     await _run(() async {
       final trips = await _container.read(tripRepositoryProvider.future);
       await trips.setDayTimezone(_dayId, picked);
-      _container.invalidate(tripDaysProvider(widget.tripId));
+      // The summaries hold the zones of the days, to know which is today.
+      _container
+        ..invalidate(tripDaysProvider(widget.tripId))
+        ..invalidate(tripProvider(widget.tripId))
+        ..invalidate(tripSummariesProvider);
     });
+  }
+
+  /// Whether the day shown is today, by the rule of the whole app.
+  bool _isToday() {
+    final now = tripNow(
+      widget.days.firstOrNull?.date,
+      [for (final day in widget.days) day.timezone],
+      now: ref.read(nowProvider)(),
+      phoneDate: ref.read(todayProvider)(),
+    );
+    return now != null && now.isToday && now.day == widget.day.index;
   }
 
   @override
@@ -470,11 +486,10 @@ class DayViewState extends ConsumerState<DayView> {
     final withoutDuration = legsRead ? legsWithoutDuration(schedule) : 0;
     // The whole day in a navigation app (F1.12). Without its legs the means
     // are not known, and a flight would look like a way to drive.
-    final toOpen = dayToOpen(
-      legsRead ? schedule : const [],
-      isToday: widget.day.date == ref.watch(todayProvider)(),
-    );
-    final whyNotOpen = legsFailed
+    // Asked when the menu opens and again at the tap: midnight may pass.
+    DayToOpen toOpenNow() =>
+        dayToOpen(legsRead ? schedule : const [], isToday: _isToday());
+    String? whyNotOpen(DayToOpen toOpen) => legsFailed
         ? l10n.dayOpenLegsUnread
         : switch (toOpen.problem) {
             // Off while they are read, with nothing to explain.
@@ -485,6 +500,22 @@ class DayViewState extends ConsumerState<DayView> {
               l10n.dayOpenFewStopsToday,
             DayProblem.fewStops => l10n.dayOpenFewStops,
           };
+    void openInNavigator() {
+      final toOpen = toOpenNow();
+      if (whyNotOpen(toOpen) case final reason?) return _messages.say(reason);
+      unawaited(
+        showNavigatorSheet(
+          context,
+          RouteTarget(
+            title: dayTitle(context, widget.day),
+            sections: toOpen.sections,
+            withoutPosition: toOpen.withoutPosition,
+            visited: toOpen.visited,
+          ),
+        ),
+      );
+    }
+
     // Watched while the day is shown: its routes are calculated meanwhile.
     final routesOf = dayRoutesProvider((tripId: widget.tripId, dayId: _dayId));
     final routes = ref.watch(routesOf);
@@ -591,57 +622,52 @@ class DayViewState extends ConsumerState<DayView> {
             tooltip: l10n.dayMenu,
             icon: const Icon(Icons.more_horiz_rounded),
             onSelected: (action) => action(),
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                key: const Key('dayOpenInNavigator'),
-                enabled: legsRead && whyNotOpen == null,
-                value: () => showNavigatorSheet(
-                  this.context,
-                  RouteTarget(
-                    title: dayTitle(this.context, widget.day),
-                    sections: toOpen.sections,
-                    withoutPosition: toOpen.withoutPosition,
-                    visited: toOpen.visited,
+            itemBuilder: (context) {
+              final reason = whyNotOpen(toOpenNow());
+              return [
+                PopupMenuItem(
+                  key: const Key('dayOpenInNavigator'),
+                  enabled: legsRead && reason == null,
+                  value: openInNavigator,
+                  child: reason == null
+                      ? Text(l10n.openInNavigator)
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(l10n.openInNavigator),
+                            Text(
+                              reason,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+                PopupMenuItem(
+                  key: const Key('dayChangeKind'),
+                  value: () => _changeKind(
+                    isRoadtrip ? SegmentType.itinerary : SegmentType.roadtrip,
+                  ),
+                  child: Text(
+                    isRoadtrip
+                        ? l10n.dayFromHereItinerary
+                        : l10n.dayFromHereRoadtrip,
                   ),
                 ),
-                child: whyNotOpen == null
-                    ? Text(l10n.openInNavigator)
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(l10n.openInNavigator),
-                          Text(
-                            whyNotOpen,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
-              PopupMenuItem(
-                key: const Key('dayChangeKind'),
-                value: () => _changeKind(
-                  isRoadtrip ? SegmentType.itinerary : SegmentType.roadtrip,
+                PopupMenuItem(
+                  key: const Key('dayChangeStart'),
+                  value: _changeDayStart,
+                  child: Text(l10n.dayStart),
                 ),
-                child: Text(
-                  isRoadtrip
-                      ? l10n.dayFromHereItinerary
-                      : l10n.dayFromHereRoadtrip,
+                PopupMenuItem(
+                  key: const Key('dayChangeTimezone'),
+                  value: _changeTimezone,
+                  child: Text(l10n.dayTimezone),
                 ),
-              ),
-              PopupMenuItem(
-                key: const Key('dayChangeStart'),
-                value: _changeDayStart,
-                child: Text(l10n.dayStart),
-              ),
-              PopupMenuItem(
-                key: const Key('dayChangeTimezone'),
-                value: _changeTimezone,
-                child: Text(l10n.dayTimezone),
-              ),
-            ],
+              ];
+            },
           ),
         ],
       ),

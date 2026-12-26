@@ -17,6 +17,7 @@ import 'package:itinerea/features/day/day_schedule.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
+import 'package:itinerea/features/trips/trip_today.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -754,17 +755,25 @@ void main() {
       dayCount: 4,
     );
 
+    // At noon of [day] in March 2026.
+    TripPhase? phaseOn(TripSummary trip, int day) => trip
+        .at(
+          DateTime(2026, 3, day, 12).toUtc(),
+          phoneDate: LocalDate(2026, 3, day),
+        )
+        ?.phase;
+
     test('upcoming, current on its first and last day, then past', () {
-      expect(trip.phaseOn(LocalDate(2026, 3, 11)), TripPhase.upcoming);
-      expect(trip.phaseOn(LocalDate(2026, 3, 12)), TripPhase.current);
-      expect(trip.phaseOn(LocalDate(2026, 3, 15)), TripPhase.current);
-      expect(trip.phaseOn(LocalDate(2026, 3, 16)), TripPhase.past);
+      expect(phaseOn(trip, 11), TripPhase.upcoming);
+      expect(phaseOn(trip, 12), TripPhase.current);
+      expect(phaseOn(trip, 15), TripPhase.current);
+      expect(phaseOn(trip, 16), TripPhase.past);
     });
 
     test('a trip without dates has no phase', () {
       final undated = TripSummary(id: EntityId.generate(), name: 'Someday');
 
-      expect(undated.phaseOn(LocalDate(2026, 3, 12)), isNull);
+      expect(phaseOn(undated, 12), isNull);
     });
   });
 }

@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/database/database_providers.dart';
 import 'trip_repository.dart';
 
-export 'trip_repository.dart' show TripPhase, TripSummary;
+export 'trip_repository.dart' show TripSummary;
 
 /// Reads and writes trips on the database of this device.
 final tripRepositoryProvider = FutureProvider<TripRepository>(

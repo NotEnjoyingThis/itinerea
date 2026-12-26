@@ -8,23 +8,23 @@ import 'day_schedule.dart';
 import 'stop_detail_panel.dart';
 
 /// A time of a day, in minutes from midnight, as the device writes times:
-/// 14:30 or 2:30 PM. After midnight it is marked as the next day: "(+1)",
-/// or in words for screen readers when [spoken].
+/// 14:30 or 2:30 PM. After midnight it says how many days later it is:
+/// "(+1)", or in words for screen readers when [spoken].
 String formatClock(BuildContext context, int minutes, {bool spoken = false}) {
   final l10n = AppLocalizations.of(context);
   final time = MaterialLocalizations.of(context).formatTimeOfDay(
     TimeOfDay(hour: minutes ~/ 60 % 24, minute: minutes % 60),
     alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
   );
-  return switch (minutes >= 24 * 60) {
-    false => time,
-    true when spoken => l10n.timeNextDaySpoken(time),
-    true => l10n.timeNextDay(time),
+  return switch (minutes ~/ (24 * 60)) {
+    0 => time,
+    final days when spoken => l10n.timeDaysLaterSpoken(time, days),
+    final days => l10n.timeDaysLater(time, days),
   };
 }
 
 /// A text with times in it, made by [text] from the times as written: a
-/// time of the next day shows "(+1)", and screen readers read it in words.
+/// time of a later day shows "(+1)", and screen readers read it in words.
 Text timesText(
   BuildContext context,
   String Function(String Function(int minutes) clock) text, {

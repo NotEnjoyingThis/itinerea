@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/models/time.dart';
 import '../../core/theme/window_size.dart';
 import '../../core/time/timezones.dart';
 import '../../core/widgets/messages.dart';
@@ -15,6 +16,7 @@ import 'new_trip_screen.dart';
 import 'today_card.dart';
 import 'trip_list.dart';
 import 'trip_screen.dart';
+import 'trip_today.dart';
 
 /// Home of the app (S01): the card "Today" of the trip in progress, then
 /// the trips happening today, the upcoming ones, those without dates and the
@@ -67,7 +69,6 @@ class TripsHomeScreen extends ConsumerWidget {
           ),
           AsyncData(:final value) => _TripList(
             trips: value,
-            today: ref.watch(todayProvider)(),
             margin: margin,
             onOpen: (trip, {int day = 1}) =>
                 open(TripScreen(tripId: trip.id, initialDayIndex: day)),
@@ -95,29 +96,84 @@ class TripsHomeScreen extends ConsumerWidget {
   }
 }
 
-/// The trips, grouped by where they stand today.
-class _TripList extends StatelessWidget {
+/// The trips, grouped by where they stand now. While the user can see it, it
+/// follows the clock: it changes with every minute.
+class _TripList extends ConsumerStatefulWidget {
   const _TripList({
     required this.trips,
-    required this.today,
     required this.margin,
     required this.onOpen,
   });
 
   final List<TripSummary> trips;
-  final LocalDate today;
   final double margin;
   final void Function(TripSummary trip, {int day}) onOpen;
+
+  @override
+  ConsumerState<_TripList> createState() => _TripListState();
+}
+
+class _TripListState extends ConsumerState<_TripList> {
+  late final AppLifecycleListener _lifecycle;
+  Timer? _minute;
+  // Not under another page.
+  bool _uncovered = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onHide: () => _minute?.cancel(),
+      onShow: _follow,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Flutter stops the animations of a page that another one covers whole.
+    _uncovered = TickerMode.valuesOf(context).enabled;
+    _wait();
+  }
+
+  @override
+  void dispose() {
+    _minute?.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  /// Shows the time of now, and goes on.
+  void _follow() {
+    setState(() {});
+    _wait();
+  }
+
+  /// Waits for the next minute of the clock, not for 60 seconds from now.
+  void _wait() {
+    _minute?.cancel();
+    if (!_uncovered) return;
+    const minute = Duration.microsecondsPerMinute;
+    final now = ref.read(nowProvider)().microsecondsSinceEpoch;
+    _minute = Timer(Duration(microseconds: minute - now % minute), _follow);
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final dates = DateFormat.yMMMd(Localizations.localeOf(context).toString());
+    final margin = widget.margin;
+    final now = ref.watch(nowProvider)();
+    final phoneDate = ref.watch(todayProvider)();
+    final trips = [
+      for (final trip in widget.trips)
+        (trip: trip, now: trip.at(now, phoneDate: phoneDate)),
+    ];
 
     List<TripSummary> inPhase(TripPhase? phase) => [
-      for (final trip in trips)
-        if (trip.phaseOn(today) == phase) trip,
+      for (final (:trip, :now) in trips)
+        if (now?.phase == phase) trip,
     ];
     // Upcoming trips: the nearest first. Past trips: the latest first.
     final upcoming = inPhase(TripPhase.upcoming)
@@ -143,15 +199,18 @@ class _TripList extends StatelessWidget {
       padding: EdgeInsets.only(top: 8, bottom: messageRoom(context)),
       children: [
         // What matters during the trip, one tap from the start (PRD 7.4).
-        for (final trip in groups.first.$2)
-          Padding(
-            padding: EdgeInsets.fromLTRB(margin, 8, margin, 8),
-            child: TodayCard(
-              trip: trip,
-              today: today,
-              onOpenDay: (day) => onOpen(trip, day: day),
+        for (final (:trip, now: standing) in trips)
+          if (standing case (phase: _, day: final day?, :final isToday))
+            Padding(
+              padding: EdgeInsets.fromLTRB(margin, 8, margin, 8),
+              child: TodayCard(
+                trip: trip,
+                dayIndex: day,
+                isToday: isToday,
+                now: now,
+                onOpenDay: (day) => widget.onOpen(trip, day: day),
+              ),
             ),
-          ),
         for (final (title, group) in groups)
           if (group.isNotEmpty) ...[
             Padding(
@@ -174,7 +233,7 @@ class _TripList extends StatelessWidget {
                   ].join(' · '),
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => onOpen(trip),
+                onTap: () => widget.onOpen(trip),
               ),
           ],
       ],

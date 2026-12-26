@@ -9,6 +9,7 @@ import '../../core/models/time.dart';
 import '../../core/models/trip.dart';
 import '../../core/sync/fractional_index.dart';
 import 'trip_plan.dart';
+import 'trip_today.dart';
 
 /// A trip as the home screen and the trip screens need it.
 class TripSummary {
@@ -21,6 +22,7 @@ class TripSummary {
     this.destinations = const [],
     this.timezone,
     this.timezoneSource = TimezoneSource.device,
+    this.dayTimezones = const [],
     this.currency = 'EUR',
     this.routeProfile = const RouteProfile(),
   });
@@ -49,33 +51,25 @@ class TripSummary {
   /// Where [timezone] comes from.
   final TimezoneSource timezoneSource;
 
+  /// IANA time zone of each day, in order: they can differ from [timezone].
+  final List<String> dayTimezones;
+
   /// Route preferences of the car and motorbike legs (F1.5).
   final RouteProfile routeProfile;
 
   /// Last day, or null if the dates are not decided yet.
   LocalDate? get endDate => startDate?.addDays(dayCount - 1);
 
-  /// Where the trip stands on [today]: null if it has no dates.
-  TripPhase? phaseOn(LocalDate today) {
-    final start = startDate;
-    final end = endDate;
-    if (start == null || end == null) return null;
-    if (today.compareTo(start) < 0) return TripPhase.upcoming;
-    if (today.compareTo(end) > 0) return TripPhase.past;
-    return TripPhase.current;
-  }
-}
-
-/// Where a trip with dates stands compared with today (PRD 7.2).
-enum TripPhase {
-  /// The trip is happening today.
-  current,
-
-  /// The trip has not started yet.
-  upcoming,
-
-  /// The trip is over.
-  past,
+  /// Where the trip stands at the instant [now]; see [tripNow].
+  TripNow? at(DateTime now, {required LocalDate phoneDate}) => tripNow(
+    startDate,
+    [
+      for (var index = 0; index < dayCount; index++)
+        dayTimezones.elementAtOrNull(index) ?? timezone,
+    ],
+    now: now,
+    phoneDate: phoneDate,
+  );
 }
 
 /// A day of a trip, as the trip screens need it.
@@ -208,8 +202,14 @@ class TripRepository {
 
   /// The trips on this device, by name.
   Future<List<TripSummary>> trips() async {
+    // Every day at once, not a query for each trip.
+    final days = <EntityId?, List<StoredEntity>>{};
+    for (final day in await _store.list(EntityKinds.day)) {
+      (days[day.tripId] ??= []).add(day);
+    }
     final trips = [
-      for (final trip in await _store.list(EntityKinds.trip)) _toTrip(trip),
+      for (final trip in await _store.list(EntityKinds.trip))
+        _toTrip(trip, days[trip.id] ?? const []),
     ];
     return trips
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
@@ -218,7 +218,9 @@ class TripRepository {
   /// One trip; null if it does not exist or was deleted.
   Future<TripSummary?> trip(EntityId tripId) async {
     final stored = await _store.read(tripId);
-    return stored == null || stored.isDeleted ? null : _toTrip(stored);
+    return stored == null || stored.isDeleted
+        ? null
+        : _toTrip(stored, await _store.list(EntityKinds.day, tripId: tripId));
   }
 
   /// The days of a trip, in order.
@@ -504,34 +506,44 @@ class TripRepository {
   static String? _lastKey(List<StoredEntity> slots) =>
       slots.isEmpty ? null : slots.last.fields['orderKey']! as String;
 
-  static TripSummary _toTrip(StoredEntity trip) => TripSummary(
-    id: trip.id,
-    name: switch (trip.fields['name']) {
-      final String name => name,
-      _ => '',
-    },
-    dayCount: switch (trip.fields['dayCount']) {
-      final int count => count,
-      _ => 1,
-    },
-    startDate: _date(trip.fields['startDate']),
-    destinations: [
-      if (trip.fields['destinations'] case final List<Object?> places)
-        for (final place in places) ?_destination(place),
-    ],
-    timezone: switch (trip.fields['timezone']) {
-      final String zone => zone,
-      _ => null,
-    },
-    timezoneSource: _source(trip.fields['timezoneSource']),
-    routeProfile:
-        routeProfileFrom(trip.fields['defaultRouteProfile']) ??
-        const RouteProfile(),
-    currency: switch (trip.fields['currency']) {
-      final String code => code,
-      _ => 'EUR',
-    },
-  );
+  static TripSummary _toTrip(StoredEntity trip, List<StoredEntity> days) =>
+      TripSummary(
+        id: trip.id,
+        name: switch (trip.fields['name']) {
+          final String name => name,
+          _ => '',
+        },
+        dayCount: switch (trip.fields['dayCount']) {
+          final int count => count,
+          _ => 1,
+        },
+        startDate: _date(trip.fields['startDate']),
+        destinations: [
+          if (trip.fields['destinations'] case final List<Object?> places)
+            for (final place in places) ?_destination(place),
+        ],
+        timezone: switch (trip.fields['timezone']) {
+          final String zone => zone,
+          _ => null,
+        },
+        timezoneSource: _source(trip.fields['timezoneSource']),
+        dayTimezones: [
+          for (final day
+              in [...days]..sort(
+                (a, b) => (a.fields['index']! as int).compareTo(
+                  b.fields['index']! as int,
+                ),
+              ))
+            day.fields['timezone']! as String,
+        ],
+        routeProfile:
+            routeProfileFrom(trip.fields['defaultRouteProfile']) ??
+            const RouteProfile(),
+        currency: switch (trip.fields['currency']) {
+          final String code => code,
+          _ => 'EUR',
+        },
+      );
 
   /// A destination as it was saved. One that cannot be read never hides the
   /// trip: it shows its name, and the rest is written back as it was. Null

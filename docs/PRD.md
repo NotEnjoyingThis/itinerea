@@ -722,7 +722,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - l'inizio della giornata si cambia dal menu "⋯" del giorno ("Inizio della giornata"); se la prima tappa ha l'orario fissato, il giorno parte da lì;
   - nel dettaglio della tappa si tocca l'orario per sceglierne uno (la tappa resta fissata lì), oppure il lucchetto per fissare l'orario calcolato o sbloccarlo. In M3 il lucchetto fa le veci della prenotazione, che arriva in M5;
   - una tappa **saltata** non occupa tempo e non dà avvisi;
-  - dopo mezzanotte gli orari proseguono con "(+1)"; per un orario fissato dopo mezzanotte, anche con il lucchetto, vale la regola delle 12 ore (M4, 17/12/2026);
+  - dopo mezzanotte gli orari proseguono con "(+1)", e con "(+2)", "(+3)"… due o più giorni dopo (M4, 26/12/2026); per un orario fissato dopo mezzanotte, anche con il lucchetto, vale la regola delle 12 ore (M4, 17/12/2026);
   - avvisi: "Rischi di non arrivare in tempo per le 15:00" (tappa fissata), "Arrivi alle 12:45, ma il luogo chiude alle 12:30", "Arrivi alle 8:00, ma il luogo apre alle 8:15" (anche durante una pausa, con l'orario di riapertura), "Il luogo è chiuso in questo giorno". Si controlla solo l'ora di arrivo, non la fine della visita;
   - lettura degli orari di apertura: `24/7`; giorni della settimana, anche a intervalli e in elenco; mesi e date (`Apr-Oct`, `Dec 25`, `Dec 24-26`, `Dec 31-Jan 1`); una o più fasce, anche oltre mezzanotte; `off` e `closed`; regole separate da `;`, dove una regola successiva sostituisce le precedenti nei giorni che nomina. Le festività (`PH`, `SH`) sono ignorate e non danno mai avvisi. Tutto il resto è "non verificato";
   - in un viaggio senza date gli orari non si controllano: sotto gli orari compare "Imposta le date del viaggio per controllarli".
@@ -730,7 +730,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - fine della tappa + durata della tratta = inizio della tappa successiva. Una tratta senza durata conta 0 e si conta nella nota del giorno e della card "Oggi", che sparisce quando tutte le tratte hanno una durata;
   - una tratta con l'**orario di partenza** (mezzi con orario, F1.4) funziona come una tappa fissata: la partenza non si sposta. Se si arriva prima, il tempo che avanza è "tempo libero" sopra la tratta; se la tappa prima finisce dopo, avviso "Rischi di perdere la partenza delle 10:30";
   - una tappa **saltata** non occupa tempo, ma le tratte ai suoi lati contano: di solito si passa di lì, e gli orari restano prudenti. Anche se è la prima, il giorno parte da lì: la tappa dopo non conta come prima, e se ha l'orario fissato può avere l'avviso di ritardo (17/12/2026);
-  - un orario fissato, di una tappa o di una partenza, **più di 12 ore prima** del momento in cui ci si arriva vale per **dopo mezzanotte**: una partenza alle 0:30 dopo una tappa che finisce alle 23:50 è la notte stessa, senza avviso; un treno alle 23:30 dopo la stessa tappa è perso, con l'avviso. Non vale per la prima tappa, da cui parte il giorno. Gli orari del giorno dopo si mostrano con "(+1)", e gli screen reader leggono "del giorno dopo" (17/12/2026). **Bug da correggere nel passo 9 di M4:** anche un orario di due o più giorni dopo mostra "(+1)" (DECISIONS, punti aperti).
+  - un orario fissato, di una tappa o di una partenza, **più di 12 ore prima** del momento in cui ci si arriva vale per **dopo mezzanotte**: una partenza alle 0:30 dopo una tappa che finisce alle 23:50 è la notte stessa, senza avviso; un treno alle 23:30 dopo la stessa tappa è perso, con l'avviso. Non vale per la prima tappa, da cui parte il giorno. Gli orari del giorno dopo si mostrano con "(+1)", e gli screen reader leggono "del giorno dopo" (17/12/2026); due o più giorni dopo "(+2)" e "2 giorni dopo" (26/12/2026).
 
 **CA**
 - Aumentando di 30 minuti la durata della tappa 2, le tappe 3 e 4 (non prenotate) slittano di 30 minuti, mentre la tappa 5 (prenotata alle 15:00) resta ferma e, se serve, compare l'avviso di ritardo.
@@ -981,7 +981,7 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - **tratta:** i punti di passaggio di un percorso modificato a mano (F1.5) passano come tappe intermedie, finché quel percorso vale per la tratta. Un volo o una tappa senza posizione spengono il pulsante, con il motivo;
   - **giorno intero, sei regole:**
     1. restano fuori le tappe saltate e quelle senza posizione; il foglio dice quante sono queste ultime;
-    2. se il giorno è oggi restano fuori anche le visitate, e il foglio dice quante; se non c'è più nessuna tappa da visitare entra il giorno intero;
+    2. se il giorno è oggi, con la regola della card "Oggi" (7.4), restano fuori anche le visitate, e il foglio dice quante. Si decide quando si apre il menu e di nuovo al tocco, perché può passare la mezzanotte (26/12/2026); se non c'è più nessuna tappa da visitare entra il giorno intero;
     3. sopra le tappe escluse, una o più di fila, vale il mezzo delle loro tratte se è sempre lo stesso; altrimenti quel tratto è una parte a sé, con il mezzo non noto. I loro punti di passaggio non contano. "A piedi" solo supposto, perché una tappa esclusa non ha posizione e nessuno ha scelto il mezzo, non vale oltre 3 km in linea d'aria, come per le tratte (F1.4): il mezzo è non noto;
     4. ogni parte comincia dove finisce la precedente;
     5. un volo divide il giorno: nell'elenco è una riga senza link, e la parte dopo comincia dalla tappa di arrivo o, se è esclusa, dalla prima utilizzabile dopo;
@@ -1325,6 +1325,19 @@ Quando un viaggio è in corso, la home (S01) apre la card **"Oggi"** in cima:
 Così le cose che servono in viaggio sono a **1 tocco** dall'apertura dell'app.
 
 **Deciso il 16/11/2026:** la card "Oggi" entra nel passo 5 di M3. **Fatta il 04/12/2026:** per ogni viaggio in corso, in cima alla home, mostra il giorno di oggi, la prossima tappa con l'orario e "tra X min" (oppure la tappa in corso), la nota "Gli orari non contano gli spostamenti" e gli avvisi del giorno; un tocco apre il giorno di oggi. Biglietto e meteo arrivano con M5 (F1.8, F1.11).
+
+**Quale giorno è "oggi" (M4, 26/12/2026).** Il telefono e i giorni del viaggio possono essere in fusi diversi. Un giorno è oggi se la sua data è quella di adesso **nel suo fuso**. La stessa regola vale per la card, per i gruppi della Home e per "Apri nel navigatore" (F1.12).
+
+| Situazione | Che cosa vale |
+|---|---|
+| Un solo giorno è oggi | quello |
+| Due giorni sono oggi (12 marzo a Honolulu, 13 a Tokyo) | quello con la data del telefono; se nessuno dei due, il primo |
+| Nessun giorno è oggi, a viaggio iniziato (12 a Tokyo, 13 a Roma) | il primo non ancora finito: la card scrive la sua data ("Sab 13 mar") al posto di "Oggi" |
+| Nessun giorno è iniziato | viaggio prossimo, senza card |
+| Tutti i giorni sono finiti | viaggio passato, senza card |
+
+- **"Tra X"** è la differenza tra due istanti, quindi è giusto anche nella notte del cambio dell'ora (9.6). Gli orari del giorno, invece, si sommano ancora come minuti sull'orologio: a cavallo del cambio l'errore resta fino a M5 (DECISIONS, punti aperti).
+- **La Home segue l'orologio:** si aggiorna al cambio di minuto finché si vede, e subito quando ci si torna. Gli screen reader non leggono la card da soli.
 
 **"Naviga" nella card (F1.12, 23/12/2026).** Vale la stessa regola del testo della card: la prima tappa "da visitare" la cui fine non è ancora passata.
 
