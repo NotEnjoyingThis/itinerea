@@ -665,10 +665,14 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
   void _compare(PlaceDetailsLookup lookup, PlaceDetails? cached) {
     final own = widget.place.details;
     // Older than those of the stop, or than 30 days, they say nothing of it.
+    // Those of the stop dated in the future (a clock that was wrong) do not
+    // count, as in [StopRepository.applyPlaceDetails].
     final newer =
         cached != null &&
             !lookup.isOld(cached) &&
-            (own == null || cached.fetchedAt.isAfter(own.fetchedAt))
+            (own == null ||
+                cached.fetchedAt.isAfter(own.fetchedAt) ||
+                own.fetchedAt.isAfter(DateTime.now()))
         ? cached
         : null;
     _elsewhere = newer != null && !newer.areOf(widget.place.coordinates);

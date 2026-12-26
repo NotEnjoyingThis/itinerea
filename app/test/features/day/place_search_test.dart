@@ -949,6 +949,29 @@ void main() {
       expect(lookups(), 1);
     });
 
+    testWidgets('an update that finds another place says so also when the '
+        'details of the stop are dated in the future', (tester) async {
+      await download(
+        PlaceDetails(
+          fetchedAt: now,
+          openingHours: _hours,
+          coordinates: const Coordinates(lat: 45, lon: 9),
+        ),
+      );
+      // The clock was wrong when they were saved.
+      final trip = await tripWith(
+        PlaceDetails(
+          fetchedAt: now.add(const Duration(days: 400)),
+          openingHours: 'Mo-Fr 09:00-17:00',
+        ),
+      );
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+
+      expect(elsewhere, findsOneWidget);
+      expect(toSave, findsNothing);
+    });
+
     testWidgets('the error of a download goes once another way has brought '
         'them', (tester) async {
       final trip = await tripWith(null);
