@@ -5,7 +5,7 @@
 
 ## Dove siamo
 
-**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca. I quattro bug da correggere prima del passo 9 sono corretti: resta la chiusura ([M4 passo per passo](#m4-passo-per-passo)).
+**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca. I quattro bug da correggere prima del passo 9 sono corretti: restano due piccole correzioni, da fare prima del passo 9, e la chiusura ([M4 passo per passo](#m4-passo-per-passo)).
 
 Con M3 l'app pianifica un viaggio senza mappa: viaggi e giorni, tappe trovate con la ricerca dei luoghi, orari automatici con avvisi, orari fissi, piani A–D delle tappe e la card "Oggi".
 
@@ -51,6 +51,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | Prima del 9 | **Bug:** l'app poteva non dire che una modifica non era stata salvata, e perdere ciò che l'utente aveva scritto. Ora l'errore si vede subito e il testo resta (PRD 9.5) | **Corretto** il 24/12/2026 |
 | Prima del 9 | **Bug:** con lo stesso luogo in due tappe, aggiornando gli orari da una l'altra teneva quelli vecchi con la data di oggi. Ora ogni tappa ha la data dei suoi (F1.2) | **Corretto** il 25/12/2026 |
 | Prima del 9 | **Altri tre bug:** un sito oltre 500 caratteri si tagliava quando lo si modificava; dopo la ricerca di una destinazione le frecce della tastiera agivano sulla pagina coperta; una tratta poteva dire "0 m di sterrato" ([`DECISIONS.md`](DECISIONS.md), 25/12/2026) | **Corretti** il 25/12/2026 |
+| Prima del 9 | **Due correzioni:** il contrasto dei campi in errore nel tema scuro, controllato in tutti gli stati (normale, puntatore sopra, attivo) e nei due temi; il test instabile delle tile ([`DECISIONS.md`](DECISIONS.md), punti aperti del 26/12/2026) | **Da fare,** scadenza: prima del passo 9 |
 | 9 | Chiusura di M4 | Da fare |
 
 **Che cosa comprende il passo 9:**
