@@ -770,6 +770,38 @@ void main() {
       expect(phaseOn(trip, 16), TripPhase.past);
     });
 
+    for (final broken in <Map<String, Object?>>[
+      {'timezone': null},
+      {'timezone': 7},
+      {'index': null},
+      {'index': 'two'},
+    ]) {
+      test('a day that cannot be read counts in the zone of the trip, and '
+          'the others in their own: $broken', () async {
+        final id = await repository.createTrip(
+          draft(dayCount: 3, startDate: start),
+        );
+        final days = await repository.days(id);
+        await repository.setDayTimezone(days[1].id, 'Asia/Tokyo');
+        await repository.setDayTimezone(days[2].id, 'Pacific/Honolulu');
+        await store.set(days[1].id, broken);
+
+        for (final trip in [
+          (await repository.trip(id))!,
+          (await repository.trips()).single,
+        ]) {
+          int? dayAt(DateTime now) =>
+              trip.at(now, phoneDate: LocalDate(2026, 3, 1))?.day;
+
+          // The 12th in Rome, the 13th in Tokyo: not yet the second day.
+          expect(dayAt(DateTime.utc(2026, 3, 12, 18)), 1);
+          expect(dayAt(DateTime.utc(2026, 3, 13, 12)), 2);
+          // The 15th in Rome, still the 14th in Honolulu.
+          expect(dayAt(DateTime.utc(2026, 3, 15, 5)), 3);
+        }
+      });
+    }
+
     test('a trip without dates has no phase', () {
       final undated = TripSummary(id: EntityId.generate(), name: 'Someday');
 

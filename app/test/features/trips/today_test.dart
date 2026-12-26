@@ -43,13 +43,17 @@ void main() {
   });
   tearDown(() => database.close());
 
-  Future<EntityId> createTrip(LocalDate start, List<_Day> plans) async {
+  Future<EntityId> createTrip(
+    LocalDate start,
+    List<_Day> plans, {
+    String name = 'Viaggio',
+  }) async {
     final store = await EntityStore.open(database);
     final trips = TripRepository(store);
     final id = await trips.createTrip(
       TripDraft(
         type: SegmentType.itinerary,
-        name: 'Viaggio',
+        name: name,
         dayCount: plans.length,
         startDate: start,
         timezone: _rome,
@@ -337,6 +341,38 @@ void main() {
 
       expect(find.text('Now'), findsOneWidget);
     });
+  });
+
+  group('a day that cannot be read', () {
+    for (final broken in <Map<String, Object?>>[
+      {'timezone': null},
+      {'timezone': 7},
+      {'index': null},
+      {'index': 'two'},
+    ]) {
+      testWidgets('hides no trip, and the other days keep their zone: '
+          '$broken', (tester) async {
+        final trip = await createTrip(LocalDate(2027, 3, 12), [
+          (_rome, []),
+          (_honolulu, []),
+          (_tokyo, []),
+        ]);
+        await createTrip(LocalDate(2027, 5, 1), [(_rome, [])], name: 'Altro');
+        final store = await EntityStore.open(database);
+        final days = await TripRepository(store).days(trip);
+        await store.set(days[1].id, broken);
+        // 5:00 PM of the 14th in Rome, but the 15th in Tokyo: the trip is
+        // over because its last day is, there.
+        now = clockAt(_rome, DateTime(2027, 3, 14, 17));
+        await openApp(tester);
+
+        expect(find.text('Viaggio'), findsOneWidget);
+        expect(find.text('Altro'), findsOneWidget);
+        expect(find.text('Past'), findsOneWidget);
+        expect(find.text('Upcoming'), findsOneWidget);
+        expect(find.text('Now'), findsNothing);
+      });
+    }
   });
 
   group('the time left', () {

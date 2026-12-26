@@ -22,7 +22,7 @@ class TripSummary {
     this.destinations = const [],
     this.timezone,
     this.timezoneSource = TimezoneSource.device,
-    this.dayTimezones = const [],
+    this.dayTimezones = const {},
     this.currency = 'EUR',
     this.routeProfile = const RouteProfile(),
   });
@@ -51,8 +51,9 @@ class TripSummary {
   /// Where [timezone] comes from.
   final TimezoneSource timezoneSource;
 
-  /// IANA time zone of each day, in order: they can differ from [timezone].
-  final List<String> dayTimezones;
+  /// IANA time zone of each day, by its index from 1: they can differ from
+  /// [timezone], which counts for a day that is not here.
+  final Map<int, String> dayTimezones;
 
   /// Route preferences of the car and motorbike legs (F1.5).
   final RouteProfile routeProfile;
@@ -64,8 +65,8 @@ class TripSummary {
   TripNow? at(DateTime now, {required LocalDate phoneDate}) => tripNow(
     startDate,
     [
-      for (var index = 0; index < dayCount; index++)
-        dayTimezones.elementAtOrNull(index) ?? timezone,
+      for (var index = 1; index <= dayCount; index++)
+        dayTimezones[index] ?? timezone,
     ],
     now: now,
     phoneDate: phoneDate,
@@ -527,15 +528,15 @@ class TripRepository {
           _ => null,
         },
         timezoneSource: _source(trip.fields['timezoneSource']),
-        dayTimezones: [
-          for (final day
-              in [...days]..sort(
-                (a, b) => (a.fields['index']! as int).compareTo(
-                  b.fields['index']! as int,
-                ),
-              ))
-            day.fields['timezone']! as String,
-        ],
+        // A day that cannot be read never hides the trip.
+        dayTimezones: {
+          for (final day in days)
+            if (day.fields case {
+              'index': final int index,
+              'timezone': final String timezone,
+            })
+              index: timezone,
+        },
         routeProfile:
             routeProfileFrom(trip.fields['defaultRouteProfile']) ??
             const RouteProfile(),
