@@ -458,6 +458,69 @@ void main() {
       expect((await repository.segments(id)).map((s) => s.startDayIndex), [1]);
     });
 
+    // The dates are written out: the code that counts them cannot be both the
+    // thing tested and the answer.
+    for (final (name, dates) in [
+      (
+        '29 February of a leap year',
+        '2028-02-27 2028-02-28 2028-02-29 2028-03-01 2028-03-02',
+      ),
+      (
+        '28 February of another year',
+        '2027-02-26 2027-02-27 2027-02-28 2027-03-01 2027-03-02',
+      ),
+      (
+        'the start of summer time in Italy',
+        '2027-03-26 2027-03-27 2027-03-28 2027-03-29 2027-03-30',
+      ),
+      (
+        'the end of summer time in Italy',
+        '2027-10-29 2027-10-30 2027-10-31 2027-11-01 2027-11-02',
+      ),
+      ('New Year', '2026-12-30 2026-12-31 2027-01-01 2027-01-02 2027-01-03'),
+    ]) {
+      test('no day twice or missing across $name', () async {
+        final expected = dates.split(' ');
+        final [first, _, _, _, last] = [
+          for (final date in expected) LocalDate.parse(date),
+        ];
+        // As the two dates chosen in the calendar give it.
+        final count = TripDays.countBetween(first, last);
+        expect(count, 5);
+        Future<void> expectDays(EntityId id) async {
+          final days = await repository.days(id);
+          expect([for (final day in days) day.date!.toIso()], expected);
+          expect([for (final day in days) day.index], [1, 2, 3, 4, 5]);
+          expect((await repository.trip(id))!.endDate, last);
+          expect((await store.read(id))!.fields['endDate'], expected.last);
+          // As the app writes them, through a local midnight.
+          for (final day in days) {
+            expect(LocalDate.of(day.date!.toDateTime()), day.date);
+          }
+        }
+
+        final created = await repository.createTrip(
+          draft(startDate: first, dayCount: count),
+        );
+        await expectDays(created);
+
+        final moved = await repository.createTrip(
+          draft(startDate: LocalDate(2027, 6, 1), dayCount: count),
+        );
+        await repository.changeDates(moved, startDate: first, dayCount: count);
+        await expectDays(moved);
+
+        // Shorter, then longer again: the end crosses the day in question.
+        await repository.changeDates(moved, startDate: first, dayCount: 2);
+        await repository.changeDates(moved, startDate: first, dayCount: count);
+        await expectDays(moved);
+
+        final dated = await repository.createTrip(draft(dayCount: count));
+        await repository.changeDates(dated, startDate: first, dayCount: count);
+        await expectDays(dated);
+      });
+    }
+
     test('a refused change leaves the trip exactly as it was', () async {
       final id = await repository.createTrip(
         draft(startDate: start, dayCount: 3),
