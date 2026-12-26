@@ -5,7 +5,7 @@
 
 ## Dove siamo
 
-**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca. I bug e le due piccole correzioni da fare prima del passo 9 sono corretti: resta la chiusura ([M4 passo per passo](#m4-passo-per-passo)).
+**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca. Il nono, la chiusura, è in corso: prima le correzioni (parte A), poi le prove a mano (parte B) ([M4 passo per passo](#m4-passo-per-passo)).
 
 Con M3 l'app pianifica un viaggio senza mappa: viaggi e giorni, tappe trovate con la ricerca dei luoghi, orari automatici con avvisi, orari fissi, piani A–D delle tappe e la card "Oggi".
 
@@ -53,20 +53,27 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | Prima del 9 | **Altri tre bug:** un sito oltre 500 caratteri si tagliava quando lo si modificava; dopo la ricerca di una destinazione le frecce della tastiera agivano sulla pagina coperta; una tratta poteva dire "0 m di sterrato" ([`DECISIONS.md`](DECISIONS.md), 25/12/2026) | **Corretti** il 25/12/2026 |
 | Prima del 9 | **Due correzioni:** un campo in errore con il puntatore sopra non si leggeva, nel tema scuro e ancora meno in quello chiaro; il test instabile delle tile ([`DECISIONS.md`](DECISIONS.md), 26/12/2026) | **Corretti** il 26/12/2026 |
 | Prima del 9 | **Altri due bug:** una data salvata con l'orologio sbagliato si mostrava come vera, per esempio "aggiornati il 30 gen 2028"; un campo svuotato di una tappa si riempiva da solo aggiungendo un'alternativa con lo stesso luogo ([`DECISIONS.md`](DECISIONS.md), 26/12/2026) | **Corretti** il 26/12/2026 |
-| 9 | Chiusura di M4 | Da fare |
+| 9 | Chiusura di M4: correzioni (parte A), poi prove a mano (parte B) | **In corso** dal 26/12/2026 |
 
-**Che cosa comprende il passo 9:**
+**Parte A, correzioni prima della chiusura** (piano approvato dall'utente il 26/12/2026). Una PR alla volta, ogni bug con un test che lo riproduce:
 
-- accessibilità e testo al 200% sulle schermate nuove di M4, e il menu di una tappa su un telefono in orizzontale (punti aperti di [`DECISIONS.md`](DECISIONS.md));
-- tocchi contati nei flussi FL5, FL7 e FL9 su desktop (PRD 7.5);
-- **due bug da correggere, ognuno con un test che lo riproduce:** l'orario di due o più giorni dopo che mostra "(+1)", e "Ricalcola" dimenticato senza connessione (punti aperti di [`DECISIONS.md`](DECISIONS.md));
-- prova a mano dell'utente su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri e le 3 prove rimaste di "Apri nel navigatore" (stesso elenco, con le istruzioni per installare l'app sul telefono senza perdere i viaggi);
+| PR | Contenuto | Stato |
+|---|---|---|
+| 1 | Card "Oggi" con il telefono e il giorno in due date diverse, tempo che manca nella notte del cambio dell'ora, card che non seguiva l'orologio e non diceva il fuso dei suoi orari, "(+1)" per due o più giorni dopo (F1.3, F1.12, PRD 7.4) | **Fatta** il 26/12/2026 (PR n. 54) |
+| 2 | App chiusa mentre si scrive: il testo dei campi si salva (F1.2, PRD 9.5) | Da fare |
+| 3 | App chiusa in "Modifica percorso": le modifiche restano come bozza (F1.5, S07) | Da fare |
+| 4 | "Ricalcola" dimenticato senza connessione; calendario della data di inizio; menu di una tappa e fogli su un telefono in orizzontale con il testo al 200% (F1.5, F1.1, F1.2) | Da fare |
+| 5 | Mappa di un viaggio senza tappe aperta sulla prima destinazione; testo di OpenStreetMap con il menu ☰; test mancanti: "data non nota" in tre punti, due casi di "Apri nel navigatore", accessibilità e testo al 200% sulle schermate nuove di M4, tocchi contati nei flussi FL5, FL7 e FL9 su desktop (PRD 7.5) | Da fare |
+
+"App chiusa mentre si scrive" è stata provata il 26/12/2026, su Windows (× e Alt+F4) e sull'emulatore Android (chiusa dal sistema e tolta dalle recenti): **il testo di un campo e le modifiche a un percorso si perdono in tutti e quattro i casi.** È quindi un bug.
+
+**Spostate in M6** (decisione dell'utente, 26/12/2026), insieme alla gestione degli orologi per la sincronizzazione: le date sbagliate che tornano a sembrare vere e le tile salvate con una data nel futuro (punti aperti di [`DECISIONS.md`](DECISIONS.md)).
+
+**Parte B, prove a mano e chiusura:**
+
+- prova a mano dell'utente su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri e le 3 prove rimaste di "Apri nel navigatore" (punti aperti di [`DECISIONS.md`](DECISIONS.md), con le istruzioni per installare l'app sul telefono senza perdere i viaggi);
 - nella stessa prova su Windows, **un campo in errore con il mouse, nel tema chiaro e in quello scuro:** nel dettaglio di una tappa scrivere `http://` come sito e premere Invio. Bordo, etichetta, icona e testo dell'errore si devono leggere con il puntatore fuori e sopra il campo, e con il cursore dentro;
-- **"App chiusa mentre scrivi", da provare su Windows e Android:** se il testo si perde davvero è un bug, da correggere prima di chiudere M4 (stesso elenco);
-- quattro punti trovati il 26/12/2026 (stesso elenco): il calendario della data di inizio, che non si apre se il viaggio è iniziato da più di 365 giorni, da provare in release; le date sbagliate che tornano a sembrare vere, con due alternative da valutare; le tile salvate con una data nel futuro; i tre punti senza test di "data non nota";
-- **la card "Oggi" con il telefono e il giorno in due date diverse** mostra il giorno sbagliato: **bug da correggere, con un test che lo riproduce** (deciso il 26/12/2026, stesso elenco);
-- i dettagli rimasti aperti dal passo 7: il testo su OpenStreetMap e due casi senza test (stesso elenco);
-- da decidere se farlo qui o in M5: la mappa di un viaggio senza tappe che si apre sulla prima destinazione (stesso elenco);
+- **lo screen reader di Windows sulla card "Oggi":** con l'Assistente vocale acceso e fermo sulla card, aspettare che cambi il minuto. Non deve rileggerla da solo. Nei test l'app non manda annunci, ma come si comporta l'Assistente vocale non si può provare lì;
 - documenti: PRD, ROADMAP, README e DECISIONS.
 
 ### M5: requisiti già decisi
@@ -81,7 +88,8 @@ Il piano di M5 si scrive quando la milestone inizia. Un requisito è già deciso
 - un viaggio con tre fusi;
 - l'arrivo il giorno dopo;
 - l'arrivo a un'ora, o a una data, precedente alla partenza, attraversando la linea del cambio di data (per esempio Tokyo–Honolulu);
-- i fusi con mezz'ora (per esempio Asia/Kolkata).
+- i fusi con mezz'ora (per esempio Asia/Kolkata);
+- la sera a Roma dopo un volo da Tokyo: con un solo fuso per giorno la card "Oggi" segue quello del giorno, che non è quello di tutte le sue tappe.
 
 Da risolvere nel piano: oggi un giorno ha un solo fuso (`Day.timezone`), quindi un giorno con due fusi può chiedere un cambio del modello dati.
 
@@ -94,6 +102,8 @@ Il piano di M6 si scrive quando la milestone inizia. Un passo è già deciso (23
 | 1 | **Obbligatorio: senza, la beta non esce.** Nuovo servizio per la ricerca delle tappe (F1.2), perché il Photon pubblico non è adatto a un'app distribuita (PRD 16.1, R18). Nello stesso passo, il modo di cambiare o spegnere un servizio senza aggiornare l'app, come chiede Nominatim (R17). Candidati: Transitous; Nominatim con "Cerca"; Photon installato dall'utente | Da fare |
 
 È il primo perché le Impostazioni (F1.15) dipendono dal servizio scelto.
+
+**Con la sincronizzazione (F1.13)** si affrontano anche gli orologi sbagliati: una data falsa che torna a sembrare vera e le tile con una data nel futuro (deciso il 26/12/2026, punti aperti di [`DECISIONS.md`](DECISIONS.md)).
 
 ### Esiti di M1 in breve
 

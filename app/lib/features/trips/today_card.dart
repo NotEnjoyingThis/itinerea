@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/stop.dart';
-import '../../core/models/time.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/time/timezones.dart';
 import '../../l10n/generated/app_localizations.dart';
@@ -16,17 +16,21 @@ import '../navigate/navigator_sheet.dart';
 import 'trip_plan.dart';
 import 'trip_providers.dart';
 import 'trip_repository.dart';
+import 'trip_today.dart';
 
 /// The card "Today" of a trip in progress, at the top of the home screen
 /// (PRD 7.4): the next stop of today, when it starts, "Navigate" to it and
 /// the warnings of the day. While a stop is in progress, also the one after
-/// it. A tap opens today's day.
+/// it. A tap opens the day. When no day of the trip is today the card is
+/// about the next one, and shows its date instead ([tripNow]).
 // TODO(M5 F1.8): the ticket of the moment. TODO(M5 F1.11): the weather.
 class TodayCard extends ConsumerWidget {
-  /// Creates the card of [trip] on [today].
+  /// Creates the card of [trip] at the instant [now].
   const TodayCard({
     required this.trip,
-    required this.today,
+    required this.dayIndex,
+    required this.isToday,
+    required this.now,
     required this.onOpenDay,
     super.key,
   });
@@ -34,8 +38,14 @@ class TodayCard extends ConsumerWidget {
   /// The trip in progress.
   final TripSummary trip;
 
-  /// Today's date.
-  final LocalDate today;
+  /// The day it is about, from 1.
+  final int dayIndex;
+
+  /// Whether that day is today.
+  final bool isToday;
+
+  /// The instant of now, in UTC.
+  final DateTime now;
 
   /// Opens the day with the given index.
   final ValueChanged<int> onOpenDay;
@@ -44,12 +54,15 @@ class TodayCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final locale = Localizations.localeOf(context).toString();
     final day = ref
         .watch(tripDaysProvider(trip.id))
         .value
-        ?.where((day) => day.date == today)
+        ?.where((day) => day.index == dayIndex)
         .firstOrNull;
-    if (day == null) return const SizedBox.shrink();
+    final date = day?.date;
+    if (day == null || date == null) return const SizedBox.shrink();
+    final deviceTimezone = ref.watch(deviceTimezoneProvider).value;
     final stops = ref.watch(dayStopsProvider(day.id));
     final legs = ref.watch(dayLegsProvider(day.id));
     // The means of the legs depend on the segment of the day (F1.4).
@@ -71,41 +84,47 @@ class TodayCard extends ConsumerWidget {
         : Segments.ofDay(segments.requireValue, day.index);
     final schedule = scheduleDay(
       stops: stopsFailed ? const [] : stops.requireValue,
-      date: day.date,
+      date: date,
       dayStart: day.startTime,
       legs: legsFailed ? const [] : legs.value ?? const [],
       segment: segment,
     );
     final withoutDuration = legsFailed ? 0 : legsWithoutDuration(schedule);
-    final now = ref.watch(timeNowProvider)(day.timezone).minuteOfDay;
+    // How long from now, in minutes, as the clocks show them: between two
+    // instants, because in between the clocks may change (PRD 9.6), and the
+    // day may not be today.
+    int minutesTo(int minuteOfDay) => instantIn(day.timezone, date, minuteOfDay)
+        .difference(
+          DateTime.utc(now.year, now.month, now.day, now.hour, now.minute),
+        )
+        .inMinutes;
     final coming = schedule
         .where(
           (stop) =>
               stop.stop.status == StopStatus.planned &&
               stop.start != null &&
-              stop.end! > now,
+              minutesTo(stop.end!) > 0,
         )
         .toList();
     final next = coming.firstOrNull;
     // The user may still be on the way to a stop in progress, or about to
     // leave for the one after it: the card offers both.
-    final after = next != null && next.start! <= now
+    final after = next != null && minutesTo(next.start!) <= 0
         ? coming.elementAtOrNull(1)
         : null;
     String nextLine(String Function(int minutes) clock) => switch (next) {
       _ when stopsFailed => l10n.dataOpenError,
-      null when schedule.isEmpty => l10n.todayNoStops,
-      null => l10n.todayNoMore,
-      ScheduledStop(:final stop, :final start?) when start > now =>
-        l10n.todayNextAt(
+      null when schedule.isEmpty =>
+        isToday ? l10n.todayNoStops : l10n.thatDayNoStops,
+      null => isToday ? l10n.todayNoMore : l10n.thatDayNoMore,
+      ScheduledStop(:final stop, :final start) => switch (minutesTo(start!)) {
+        final left when left > 0 => l10n.todayNextAt(
           stop.name,
           clock(start),
-          formatDuration(l10n, start - now),
+          formatDuration(l10n, left),
         ),
-      ScheduledStop(:final stop, :final start) => l10n.todayNow(
-        stop.name,
-        clock(start ?? now),
-      ),
+        _ => l10n.todayNow(stop.name, clock(start)),
+      },
     };
     final quiet = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
@@ -122,7 +141,15 @@ class TodayCard extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(l10n.todayTitle, style: theme.textTheme.labelSmall),
+              Text(
+                isToday
+                    ? l10n.todayTitle
+                    : toBeginningOfSentenceCase(
+                        DateFormat.MMMEd(locale).format(date.toDateTime()),
+                        locale,
+                      ),
+                style: theme.textTheme.labelSmall,
+              ),
               Semantics(
                 header: true,
                 child: Text(
@@ -143,6 +170,14 @@ class TodayCard extends ConsumerWidget {
                   (clock) => l10n.todayThen(stop.name, clock(start)),
                   key: const Key('todayThen'),
                   style: theme.textTheme.bodyLarge,
+                ),
+              // Of the times above and of the warnings below (PRD 9.6).
+              if (deviceTimezone != null &&
+                  day.timezone != deviceTimezone &&
+                  schedule.isNotEmpty)
+                Text(
+                  l10n.dayTimezoneNote(day.timezone.replaceAll('_', ' ')),
+                  style: quiet,
                 ),
               if (next != null)
                 Padding(

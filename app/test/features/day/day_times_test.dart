@@ -14,6 +14,7 @@ import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/features/day/leg_repository.dart';
+import 'package:itinerea/features/day/schedule_text.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
@@ -234,6 +235,70 @@ void main() {
       // Still the night after the day start, not the start of the day.
       expect(startOf(tester, duomo), '12:30 AM (+1)');
     });
+
+    testWidgets('two days after, the times show (+2)', (tester) async {
+      final trip = await createTrip(
+        stopsPerDay: [
+          [
+            _stop('Uffizi', minutes: 24 * 60),
+            _stop('Duomo', minutes: 24 * 60),
+            _stop('Siena'),
+          ],
+        ],
+      );
+      final day = trip.days.first;
+      await (await trips()).setDayStart(day.id, const LocalTime(23, 0));
+      await openTrip(tester, trip.trip);
+
+      final siena = await stored(day, 'Siena');
+      expect(startOf(tester, await stored(day, 'Duomo')), '11:00 PM (+1)');
+      expect(startOf(tester, siena), '11:00 PM (+2)');
+      expect(
+        tester
+            .widget<Text>(find.byKey(Key('stopStart-${siena.slotId.value}')))
+            .semanticsLabel,
+        '11:00 PM, 2 days later',
+      );
+    });
+
+    for (final (locale, texts) in [
+      (
+        const Locale('en'),
+        [
+          ('11:59 PM', '11:59 PM'),
+          ('12:00 AM (+1)', '12:00 AM, the next day'),
+          ('11:59 PM (+1)', '11:59 PM, the next day'),
+          ('12:00 AM (+2)', '12:00 AM, 2 days later'),
+          ('1:30 AM (+3)', '1:30 AM, 3 days later'),
+        ],
+      ),
+      (
+        const Locale('it'),
+        [
+          ('23:59', '23:59'),
+          ('00:00 (+1)', '00:00 del giorno dopo'),
+          ('23:59 (+1)', '23:59 del giorno dopo'),
+          ('00:00 (+2)', '00:00, 2 giorni dopo'),
+          ('01:30 (+3)', '01:30, 3 giorni dopo'),
+        ],
+      ),
+    ]) {
+      testWidgets(
+        'the days after midnight change at 24 and 48 hours ($locale)',
+        (tester) async {
+          await openApp(tester, locale: locale);
+          final context = tester.element(find.byType(Scaffold));
+
+          expect([
+            for (final minutes in [1439, 1440, 2879, 2880, 4410])
+              (
+                formatClock(context, minutes),
+                formatClock(context, minutes, spoken: true),
+              ),
+          ], texts);
+        },
+      );
+    }
 
     testWidgets('a time chosen by hand fixes the stop and leaves free time', (
       tester,

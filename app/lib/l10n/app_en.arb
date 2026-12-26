@@ -1192,23 +1192,31 @@
       }
     }
   },
-  "timeNextDay": "{time} (+1)",
-  "@timeNextDay": {
-    "description": "A time after midnight, on the next day.",
+  "timeDaysLater": "{time} (+{days})",
+  "@timeDaysLater": {
+    "description": "A time after midnight, with the number of days after the day shown: \"(+1)\" is the next day.",
     "placeholders": {
       "time": {
         "type": "String",
         "example": "12:30 AM"
+      },
+      "days": {
+        "type": "int",
+        "example": "1"
       }
     }
   },
-  "timeNextDaySpoken": "{time}, the next day",
-  "@timeNextDaySpoken": {
+  "timeDaysLaterSpoken": "{days, plural, =1{{time}, the next day} other{{time}, {days} days later}}",
+  "@timeDaysLaterSpoken": {
     "description": "A time after midnight as screen readers read it, instead of the short mark \"(+1)\" shown on screen.",
     "placeholders": {
       "time": {
         "type": "String",
         "example": "12:30 AM"
+      },
+      "days": {
+        "type": "int",
+        "example": "1"
       }
     }
   },
@@ -1363,6 +1371,14 @@
   "todayNoStops": "No stops today",
   "@todayNoStops": {
     "description": "Card of today when today's day has no stops."
+  },
+  "thatDayNoMore": "No more stops on this day",
+  "@thatDayNoMore": {
+    "description": "Card of a trip in progress when no day is today: the next day, whose date is its title, has no stops left to visit."
+  },
+  "thatDayNoStops": "No stops on this day",
+  "@thatDayNoStops": {
+    "description": "Card of a trip in progress when no day is today: the next day, whose date is its title, has no stops."
   },
   "todayWarning": "{stop}: {warning}",
   "@todayWarning": {

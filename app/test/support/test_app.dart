@@ -21,6 +21,8 @@ import 'package:itinerea/features/map/trip_map.dart';
 import 'package:itinerea/features/scaffold/scaffold_catalog_screen.dart';
 import 'package:itinerea/features/trips/trip_list.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 import 'fake_places.dart';
 import 'fake_transport.dart';
@@ -36,6 +38,9 @@ import 'fake_transport.dart';
 /// never the network, never the disk. The map of a trip draws on [baseMap],
 /// by default a plain background, and its layers show the [places], by
 /// default none.
+///
+/// It is [now] of [today] in [deviceTimezone], the zone of the device; or
+/// what [clock] says each time it is read, in UTC.
 Future<void> pumpItinerea(
   WidgetTester tester, {
   Locale systemLocale = const Locale('en'),
@@ -47,6 +52,7 @@ Future<void> pumpItinerea(
   HttpTransport? transport,
   LocalDate? today,
   LocalTime now = const LocalTime(9, 30),
+  DateTime Function()? clock,
   String deviceTimezone = 'Europe/Rome',
   bool scaffoldCatalog = false,
   Future<BaseMap> Function(bool dark)? baseMap,
@@ -56,6 +62,15 @@ Future<void> pumpItinerea(
   tester.platformDispatcher.localesTestValue = [systemLocale];
   tester.platformDispatcher.platformBrightnessTestValue = systemBrightness;
   addTearDown(tester.platformDispatcher.clearAllTestValues);
+  final instant =
+      clock ??
+      () {
+        final date = today ?? LocalDate(2026, 3, 10);
+        return clockAt(
+          deviceTimezone,
+          DateTime(date.year, date.month, date.day, now.hour, now.minute),
+        );
+      };
   final cached = cache ?? CacheDatabase(NativeDatabase.memory());
   if (cache == null) addTearDown(cached.close);
   await tester.pumpWidget(
@@ -72,8 +87,10 @@ Future<void> pumpItinerea(
             (ref) => loadTrips == null ? Future.value(trips) : loadTrips(),
           ),
         deviceTimezoneProvider.overrideWith((ref) => deviceTimezone),
-        todayProvider.overrideWithValue(() => today ?? LocalDate(2026, 3, 10)),
-        timeNowProvider.overrideWithValue((_) => now),
+        nowProvider.overrideWithValue(instant),
+        todayProvider.overrideWithValue(
+          () => dateIn(deviceTimezone, instant()),
+        ),
         scaffoldCatalogEnabledProvider.overrideWithValue(scaffoldCatalog),
         baseMapProvider.overrideWith(
           (ref, dark) => baseMap?.call(dark) ?? Future.value(plainBaseMap()),
@@ -84,6 +101,34 @@ Future<void> pumpItinerea(
       child: const ItinereaApp(),
     ),
   );
+  await tester.pumpAndSettle();
+}
+
+/// The instant, in UTC, when the clocks in [timezone] show [local].
+DateTime clockAt(String timezone, DateTime local) {
+  tzdata.initializeTimeZones();
+  return tz.TZDateTime(
+    tz.getLocation(timezone),
+    local.year,
+    local.month,
+    local.day,
+    local.hour,
+    local.minute,
+    local.second,
+  ).toUtc();
+}
+
+/// Sends the app to the background, or back from it.
+Future<void> background(WidgetTester tester, {required bool on}) async {
+  const steps = [
+    AppLifecycleState.resumed,
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+  ];
+  for (final state in (on ? steps : steps.reversed).skip(1)) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+  }
   await tester.pumpAndSettle();
 }
 

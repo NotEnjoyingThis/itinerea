@@ -17,6 +17,7 @@ import 'package:itinerea/features/day/day_schedule.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
+import 'package:itinerea/features/trips/trip_today.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -754,17 +755,57 @@ void main() {
       dayCount: 4,
     );
 
+    // At noon of [day] in March 2026.
+    TripPhase? phaseOn(TripSummary trip, int day) => trip
+        .at(
+          DateTime(2026, 3, day, 12).toUtc(),
+          phoneDate: LocalDate(2026, 3, day),
+        )
+        ?.phase;
+
     test('upcoming, current on its first and last day, then past', () {
-      expect(trip.phaseOn(LocalDate(2026, 3, 11)), TripPhase.upcoming);
-      expect(trip.phaseOn(LocalDate(2026, 3, 12)), TripPhase.current);
-      expect(trip.phaseOn(LocalDate(2026, 3, 15)), TripPhase.current);
-      expect(trip.phaseOn(LocalDate(2026, 3, 16)), TripPhase.past);
+      expect(phaseOn(trip, 11), TripPhase.upcoming);
+      expect(phaseOn(trip, 12), TripPhase.current);
+      expect(phaseOn(trip, 15), TripPhase.current);
+      expect(phaseOn(trip, 16), TripPhase.past);
     });
+
+    for (final broken in <Map<String, Object?>>[
+      {'timezone': null},
+      {'timezone': 7},
+      {'index': null},
+      {'index': 'two'},
+    ]) {
+      test('a day that cannot be read counts in the zone of the trip, and '
+          'the others in their own: $broken', () async {
+        final id = await repository.createTrip(
+          draft(dayCount: 3, startDate: start),
+        );
+        final days = await repository.days(id);
+        await repository.setDayTimezone(days[1].id, 'Asia/Tokyo');
+        await repository.setDayTimezone(days[2].id, 'Pacific/Honolulu');
+        await store.set(days[1].id, broken);
+
+        for (final trip in [
+          (await repository.trip(id))!,
+          (await repository.trips()).single,
+        ]) {
+          int? dayAt(DateTime now) =>
+              trip.at(now, phoneDate: LocalDate(2026, 3, 1))?.day;
+
+          // The 12th in Rome, the 13th in Tokyo: not yet the second day.
+          expect(dayAt(DateTime.utc(2026, 3, 12, 18)), 1);
+          expect(dayAt(DateTime.utc(2026, 3, 13, 12)), 2);
+          // The 15th in Rome, still the 14th in Honolulu.
+          expect(dayAt(DateTime.utc(2026, 3, 15, 5)), 3);
+        }
+      });
+    }
 
     test('a trip without dates has no phase', () {
       final undated = TripSummary(id: EntityId.generate(), name: 'Someday');
 
-      expect(undated.phaseOn(LocalDate(2026, 3, 12)), isNull);
+      expect(phaseOn(undated, 12), isNull);
     });
   });
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -12,9 +13,13 @@ const String fallbackTimezone = 'UTC';
 
 /// The IANA time zone of this device, for example Europe/Rome.
 ///
-/// It is only a starting point for a new trip: it is stored as "from the
-/// device" and the user can change it (PRD 8.3). Tests override it.
+/// For a new trip it is only a starting point: it is stored as "from the
+/// device" and the user can change it (PRD 8.3). Read again on every return
+/// to the app, because meanwhile the user may have travelled. Tests override
+/// it.
 final deviceTimezoneProvider = FutureProvider<String>((ref) async {
+  final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(lifecycle.dispose);
   try {
     final zone = (await FlutterTimezone.getLocalTimezone()).identifier;
     return ref.watch(timezoneNamesProvider).contains(zone)
@@ -38,18 +43,38 @@ final todayProvider = Provider<LocalDate Function()>(
       () => LocalDate.of(DateTime.now()),
 );
 
-/// The time now on the clocks of an IANA time zone, for the card of today
-/// (PRD 7.4). The time of the device if the zone is unknown. Tests override
-/// it.
-final timeNowProvider = Provider<LocalTime Function(String timezone)>((ref) {
-  ref.watch(timezoneNamesProvider); // Loads the time zone data.
-  return (timezone) {
-    try {
-      final now = tz.TZDateTime.now(tz.getLocation(timezone));
-      return LocalTime(now.hour, now.minute);
-    } on Exception {
-      final now = DateTime.now();
-      return LocalTime(now.hour, now.minute);
-    }
-  };
-});
+/// The instant of now, in UTC. Tests override it.
+final nowProvider = Provider<DateTime Function()>(
+  (ref) =>
+      () => DateTime.now().toUtc(),
+);
+
+/// The date on the clocks of [timezone] at [instant]; on those of the
+/// device if the zone is unknown.
+LocalDate dateIn(String? timezone, DateTime instant) =>
+    LocalDate.of(switch (_location(timezone)) {
+      final location? => tz.TZDateTime.from(instant, location),
+      null => instant.toLocal(),
+    });
+
+/// The instant, in UTC, when the clocks of [timezone] have gone [minutes]
+/// past midnight of [date] (1440 and more on the days after); those of the
+/// device if the zone is unknown. An hour the clocks skip counts as the one
+/// after it; of an hour they repeat it takes one of the two.
+DateTime instantIn(String? timezone, LocalDate date, int minutes) =>
+    switch (_location(timezone)) {
+      final location? => tz.TZDateTime(
+        location,
+        date.year,
+        date.month,
+        date.day,
+        0,
+        minutes,
+      ),
+      null => DateTime(date.year, date.month, date.day, 0, minutes),
+    }.toUtc();
+
+tz.Location? _location(String? timezone) {
+  if (!tz.timeZoneDatabase.isInitialized) tzdata.initializeTimeZones();
+  return tz.timeZoneDatabase.locations[timezone];
+}
