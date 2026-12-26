@@ -24,6 +24,7 @@ import 'package:itinerea/core/net/http_transport.dart';
 import 'package:itinerea/core/net/throttle.dart';
 import 'package:itinerea/core/providers/nominatim_details.dart';
 import 'package:itinerea/core/providers/place_details_lookup.dart';
+import 'package:itinerea/core/providers/service_providers.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
@@ -970,6 +971,50 @@ void main() {
 
       expectUpdatedOn(tester, now);
       expect(message, findsNothing);
+    });
+
+    testWidgets('the error of a download goes once another stop has brought '
+        'them to this device', (tester) async {
+      final trip = await tripWith(null);
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+      transport.goOffline();
+      await tapKey(tester, 'placeDetailsRefresh');
+      final message = find.byKey(const Key('placeDetailsMessage'));
+      expect(message, findsOneWidget);
+
+      await download(PlaceDetails(fetchedAt: now, openingHours: _hours));
+      ProviderScope.containerOf(tester.element(find.byType(StopDetailPanel)))
+          .invalidate(cachedPlaceDetailsProvider(uffizi.osmId!));
+      await tester.pumpAndSettle();
+
+      expect(message, findsNothing);
+      expect(toSave, findsOneWidget);
+    });
+
+    testWidgets('a place somewhere else is not said by a download older than '
+        'the details of the stop, or than 30 days', (tester) async {
+      PlaceDetails away(Duration age) => PlaceDetails(
+        fetchedAt: now.subtract(age),
+        openingHours: _hours,
+        coordinates: const Coordinates(lat: 45, lon: 9),
+      );
+      await download(away(const Duration(days: 3)));
+      final updated = await tripWith(
+        PlaceDetails(fetchedAt: now, openingHours: _hours),
+      );
+      await openTrip(tester, updated.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+      expectUpdatedOn(tester, now);
+      expect(elsewhere, findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await download(away(const Duration(days: 31)));
+      final never = await tripWith(null);
+      await openTrip(tester, never.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+      expect(elsewhere, findsNothing);
+      expect(button(), 'placeDetailsRefresh');
     });
 
     testWidgets('an answer that comes after another plan is shown says '

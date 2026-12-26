@@ -601,6 +601,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
   // Kept while the stop or the cache are read again, so as not to flash what
   // is no longer true once both are read.
   _Offer _offer = _Offer.none;
+  bool _elsewhere = false;
 
   @override
   void didUpdateWidget(_PlaceInfo old) {
@@ -611,6 +612,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
       _notSaved = false;
       _failure = null;
       _offer = _Offer.none;
+      _elsewhere = false;
     } else if (old.place.details?.fetchedAt !=
         widget.place.details?.fetchedAt) {
       // They came after all, for example with another plan at the same place.
@@ -633,6 +635,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
       _loading = true;
       _notSaved = false;
       _failure = null;
+      _elsewhere = false;
     });
     ServiceFailureKind? failure;
     var notSaved = false;
@@ -658,14 +661,29 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
     });
   }
 
-  _Offer _offerFor(PlaceDetailsLookup lookup, PlaceDetails? cached) {
+  /// What is to say and to offer, given what this device has [cached].
+  void _compare(PlaceDetailsLookup lookup, PlaceDetails? cached) {
+    final own = widget.place.details;
+    // Older than those of the stop, or than 30 days, they say nothing of it.
+    final newer =
+        cached != null &&
+            !lookup.isOld(cached) &&
+            (own == null || cached.fetchedAt.isAfter(own.fetchedAt))
+        ? cached
+        : null;
+    _elsewhere = newer != null && !newer.areOf(widget.place.coordinates);
+    _offer = _offerFor(lookup, cached, newer: _elsewhere ? null : newer);
+  }
+
+  _Offer _offerFor(
+    PlaceDetailsLookup lookup,
+    PlaceDetails? cached, {
+    required PlaceDetails? newer,
+  }) {
     final place = widget.place;
     final own = place.details;
-    if (cached != null &&
-        !lookup.isOld(cached) &&
-        cached.areOf(place.coordinates) &&
-        (own == null || cached.fetchedAt.isAfter(own.fetchedAt))) {
-      final updated = cached.applyTo(place);
+    if (newer != null) {
+      final updated = newer.applyTo(place);
       bool gives(String? value, String? current) =>
           value != null && value != current;
       return gives(updated.openingHours, place.openingHours) ||
@@ -696,12 +714,18 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
     final own = place.details;
     final osmId = place.osmId;
     final lookup = ref.watch(placeDetailsLookupProvider).value;
-    var elsewhere = false;
     if (osmId != null) {
-      final cached = ref.watch(cachedPlaceDetailsProvider(osmId));
-      elsewhere = !(cached.value?.areOf(place.coordinates) ?? true);
+      final details = cachedPlaceDetailsProvider(osmId);
+      // Another stop, or the map, may download what could not be before.
+      ref.listen(details, (before, after) {
+        if (_failure != null &&
+            before?.value?.fetchedAt != after.value?.fetchedAt) {
+          setState(() => _failure = null);
+        }
+      });
+      final cached = ref.watch(details);
       if (lookup != null && !_loading && !widget.reading && !cached.isLoading) {
-        _offer = _offerFor(lookup, cached.value);
+        _compare(lookup, cached.value);
       }
     }
     final quiet = theme.textTheme.bodySmall?.copyWith(
@@ -723,7 +747,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
         : placeDetailsSource(context, own, old: lookup.isOld(own));
     final message = switch (_failure) {
       final failure? => placeDetailsFailure(l10n, failure),
-      null => elsewhere ? l10n.placeDetailsElsewhere : null,
+      null => _elsewhere ? l10n.placeDetailsElsewhere : null,
     };
     final limit = [
       LengthLimitingTextInputFormatter(StopRepository.maxPlaceTextLength),
