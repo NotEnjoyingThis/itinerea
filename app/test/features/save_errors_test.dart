@@ -2722,9 +2722,53 @@ void main() {
       expect(find.text(wrong), findsNothing);
       expectWriting(tester, 'legMinutes', '75');
 
-      await leaveField(tester);
+      // Who comes back finds why it is not saved.
+      await background(tester, on: true);
+      await background(tester, on: false);
       expect(find.text(wrong), findsOneWidget);
+      expectWriting(tester, 'legMinutes', '75');
     });
+
+    testWidgets('a text taken away is no longer saved', (tester) async {
+      await openDuomo(tester);
+      await write(tester, 'stopCost', '25');
+      await leaveField(tester);
+      expect((await stored())[1].estimatedCost, isNotNull);
+
+      await tester.enterText(find.byKey(const Key('stopCost')), '');
+      await cover(tester);
+      expect((await stored())[1].estimatedCost, isNull);
+    });
+
+    for (final (what, away) in <(String, Future<void> Function(WidgetTester))>[
+      ('covered', cover),
+      (
+        'in the background',
+        (tester) async {
+          await background(tester, on: true);
+          await background(tester, on: false);
+        },
+      ),
+    ]) {
+      testWidgets('an app $what that cannot save it says so, and keeps it', (
+        tester,
+      ) async {
+        await openDuomo(tester);
+        await breakDisk(database);
+        await write(tester, 'stopName', 'Battistero');
+
+        await away(tester);
+        await uncover(tester);
+        expectWriting(tester, 'stopName', 'Battistero');
+        expect(inside('stopName', find.text(_notSaved)), findsOneWidget);
+        expect((await names())[1], 'Duomo');
+
+        await repairDisk(database);
+        await leaveField(tester);
+        expect((await names())[1], 'Battistero');
+        expect(find.text(_notSaved), findsNothing);
+      });
+    }
 
     testWidgets('a text that is saved already is not saved again', (
       tester,
@@ -2747,12 +2791,16 @@ void main() {
       expect(await operations(), before + 1);
     });
 
+    // Flutter takes the cursor away from the field, and leaving it saves.
     testWidgets('another window in front saves it', (tester) async {
       await openDuomo(tester, _desktop);
+      final before = await operations();
       await write(tester, 'stopName', 'Battistero');
 
       await cover(tester);
+      expect(box(tester, 'stopName').focusNode.hasFocus, isFalse);
       expect((await names())[1], 'Battistero');
+      expect(await operations(), before + 1);
 
       await uncover(tester);
       expect(box(tester, 'stopName').focusNode.hasFocus, isTrue);
@@ -2760,6 +2808,7 @@ void main() {
 
     group('the window that closes', () {
       final question = find.text(_leaveQuestion);
+      final desktop = TargetPlatformVariant.only(TargetPlatform.windows);
 
       /// What the app answers to the cross of the window: null until then.
       Future<AppExitResponse? Function()> close(WidgetTester tester) async {
@@ -2772,12 +2821,13 @@ void main() {
       }
 
       testWidgets('with nothing to save closes', (tester) async {
-        await createTrip();
-        await openTrip(tester, size: _desktop);
+        await openDuomo(tester, _desktop);
+        final before = await operations();
         final answer = await close(tester);
         await tester.pumpAndSettle();
         expect(answer(), AppExitResponse.exit);
-      });
+        expect(await operations(), before);
+      }, variant: desktop);
 
       for (final (field, text) in [
         ('stopName', 'Battistero'),
@@ -2798,7 +2848,7 @@ void main() {
           expect(answer(), AppExitResponse.exit);
           expect(question, findsNothing);
           expect(await operations(), before + 1);
-        });
+        }, variant: desktop);
       }
 
       testWidgets('waits 3 seconds for a disk that does not answer', (
@@ -2813,7 +2863,7 @@ void main() {
         expect(answer(), isNull);
         await tester.pump(const Duration(milliseconds: 200));
         expect(answer(), AppExitResponse.exit);
-      });
+      }, variant: desktop);
 
       testWidgets('also if the details were waiting for it to close', (
         tester,
@@ -2826,7 +2876,7 @@ void main() {
         final answer = await close(tester);
         await tester.pump(const Duration(seconds: 3));
         expect(answer(), AppExitResponse.exit);
-      });
+      }, variant: desktop);
 
       for (final (what, text, broken) in [
         ('cannot be saved', '25', true),
@@ -2859,8 +2909,26 @@ void main() {
           await tapKey(tester, 'editRouteLeave');
           expect(leave(), AppExitResponse.exit);
           expect((await firstLeg()).durationMin, isNull);
-        });
+        }, variant: desktop);
       }
+
+      testWidgets('tries again after "Keep editing"', (tester) async {
+        await openDuomo(tester, _desktop);
+        final before = await operations();
+        await write(tester, 'stopName', 'Battistero');
+        await breakDisk(database);
+        await close(tester);
+        await tester.pumpAndSettle();
+        await tapKey(tester, 'editRouteStay');
+
+        await repairDisk(database);
+        final answer = await close(tester);
+        await tester.pumpAndSettle();
+        expect(answer(), AppExitResponse.exit);
+        expect(question, findsNothing);
+        expect((await names())[1], 'Battistero');
+        expect(await operations(), before + 1);
+      }, variant: desktop);
 
       for (final (what, ask) in <(String, Future<void> Function(WidgetTester))>[
         ('the window', close),
@@ -2881,7 +2949,63 @@ void main() {
           await tapKey(tester, 'editRouteStay');
           expect(question, findsNothing);
           expect(textOf(tester, 'legMinutes'), '75');
-        });
+        }, variant: desktop);
+
+        testWidgets('asks once, also if $what waited for the same text', (
+          tester,
+        ) async {
+          await openLeg(tester, _desktop);
+          await write(tester, 'legMinutes', '25');
+          final saved = disk.answer = Completer<void>();
+          await ask(tester);
+
+          final answer = await close(tester);
+          expect(question, findsNothing);
+          saved.completeError(diskFull);
+          await tester.pumpAndSettle();
+          expect(question, findsOneWidget);
+          await tapKey(tester, 'editRouteStay');
+
+          expect(question, findsNothing);
+          expect(answer(), AppExitResponse.cancel);
+          expect(textOf(tester, 'legMinutes'), '25');
+        }, variant: desktop);
+      }
+
+      for (final (what, open, save, saved) in [
+        ('a page', 'tripEditDates', 'datesSave', 'day-3'),
+        ('a sheet', 'addStop', 'newStopAdd', null),
+      ]) {
+        testWidgets('asks over $what that is saving, and that closes', (
+          tester,
+        ) async {
+          await openLeg(tester, _desktop);
+          await write(tester, 'legMinutes', '75');
+          if (saved != null) {
+            await openMenu(tester, open);
+            await tapKey(tester, 'moreDays');
+          } else {
+            await tapKey(tester, open);
+            await search(tester, 'Pranzo');
+          }
+          final disks = disk.answer = Completer<void>();
+          await tapKey(tester, save);
+          final answer = await close(tester);
+          await tester.pumpAndSettle();
+          expect(question, findsOneWidget);
+
+          disks.complete();
+          await tester.pumpAndSettle();
+          expect(question, findsOneWidget);
+          expect(shows(save), isFalse);
+          await tapKey(tester, 'editRouteStay');
+
+          expect(answer(), AppExitResponse.cancel);
+          expect(textOf(tester, 'legMinutes'), '75');
+          expect(touchable('addStop'), isTrue);
+          if (saved != null) return expect(shows(saved), isTrue);
+          expect(await names(), ['Uffizi', 'Duomo', 'Pitti', 'Pranzo']);
+        }, variant: desktop);
       }
 
       testWidgets('asks over whatever is open', (tester) async {
@@ -2899,7 +3023,7 @@ void main() {
 
         expect(answer(), AppExitResponse.cancel);
         expect(find.byType(BottomSheet), findsNWidgets(sheet));
-      });
+      }, variant: desktop);
     });
   });
 

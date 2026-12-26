@@ -91,11 +91,10 @@ class Messages {
     Future<void> Function() change,
   ) async {
     final sheet = ModalRoute.of(context)!;
-    final navigator = Navigator.of(context);
     final saved = await attempt(change);
     // The user may have closed it in the meantime.
-    if (!sheet.isCurrent) return true;
-    if (saved) navigator.pop();
+    if (!sheet.isActive) return true;
+    if (saved) closePage(sheet);
     return saved;
   }
 
@@ -272,47 +271,56 @@ class Messages {
   }
 
   Future<bool> _ask(BuildContext context, {Object? of}) async {
-    // One at a time: the answer closes, or not, what is there.
+    // The question says it.
+    _forgetText();
+    final body = AppLocalizations.of(context).textNotSaved;
+    if (!await askToLeave(context, body)) return false;
+    giveUp(of: of);
+    return true;
+  }
+
+  /// Asks whether to leave what is not saved, as [body] says. One question at
+  /// a time: the answer to the first closes, or not, what is there.
+  Future<bool> askToLeave(BuildContext context, String body) async {
     if (_question) return false;
     _question = true;
+    final l10n = AppLocalizations.of(context);
     try {
-      // The question says it.
-      _forgetText();
-      final body = AppLocalizations.of(context).textNotSaved;
-      if (!await askToLeave(context, body)) return false;
-      giveUp(of: of);
-      return true;
+      final leave = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          // Large text on a small screen.
+          scrollable: true,
+          title: Text(l10n.editRouteLeaveTitle),
+          content: Text(body),
+          actions: [
+            TextButton(
+              key: const Key('editRouteLeave'),
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: Text(l10n.editRouteLeave),
+            ),
+            FilledButton(
+              key: const Key('editRouteStay'),
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: Text(l10n.editRouteStay),
+            ),
+          ],
+        ),
+      );
+      return leave ?? false;
     } finally {
       _question = false;
     }
   }
 }
 
-/// Asks whether to leave what is not saved, as [body] says.
-Future<bool> askToLeave(BuildContext context, String body) async {
-  final l10n = AppLocalizations.of(context);
-  final leave = await showDialog<bool>(
-    context: context,
-    builder: (dialog) => AlertDialog(
-      // Large text on a small screen.
-      scrollable: true,
-      title: Text(l10n.editRouteLeaveTitle),
-      content: Text(body),
-      actions: [
-        TextButton(
-          key: const Key('editRouteLeave'),
-          onPressed: () => Navigator.of(dialog).pop(true),
-          child: Text(l10n.editRouteLeave),
-        ),
-        FilledButton(
-          key: const Key('editRouteStay'),
-          onPressed: () => Navigator.of(dialog).pop(false),
-          child: Text(l10n.editRouteStay),
-        ),
-      ],
-    ),
-  );
-  return leave ?? false;
+/// Closes [page], a page or a sheet, with [result], unless it is closed
+/// already. After a wait something else may be over it, for example the
+/// question of [Messages.leaveApp]: that stays.
+void closePage(ModalRoute<Object?> page, [Object? result]) {
+  if (!page.isActive) return;
+  final navigator = page.navigator!;
+  page.isCurrent ? navigator.pop(result) : navigator.removeRoute(page, result);
 }
 
 /// At least 48 pixels to touch also on a desktop, where Flutter makes buttons
