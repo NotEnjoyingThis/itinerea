@@ -118,10 +118,31 @@ String? curvyExtraText(AppLocalizations l10n, Route route) =>
   );
 }
 
-/// The day [route] was calculated, as the app writes dates.
-String routeDate(BuildContext context, Route route) =>
-    DateFormat.yMMMd(Localizations.localeOf(context).toString())
-        .format(route.computedAt.toLocal());
+/// The day [route] was calculated, as the app writes dates; null if not
+/// known ([Route.isDatedAt]).
+String? _routeDate(BuildContext context, Route route) =>
+    route.isDatedAt(DateTime.now())
+    ? DateFormat.yMMMd(Localizations.localeOf(context).toString())
+          .format(route.computedAt.toLocal())
+    : null;
+
+/// The honesty label of an old [route]: when it was calculated (T4).
+String routeComputedOn(BuildContext context, Route route) {
+  final l10n = AppLocalizations.of(context);
+  return switch (_routeDate(context, route)) {
+    final date? => l10n.legRouteComputedOn(date),
+    null => l10n.legRouteComputedUnknown,
+  };
+}
+
+/// Which service calculated [route], and when (T4).
+String routeSource(BuildContext context, Route route) {
+  final l10n = AppLocalizations.of(context);
+  return switch (_routeDate(context, route)) {
+    final date? => l10n.legRouteSource(l10n.routingServiceName, date),
+    null => l10n.legRouteSourceUndated(l10n.routingServiceName),
+  };
+}
 
 /// What the honesty label of the duration of [leg] says, if it needs one
 /// (T4).
@@ -300,7 +321,7 @@ class LegRow extends StatelessWidget {
                 : l10n.legRouteToRecalculate,
           ),
         if (calculated && route != null && route.isOldAt(DateTime.now()))
-          HonestyLabel(l10n.legRouteComputedOn(routeDate(context, route))),
+          HonestyLabel(routeComputedOn(context, route)),
       ],
     ];
     final warnings = calculated && route != null

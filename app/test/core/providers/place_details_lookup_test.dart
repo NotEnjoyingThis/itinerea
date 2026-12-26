@@ -141,6 +141,19 @@ void main() {
     expect(transport.requests, hasLength(1));
   });
 
+  test('a clock a few minutes ahead is not a wrong one', () async {
+    await load();
+    clock = clock.subtract(const Duration(minutes: 5));
+    expect(lookup.canRefresh(await load()), isFalse);
+    expect(lookup.isOld(await load()), isFalse);
+    expect(transport.requests, hasLength(1));
+
+    clock = clock.subtract(const Duration(minutes: 1));
+    expect(lookup.isOld((await lookup.cached(uffizi))!), isTrue);
+    await load(refresh: true);
+    expect(transport.requests, hasLength(2));
+  });
+
   test('details kept with the mark "not saved" of a version before are read '
       'as the others', () async {
     final before = clock.subtract(const Duration(days: 2));

@@ -9,21 +9,23 @@ import 'package:intl/intl.dart';
 import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
 import '../../core/net/http_transport.dart';
+import '../../core/providers/place_details_lookup.dart';
 import '../../core/providers/service_providers.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../trips/trip_providers.dart';
 
-/// Where [details] come from and when they were downloaded; if [old], also
-/// that they may have changed since (PRD T4).
+/// Where [details] come from and when they were downloaded, if known; when
+/// old, also that they may have changed since (PRD T4).
 String placeDetailsSource(
   BuildContext context,
-  PlaceDetails details, {
-  required bool old,
-}) {
+  PlaceDetails details,
+  PlaceDetailsLookup lookup,
+) {
   final l10n = AppLocalizations.of(context);
+  if (!lookup.knowsDateOf(details)) return l10n.placeDetailsUpdatedUnknown;
   final date = DateFormat.yMMMd(Localizations.localeOf(context).toString())
       .format(details.fetchedAt.toLocal());
-  return old
+  return lookup.isOld(details)
       ? l10n.placeDetailsUpdatedOld(date)
       : l10n.placeDetailsUpdated(date);
 }
@@ -37,8 +39,8 @@ String placeDetailsFailure(AppLocalizations l10n, ServiceFailureKind failure) =>
     };
 
 /// Gets the opening hours and contacts of the place [osmId], from the cache
-/// or from the service, and puts them into the stop at [slotId] (F1.2).
-/// With [refresh] the user asked to download them again.
+/// or from the service, and puts them into the stop [stopId] (F1.2), into no
+/// other one at the same place. With [refresh] the user asked to download them again.
 ///
 /// Takes the container rather than a widget: the answer may arrive after
 /// the screen that asked is gone. Throws a ServiceFailure when the service
@@ -46,7 +48,7 @@ String placeDetailsFailure(AppLocalizations l10n, ServiceFailureKind failure) =>
 /// this again saves it, without asking the service.
 Future<void> fillPlaceDetails(
   ProviderContainer container, {
-  required EntityId slotId,
+  required EntityId stopId,
   required String osmId,
   required String language,
   bool refresh = false,
@@ -60,7 +62,7 @@ Future<void> fillPlaceDetails(
   try {
     final stops = await container.read(stopRepositoryProvider.future);
     final changed = await stops.applyPlaceDetails(
-      slotId,
+      stopId,
       osmId: osmId,
       details: details,
     );
@@ -76,13 +78,13 @@ Future<void> fillPlaceDetails(
 /// here: the details of the stop offer to download or save them.
 void fillPlaceDetailsLater(
   ProviderContainer container, {
-  required EntityId slotId,
+  required EntityId stopId,
   required String osmId,
   required String language,
 }) => unawaited(
   fillPlaceDetails(
     container,
-    slotId: slotId,
+    stopId: stopId,
     osmId: osmId,
     language: language,
   ).catchError((Object _) {}, test: (error) => error is Exception),

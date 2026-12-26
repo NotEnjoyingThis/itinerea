@@ -52,6 +52,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | Prima del 9 | **Bug:** con lo stesso luogo in due tappe, aggiornando gli orari da una l'altra teneva quelli vecchi con la data di oggi. Ora ogni tappa ha la data dei suoi (F1.2) | **Corretto** il 25/12/2026 |
 | Prima del 9 | **Altri tre bug:** un sito oltre 500 caratteri si tagliava quando lo si modificava; dopo la ricerca di una destinazione le frecce della tastiera agivano sulla pagina coperta; una tratta poteva dire "0 m di sterrato" ([`DECISIONS.md`](DECISIONS.md), 25/12/2026) | **Corretti** il 25/12/2026 |
 | Prima del 9 | **Due correzioni:** un campo in errore con il puntatore sopra non si leggeva, nel tema scuro e ancora meno in quello chiaro; il test instabile delle tile ([`DECISIONS.md`](DECISIONS.md), 26/12/2026) | **Corretti** il 26/12/2026 |
+| Prima del 9 | **Altri due bug:** una data salvata con l'orologio sbagliato si mostrava come vera, per esempio "aggiornati il 30 gen 2028"; un campo svuotato di una tappa si riempiva da solo aggiungendo un'alternativa con lo stesso luogo ([`DECISIONS.md`](DECISIONS.md), 26/12/2026) | **Corretti** il 26/12/2026 |
 | 9 | Chiusura di M4 | Da fare |
 
 **Che cosa comprende il passo 9:**
@@ -62,6 +63,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 - prova a mano dell'utente su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri e le 3 prove rimaste di "Apri nel navigatore" (stesso elenco, con le istruzioni per installare l'app sul telefono senza perdere i viaggi);
 - nella stessa prova su Windows, **un campo in errore con il mouse, nel tema chiaro e in quello scuro:** nel dettaglio di una tappa scrivere `http://` come sito e premere Invio. Bordo, etichetta, icona e testo dell'errore si devono leggere con il puntatore fuori e sopra il campo, e con il cursore dentro;
 - **"App chiusa mentre scrivi", da provare su Windows e Android:** se il testo si perde davvero è un bug, da correggere prima di chiudere M4 (stesso elenco);
+- da decidere: le tile salvate con una data nel futuro (stesso elenco);
 - i dettagli rimasti aperti dal passo 7: il testo su OpenStreetMap e due casi senza test (stesso elenco);
 - da decidere se farlo qui o in M5: la mappa di un viaggio senza tappe che si apre sulla prima destinazione (stesso elenco);
 - documenti: PRD, ROADMAP, README e DECISIONS.

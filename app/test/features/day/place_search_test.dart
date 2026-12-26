@@ -564,7 +564,7 @@ void main() {
       if (details != null) {
         for (final stop in await repository.stopsOfDay(trip.day.id)) {
           await repository.applyPlaceDetails(
-            stop.slotId,
+            stop.stopId,
             osmId: uffizi.osmId!,
             details: details,
           );
@@ -984,7 +984,7 @@ void main() {
       expect(message, findsOneWidget);
 
       await (await stops()).applyPlaceDetails(
-        stop.slotId,
+        stop.stopId,
         osmId: uffizi.osmId!,
         details: PlaceDetails(fetchedAt: now, openingHours: _hours),
       );
@@ -1093,7 +1093,7 @@ void main() {
       await repairDisk(database);
 
       await (await stops()).applyPlaceDetails(
-        stop.slotId,
+        stop.stopId,
         osmId: uffizi.osmId!,
         details: today,
       );
@@ -1127,6 +1127,88 @@ void main() {
       );
       expect(field(tester, 'stopOpeningHours'), isEmpty);
       expect(button(), 'placeDetailsFill');
+    });
+
+    /// Adds from the details open an alternative at the Uffizi, and closes
+    /// the list of the plans.
+    Future<void> addPlanAtUffizi(WidgetTester tester) async {
+      await tapKey(tester, 'stopPlans');
+      await tapKey(tester, 'addPlan');
+      await type(tester, 'Uffizi');
+      await tapKey(tester, 'placeSuggestion-0');
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.byKey(const Key('plan-b')))).pop();
+      await tester.pumpAndSettle();
+    }
+
+    // A bug: the field was filled again without a word.
+    testWidgets('a field cleared stays so when an alternative at the same '
+        'place is added, and can still be filled', (tester) async {
+      final today = PlaceDetails(
+        fetchedAt: now,
+        openingHours: _hours,
+        phone: '+39 055 294883',
+      );
+      await download(today);
+      final trip = await tripWith(today);
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+      await write(tester, 'stopPhone', '');
+
+      await addPlanAtUffizi(tester);
+
+      final slot = (await stored(trip.day)).slotId;
+      final plans = await (await stops()).plansOf(slot);
+      expect(plans.first.place!.phone, isNull);
+      expect(plans.last.place!.phone, '+39 055 294883');
+      expect(field(tester, 'stopPhone'), isEmpty);
+      expect(button(), 'placeDetailsFill');
+
+      await tapKey(tester, 'placeDetailsFill');
+      expect(field(tester, 'stopPhone'), '+39 055 294883');
+      expect((await stored(trip.day)).place!.phone, '+39 055 294883');
+    });
+
+    testWidgets('an alternative at the same place does not change the other, '
+        'which offers what it brought', (tester) async {
+      final trip = await tripWith(before);
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+
+      await addPlanAtUffizi(tester);
+
+      final slot = (await stored(trip.day)).slotId;
+      final plans = await (await stops()).plansOf(slot);
+      expect(plans.last.place!.openingHours, _hours);
+      expect(plans.first.place!.openingHours, before.openingHours);
+      expect(field(tester, 'stopOpeningHours'), before.openingHours);
+      expectUpdatedOn(tester, before.fetchedAt);
+      expect(button(), 'placeDetailsSave');
+    });
+
+    // A bug: "updated on Jan 30, 2028".
+    testWidgets('saved by a clock that was wrong, they have no known date and '
+        'are updated with the right one', (tester) async {
+      final wrong = PlaceDetails(
+        fetchedAt: now.add(const Duration(days: 400)),
+        openingHours: 'Mo-Fr 09:00-17:00',
+      );
+      await download(wrong);
+      final trip = await tripWith(wrong);
+      await openTrip(tester, trip.trip, cache: cache);
+      await openDetails(tester, 'Uffizi');
+      expect(
+        tester.widget<Text>(date).data,
+        'From OpenStreetMap, update date unknown: they may have changed',
+      );
+      expect(button(), 'placeDetailsRefresh');
+
+      await tapKey(tester, 'placeDetailsRefresh');
+
+      expect(field(tester, 'stopOpeningHours'), _hours);
+      expectUpdatedOn(tester, now);
+      expect(button(), isNull);
+      expect(lookups(), 1);
     });
 
     testWidgets('a field cleared today is filled again offline, the others '

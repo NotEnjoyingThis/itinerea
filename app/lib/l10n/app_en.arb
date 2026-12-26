@@ -886,6 +886,10 @@
       }
     }
   },
+  "placeDetailsUpdatedUnknown": "From OpenStreetMap, update date unknown: they may have changed",
+  "@placeDetailsUpdatedUnknown": {
+    "description": "Like placeDetailsUpdatedOld, when nobody knows when the opening hours and contacts were downloaded: the clock of the device was wrong."
+  },
   "placeDetailsRefresh": "Update from OpenStreetMap",
   "@placeDetailsRefresh": {
     "description": "Button: downloads again the opening hours and contacts of the place of a stop. What the user wrote is kept."
@@ -1549,6 +1553,10 @@
       }
     }
   },
+  "legRouteComputedUnknown": "Calculation date unknown",
+  "@legRouteComputedUnknown": {
+    "description": "Like legRouteComputedOn, when nobody knows when the route was calculated: the clock of the device was wrong."
+  },
   "legRouteUnpaved": "{distance} unpaved",
   "@legRouteUnpaved": {
     "description": "Warning: how much of the route of a leg is on unpaved roads.",
@@ -1650,6 +1658,16 @@
       "duration": {
         "type": "String",
         "example": "1 h 11 min"
+      }
+    }
+  },
+  "legRouteSourceUndated": "Estimate by {service}, calculation date unknown",
+  "@legRouteSourceUndated": {
+    "description": "Like legRouteSource, when nobody knows when the route was calculated: the clock of the device was wrong.",
+    "placeholders": {
+      "service": {
+        "type": "String",
+        "example": "Valhalla (FOSSGIS)"
       }
     }
   },

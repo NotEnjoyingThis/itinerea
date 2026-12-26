@@ -321,6 +321,43 @@ void main() {
     expect((await storedLegs()).single.route?.durationMin, 13);
   });
 
+  // A bug: "calculated on Jan 30, 2028", and no way to calculate it again.
+  testWidgets('a route dated in the future (a clock that was wrong) says that '
+      'its date is unknown, and can be calculated again', (tester) async {
+    final [a, b] = await createDay([_uffizi, _duomo]);
+    final leg = (await storedLegs()).single;
+    await (await legs()).saveRoute(
+      tripId: trip,
+      dayId: day,
+      leg: leg,
+      route: leg.routeOf(
+        const RouteCalculation(geometry: '', durationMin: 14, distanceM: 1100),
+        mode: LegMode.walk,
+        provider: 'valhalla-fossgis',
+        now: DateTime.now().add(const Duration(days: 400)),
+      ),
+    );
+    await openDay(tester);
+    expect(find.text('Calculation date unknown'), findsOneWidget);
+    expect(find.textContaining('Calculated on'), findsNothing);
+
+    await tapKey(tester, legKey(a, b));
+    String source() =>
+        tester.widget<Text>(find.byKey(const Key('legRouteSource'))).data!;
+    expect(
+      source(),
+      'Estimate by Valhalla (FOSSGIS), calculation date unknown',
+    );
+    await tester.tap(find.byKey(const Key('legRouteRecalculate')));
+    await tester.pump();
+    routing.answer(13);
+    await settle(tester);
+
+    expect(find.text('Calculation date unknown'), findsNothing);
+    expect(source(), contains(', calculated on '));
+    expect((await storedLegs()).single.route?.durationMin, 13);
+  });
+
   testWidgets('a route for another means is to be calculated again, and does '
       'not count meanwhile', (tester) async {
     await createDay([_uffizi, _duomo]);

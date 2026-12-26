@@ -67,6 +67,19 @@ void main() {
     expect(waits, isEmpty);
   });
 
+  // A bug: the next request waited until the date of the wrong clock.
+  test('a clock put right while the app is open does not stop the next '
+      'ones', () async {
+    final queue = throttle(const Duration(seconds: 1));
+    clock = DateTime.utc(2028, 1, 30);
+    await queue.run(() async {});
+    clock = DateTime.utc(2026, 12, 26);
+
+    await queue.run(() async {});
+
+    expect(waits, [const Duration(seconds: 1)]);
+  });
+
   test('a failed request does not stop the next ones', () async {
     final queue = throttle(const Duration(seconds: 1));
 

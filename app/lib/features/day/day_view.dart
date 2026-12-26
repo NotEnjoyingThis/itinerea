@@ -162,9 +162,11 @@ class DayViewState extends ConsumerState<DayView> {
     ValueChanged<EntityId>? onAdded,
   }) async {
     final language = Localizations.localeOf(context).languageCode;
+    final stopId = EntityId.generate();
     final slotId = await (await _stops).addStop(
       tripId: widget.tripId,
       dayId: to,
+      stopId: stopId,
       name: stop.name,
       place: stop.place,
     );
@@ -173,7 +175,7 @@ class DayViewState extends ConsumerState<DayView> {
     if (stop.place?.osmId case final String osmId) {
       fillPlaceDetailsLater(
         _container,
-        slotId: slotId,
+        stopId: stopId,
         osmId: osmId,
         language: language,
       );

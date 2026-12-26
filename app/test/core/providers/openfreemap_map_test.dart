@@ -123,6 +123,27 @@ void main() {
       expect(transport.requests, hasLength(4));
     });
 
+    // A bug: a copy dated in 2028 was not read again until then.
+    test('dated in the future (a clock that was wrong): read again, but still '
+        'used offline', () async {
+      final right = now;
+      now = DateTime.utc(2028, 1, 30);
+      await openMap().style(dark: false);
+      transport.requests.clear();
+      now = right;
+      final handler = transport.handler;
+      transport.goOffline();
+      expect((await openMap().style(dark: false)).sprites, isNotNull);
+      transport
+        ..requests.clear()
+        ..handler = handler;
+
+      await openMap().style(dark: false);
+      expect(transport.requests, hasLength(4));
+      await openMap().style(dark: false);
+      expect(transport.requests, hasLength(4), reason: 'with the right date');
+    });
+
     test('offline days later: the copy kept, and the map knows it is '
         'offline', () async {
       await openMap().style(dark: false);
@@ -259,6 +280,18 @@ void main() {
       ]);
     });
 
+    test('404 from a TileJSON dated in the future: read again too', () async {
+      now = now.subtract(const Duration(days: 400));
+      tiles = (_) => const TransportResponse(404, '');
+
+      await provider.provide(florence);
+
+      expect(
+        transport.requests.where((uri) => uri.path == '/planet'),
+        hasLength(1),
+      );
+    });
+
     test('many missing tiles read the TileJSON once', () async {
       now = now.add(const Duration(hours: 2));
       tiles = (_) => const TransportResponse(404, '');
@@ -308,6 +341,21 @@ void main() {
         expect(transport.requests, hasLength(2));
       });
     }
+
+    test(
+      'a clock put right during the pause does not make it longer',
+      () async {
+        tiles = (_) => const TransportResponse(503, '');
+        await expectLater(
+          provider.provide(florence),
+          throwsA(isA<ProviderException>()),
+        );
+        tiles = (_) => TransportResponse.bytes(200, ofmTile);
+        now = now.subtract(const Duration(days: 400));
+
+        expect(await provider.provide(florence), ofmTile);
+      },
+    );
 
     test('offline: the map knows it until an answer arrives', () async {
       transport.goOffline();

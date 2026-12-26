@@ -890,6 +890,11 @@ void main() {
 
       expect(route.isOldAt(DateTime.utc(2027, 6, 15, 10)), isFalse);
       expect(route.isOldAt(DateTime.utc(2027, 6, 15, 10, 1)), isTrue);
+      // Dated in the future, nobody knows how old it is; a few minutes ahead
+      // are only another clock.
+      final at = route.computedAt;
+      expect(route.isOldAt(at.subtract(const Duration(minutes: 5))), isFalse);
+      expect(route.isOldAt(at.subtract(const Duration(minutes: 6))), isTrue);
     });
   });
 

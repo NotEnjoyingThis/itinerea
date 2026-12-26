@@ -158,7 +158,7 @@ class StopDetailPanel extends ConsumerWidget {
       if (place.osmId case final String osmId) {
         fillPlaceDetailsLater(
           container,
-          slotId: slotId,
+          stopId: stop.stopId,
           osmId: osmId,
           language: language,
         );
@@ -615,7 +615,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
       _elsewhere = false;
     } else if (old.place.details?.fetchedAt !=
         widget.place.details?.fetchedAt) {
-      // They came after all, for example with another plan at the same place.
+      // They came after all, for example from another device.
       _notSaved = false;
       _failure = null;
     }
@@ -642,7 +642,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
     try {
       await fillPlaceDetails(
         container,
-        slotId: widget.stop.slotId,
+        stopId: widget.stop.stopId,
         osmId: osmId,
         language: language,
         refresh: download,
@@ -672,7 +672,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
             !lookup.isOld(cached) &&
             (own == null ||
                 cached.fetchedAt.isAfter(own.fetchedAt) ||
-                own.fetchedAt.isAfter(DateTime.now()))
+                !lookup.knowsDateOf(own))
         ? cached
         : null;
     _elsewhere = newer != null && !newer.areOf(widget.place.coordinates);
@@ -748,7 +748,7 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
             !(values.any((pair) => pair.$1 != null && pair.$1 == pair.$2) ||
                 values.every((pair) => pair.$1 == pair.$2))
         ? null
-        : placeDetailsSource(context, own, old: lookup.isOld(own));
+        : placeDetailsSource(context, own, lookup);
     final message = switch (_failure) {
       final failure? => placeDetailsFailure(l10n, failure),
       null => _elsewhere ? l10n.placeDetailsElsewhere : null,

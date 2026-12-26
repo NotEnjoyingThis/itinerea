@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import '../time/saved_dates.dart';
 import 'ids.dart';
 import 'json_object.dart';
 import 'place.dart';
@@ -432,8 +433,16 @@ class Route {
   /// roads change slowly, and a trip is often planned months ahead.
   static const Duration oldAfter = Duration(days: 180);
 
-  /// True if the route was calculated more than [oldAfter] before [now].
-  bool isOldAt(DateTime now) => now.difference(computedAt) > oldAfter;
+  /// True if the route was calculated more than [oldAfter] before [now], or
+  /// nobody knows when ([isDatedAt]).
+  bool isOldAt(DateTime now) => switch (ageOf(computedAt, now: now)) {
+    final age? => age > oldAfter,
+    null => true,
+  };
+
+  /// False if [computedAt] is after [now]: a clock was wrong, and the date
+  /// must not be shown (T4).
+  bool isDatedAt(DateTime now) => ageOf(computedAt, now: now) != null;
 
   /// True if a curvy route was asked for but none was found: the route is
   /// the fastest one (F1.5).

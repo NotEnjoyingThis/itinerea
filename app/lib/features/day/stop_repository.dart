@@ -11,6 +11,7 @@ import '../../core/models/stop.dart';
 import '../../core/models/time.dart';
 import '../../core/models/web_address.dart';
 import '../../core/sync/fractional_index.dart';
+import '../../core/time/saved_dates.dart';
 import 'saved_plans.dart';
 
 /// A stop as the day screen shows it: the position in the day together with
@@ -132,7 +133,8 @@ class StopRepository {
     return stops;
   }
 
-  /// Adds a stop to a day and returns the identifier of its position.
+  /// Adds a stop to a day and returns the identifier of its position; the
+  /// stop itself gets [stopId], if given.
   ///
   /// Without [place] it is a free stop, with only a name. The stop goes at
   /// the end of the day, or at position [index] (from 0) if given.
@@ -142,6 +144,7 @@ class StopRepository {
     required EntityId tripId,
     required EntityId dayId,
     required String name,
+    EntityId? stopId,
     PlaceSnapshot? place,
     StopKind? kind,
     int durationMin = defaultDurationMin,
@@ -167,7 +170,7 @@ class StopRepository {
       );
       await _store.create(
         entity: EntityKinds.stop,
-        id: EntityId.generate(),
+        id: stopId ?? EntityId.generate(),
         tripId: tripId,
         fields: _newStop(
           slotId: slotId,
@@ -195,14 +198,15 @@ class StopRepository {
   }
 
   /// Adds an alternative to the position [slotId], with the first free
-  /// letter, and returns that letter. The plan in use does not change
-  /// (F1.6).
+  /// letter, and returns that letter; its stop gets [stopId], if given. The
+  /// plan in use does not change (F1.6).
   ///
   /// Throws a [StateError] if the position already has 4 plans.
   Future<Plan> addPlan({
     required EntityId tripId,
     required EntityId slotId,
     required String name,
+    EntityId? stopId,
     PlaceSnapshot? place,
     DateTime? now,
   }) {
@@ -214,7 +218,7 @@ class StopRepository {
           (throw StateError('A stop has at most ${Plan.values.length} plans'));
       await _store.create(
         entity: EntityKinds.stop,
-        id: EntityId.generate(),
+        id: stopId ?? EntityId.generate(),
         tripId: tripId,
         fields: _newStop(
           slotId: slotId,
@@ -289,35 +293,33 @@ class StopRepository {
   }
 
   /// Puts the opening hours and contacts downloaded for the place [osmId]
-  /// into the stops at [slotId] that are at that place, keeping what the
-  /// user wrote (see [PlaceDetails.applyTo]). A stop deleted, or moved to
-  /// another place, in the meantime is left as it is; so is one that has
-  /// newer details, unless they are dated after [now] (a clock that was
-  /// wrong).
+  /// into the stop [stopId], keeping what the user wrote (see
+  /// [PlaceDetails.applyTo]). A stop deleted, or moved to another place, in
+  /// the meantime is left as it is. So is one that has these details already,
+  /// where a field may have been cleared since, or newer ones, unless they
+  /// are dated after [now] (a clock that was wrong).
   ///
-  /// Returns true if a stop changed, also only in the date of its details.
+  /// Returns true if the stop changed, also only in the date of its details.
   Future<bool> applyPlaceDetails(
-    EntityId slotId, {
+    EntityId stopId, {
     required String osmId,
     required PlaceDetails details,
     DateTime? now,
   }) => _store.atomically(() async {
-    var changed = false;
-    for (final stop in await _store.list(EntityKinds.stop, parentId: slotId)) {
-      final place = _placeIn(stop);
-      if (place == null || place.osmId != osmId) continue;
-      final own = place.details?.fetchedAt;
-      if (own != null &&
-          own.isAfter(details.fetchedAt) &&
-          !own.isAfter(now ?? DateTime.now())) {
-        continue;
-      }
-      final updated = details.applyTo(place).toJson();
-      if (jsonEncode(updated) == jsonEncode(place.toJson())) continue;
-      await _store.set(stop.id, {'place': updated});
-      changed = true;
+    final stop = await _store.read(stopId);
+    if (stop == null || stop.isDeleted) return false;
+    final place = _placeIn(stop);
+    if (place == null || place.osmId != osmId) return false;
+    final own = place.details?.fetchedAt;
+    if (own != null &&
+        !details.fetchedAt.isAfter(own) &&
+        ageOf(own, now: now ?? DateTime.now()) != null) {
+      return false;
     }
-    return changed;
+    final updated = details.applyTo(place).toJson();
+    if (jsonEncode(updated) == jsonEncode(place.toJson())) return false;
+    await _store.set(stopId, {'place': updated});
+    return true;
   });
 
   /// Puts back into the empty fields of the place of a stop what
