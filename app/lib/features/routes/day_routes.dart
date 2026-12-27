@@ -96,8 +96,8 @@ class DayRoutes extends Notifier<DayRoutesState> {
 
   /// The legs whose route the user asked for: they go first, with a route
   /// that fits or one edited by hand too. They wait here until they have an
-  /// answer, whatever changes in them meanwhile, or until the user saves a
-  /// route ([leaveToUser]).
+  /// answer, whatever changes in them meanwhile, or until the user saves or
+  /// keeps a route ([leaveToUser]).
   final Set<_AskedLeg> _asked = {};
 
   bool _running = false;
@@ -150,12 +150,13 @@ class DayRoutes extends Notifier<DayRoutesState> {
   static _AskedLeg _keyOf(DayLeg leg) =>
       (from: leg.from.slotId, to: leg.to.slotId, legId: leg.legId);
 
-  /// Leaves the route of [leg] to the user, who is saving one (S07): an
-  /// earlier failure no longer counts, and "Recalculate" does not replace it,
+  /// Leaves the route of [leg] to the user, who is saving one (S07) or keeps
+  /// the one edited by hand with another plan of a stop (F1.6): an earlier
+  /// failure no longer counts, and "Recalculate" does not replace it,
   /// neither with an answer still to come nor by asking again. The other
   /// plans of the leg keep theirs.
   ///
-  /// Returns what takes it back, if that route could not be saved.
+  /// Returns what takes it back, if that could not be saved.
   void Function() leaveToUser(DayLeg leg) {
     bool ofLeg(RouteRequest request) =>
         request.fromSlotId == leg.from.slotId &&
@@ -267,7 +268,7 @@ class DayRoutes extends Notifier<DayRoutesState> {
           now: DateTime.now(),
           profile: request.profile,
         ),
-        // Not one the user saved meanwhile ([leaveToUser]).
+        // Not one the user saved or kept meanwhile ([leaveToUser]).
         replaceEdited: _asked.contains(key),
       );
       if (_closed) return;
@@ -295,8 +296,13 @@ class DayRoutes extends Notifier<DayRoutesState> {
       // The route could not be saved: as a failed service, "Retry".
       failure = LegRouteStatus.failed;
     }
-    _asked.remove(key);
     if (_closed || !_tried.contains(request)) return;
+    // The error answers the user too, unless the leg changed meanwhile: then
+    // it is on its way to another route.
+    final waiting = _waiting();
+    if (waiting != null && !waiting.any((one) => _keyOf(one.$1) == key)) {
+      _asked.remove(key);
+    }
     state = DayRoutesState(
       statuses: {...state.statuses, request: failure},
       stoppedBy: state.stoppedBy,

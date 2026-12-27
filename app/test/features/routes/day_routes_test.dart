@@ -299,6 +299,7 @@ void main() {
         expect(routing.calls, hasLength(1));
 
         await change();
+        expect(routing.calls, hasLength(1));
         routes().retry();
         await pumpEventQueue();
         expect(routing.calls, hasLength(2));
@@ -309,6 +310,35 @@ void main() {
         expect(leg.alternatives.single.route?.durationMin, 50);
       });
     }
+
+    test('an error that comes after a route is saved in another plan is seen '
+        'in its own', () async {
+      await createDay([_uffizi, _duomo]);
+      await addPlan(LegMode.walk, minutes: 40);
+      final first = (await storedLegs()).single;
+      await (await legs()).saveRoute(
+        tripId: trip,
+        dayId: day,
+        leg: first,
+        route: edited(first, 30),
+      );
+      await open();
+      routes().recalculate((await storedLegs()).single, LegMode.walk);
+      await pumpEventQueue();
+      await change();
+      routes().leaveToUser((await storedLegs()).single);
+      const failure = RouteFailure(RouteFailureKind.noRoute);
+      routing.fail(failure);
+      await pumpEventQueue();
+      expect(state().statuses, isEmpty);
+
+      await change();
+      expect(routing.calls, hasLength(2));
+      routing.fail(failure);
+      await pumpEventQueue();
+      expect(await statusOf(0), LegRouteStatus.noRoute);
+      expect(routing.calls, hasLength(2));
+    });
   });
 
   group('"Recalculate" of a route edited by hand, while it waits,', () {
@@ -400,6 +430,19 @@ void main() {
       await pumpEventQueue();
       expect((await storedLegs()).single.route?.durationMin, 5);
       expect(routing.calls, hasLength(2));
+    });
+
+    // A bug: the error of the old means, seen nowhere, took it away.
+    test('follows the means chosen before an error of the old one', () async {
+      await recalculate();
+      await chooseBike();
+      routing.fail(const RouteFailure(RouteFailureKind.noRoute));
+      await pumpEventQueue();
+      expect(routing.calls, hasLength(2));
+      expect(routing.calls.last.mode, LegMode.bike);
+      routing.answer(5);
+      await pumpEventQueue();
+      expect((await storedLegs()).single.route?.durationMin, 5);
     });
 
     test('follows a stop put in another place meanwhile', () async {

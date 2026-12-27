@@ -8,6 +8,7 @@ import '../../core/models/ids.dart';
 import '../../core/models/stop.dart';
 import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../routes/day_routes.dart';
 import '../trips/trip_providers.dart';
 import 'add_stop_sheet.dart';
 import 'leg_repository.dart';
@@ -145,7 +146,14 @@ class PlansSheet extends ConsumerWidget {
       navigator.pop();
       // What is written in the details is of the plan in use until now.
       if (!await messages.leave(navigator.context, of: slotId)) return;
-      await messages.attempt(() async {
+      // Kept: a "Recalculate" asked before no longer replaces it.
+      final routes = dayRoutesProvider((tripId: tripId, dayId: dayId));
+      final takeBack = [
+        if (!calculateAgain && container.read(routes.exists))
+          for (final leg in edited)
+            container.read(routes.notifier).leaveToUser(leg),
+      ];
+      final changed = await messages.attempt(() async {
         final store = await container.read(entityStoreProvider.future);
         final legs = await container.read(legRepositoryProvider.future);
         final saved = await stops();
@@ -159,6 +167,11 @@ class PlansSheet extends ConsumerWidget {
           }
         });
       });
+      if (!changed) {
+        for (final one in takeBack) {
+          one();
+        }
+      }
       refresh();
     }
 
