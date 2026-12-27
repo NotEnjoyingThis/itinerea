@@ -25,6 +25,7 @@ import 'package:itinerea/core/net/throttle.dart';
 import 'package:itinerea/core/providers/nominatim_details.dart';
 import 'package:itinerea/core/providers/place_details_lookup.dart';
 import 'package:itinerea/core/providers/service_providers.dart';
+import 'package:itinerea/core/widgets/messages.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
@@ -88,9 +89,12 @@ void main() {
     Locale locale = const Locale('en'),
     CacheDatabase? cache,
     List<Override> overrides = const [],
+    Size size = const Size(390, 844),
+    double textScale = 1,
   }) async {
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.view.reset);
     await pumpItinerea(
       tester,
@@ -328,6 +332,159 @@ void main() {
       expect(transport.requests.single.queryParameters['lang'], 'default');
       expect(find.text('Aggiungi solo il nome'), findsOneWidget);
       expect(find.text('Luogo o nome'), findsOneWidget);
+    });
+  });
+
+  group('the sheet that adds a stop, whatever the room', () {
+    /// Opens or closes a keyboard [height] high, as Android does: a step at a
+    /// time.
+    Future<void> keyboard(WidgetTester tester, double height) async {
+      final from = tester.view.viewInsets.bottom;
+      for (final part in [0.3, 0.6, 1.0]) {
+        tester.view.viewInsets = FakeViewPadding(
+          bottom: from + (height - from) * part,
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    bool writing(WidgetTester tester) => tester
+        .state<EditableTextState>(find.byType(EditableText))
+        .widget
+        .focusNode
+        .hasFocus;
+
+    /// Brings [key] in sight, above the keyboard.
+    Future<void> reach(WidgetTester tester, String key) async {
+      await tester.ensureVisible(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key(key)).hitTestable(), findsOneWidget, reason: key);
+      expect(
+        tester.getCenter(find.byKey(Key(key))).dy,
+        lessThan(
+          tester.view.physicalSize.height - tester.view.viewInsets.bottom,
+        ),
+        reason: key,
+      );
+    }
+
+    // A bug: what did not fit was out of the screen or under the keyboard.
+    for (final (where, size, height, scale) in [
+      ('a phone on its side, text at 200%', const Size(740, 360), 0.0, 2.0),
+      ('a phone on its side, keyboard', const Size(740, 360), 230.0, 1.0),
+      (
+        'a phone on its side, keyboard, text at 200%',
+        const Size(740, 360),
+        230.0,
+        2.0,
+      ),
+      (
+        'a small phone, keyboard, text at 200%',
+        const Size(320, 640),
+        260.0,
+        2.0,
+      ),
+    ]) {
+      testWidgets('$where: places found and "Add only the name" are reached, '
+          'and the field keeps text and cursor', (tester) async {
+        final trip = await createTrip();
+        await openTrip(tester, trip.trip, size: size, textScale: scale);
+        await tapKey(tester, 'addStop');
+        expect(tester.takeException(), isNull);
+        await keyboard(tester, height);
+        expect(writing(tester), isTrue);
+
+        await type(tester, 'Uffizi');
+        expect(tester.takeException(), isNull);
+        await reach(tester, 'placeSuggestion-0');
+        await reach(tester, 'newStopAdd');
+        // The same field: another one would close the keyboard and open it
+        // again.
+        final field = tester.state(find.byType(EditableText));
+        for (final now in [0.0, height]) {
+          await keyboard(tester, now);
+          expect(tester.state(find.byType(EditableText)), same(field));
+        }
+        expect(writing(tester), isTrue);
+        expect(find.widgetWithText(TextField, 'Uffizi'), findsOneWidget);
+
+        await reach(tester, 'newStopAdd');
+        await tester.tap(find.byKey(const Key('newStopAdd')));
+        await tester.pumpAndSettle();
+        expect((await stored(trip.day)).name, 'Uffizi');
+      });
+    }
+
+    testWidgets('what was not saved is said at the top, also on a phone on '
+        'its side with the keyboard', (tester) async {
+      final trip = await createTrip();
+      await openTrip(tester, trip.trip, size: const Size(740, 360));
+      await tapKey(tester, 'addStop');
+      await keyboard(tester, 230);
+      await type(tester, 'Uffizi');
+      await breakDisk(database);
+      await reach(tester, 'newStopAdd');
+      await tester.tap(find.byKey(const Key('newStopAdd')));
+      await tester.pumpAndSettle();
+
+      final retry = find.descendant(
+        of: find.byType(NotSaved),
+        matching: find.text('Try again'),
+      );
+      expect(retry.hitTestable(), findsOneWidget);
+      expect(tester.getRect(retry).bottom, lessThanOrEqualTo(360 - 230));
+      await repairDisk(database);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect((await stored(trip.day)).name, 'Uffizi');
+    });
+
+    testWidgets('with room, "Add only the name" stays in sight under the '
+        'places found, and so does the field', (tester) async {
+      transport = FakeTransport(
+        osmServices(
+          search: {
+            ...photonUffizi,
+            'features': [
+              for (var i = 0; i < 6; i++)
+                for (final place in photonUffizi['features']! as List<Object?>)
+                  {
+                    ...place! as Map<String, Object?>,
+                    'properties': {
+                      ...(place as Map)['properties'] as Map<String, Object?>,
+                      'osm_id': i + 1,
+                      'name': 'Uffizi $i',
+                    },
+                  },
+            ],
+          },
+        ),
+      );
+      final trip = await createTrip();
+      await openTrip(tester, trip.trip);
+      await tapKey(tester, 'addFirstStop');
+      await keyboard(tester, 320);
+      await type(tester, 'Uffizi');
+      expect(find.byKey(const Key('placeSuggestion-5')), findsOneWidget);
+      final add = find.byKey(const Key('newStopAdd'));
+      expect(add.hitTestable(), findsOneWidget);
+      final field = tester.getTopLeft(find.byType(EditableText));
+      expect(field.dy, greaterThan(0));
+
+      // Only the places move.
+      await tester.drag(
+        find.byKey(const Key('placeSuggestion-1')),
+        const Offset(0, -400),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byType(EditableText)), field);
+      expect(add.hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const Key('placeSuggestion-5')).hitTestable(),
+        findsOneWidget,
+      );
     });
   });
 

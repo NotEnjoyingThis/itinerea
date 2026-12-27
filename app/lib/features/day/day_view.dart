@@ -336,8 +336,8 @@ class DayViewState extends ConsumerState<DayView> {
       context: context,
       useSafeArea: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             ListTile(
               title: Text(
@@ -378,8 +378,8 @@ class DayViewState extends ConsumerState<DayView> {
         context: context,
         useSafeArea: true,
         builder: (context) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          child: ListView(
+            shrinkWrap: true,
             children: [
               ListTile(
                 title: Text(

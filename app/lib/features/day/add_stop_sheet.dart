@@ -247,9 +247,12 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
   bool _tried = false;
   bool _saving = false;
   // Says that what the user chose was not saved, and tries again: at the top
-  // of the places found.
+  // of what scrolls.
   Widget? _notSaved;
   final _list = ScrollController();
+  // The field keeps the cursor, and so the keyboard, when the keyboard
+  // changes the layout of the sheet.
+  final _field = GlobalKey();
 
   @override
   void initState() {
@@ -363,25 +366,32 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final query = _text.text.trim();
-    return Padding(
-      // Stay above the keyboard.
-      padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
-        16 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            widget.title ??
-                (widget.name == null ? l10n.stopAdd : l10n.stopFindPlace),
-            style: theme.textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          TextField(
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    // With room the field and the button stay in sight and the places scroll
+    // between them; otherwise, as on a phone on its side, all of it scrolls.
+    final roomy =
+        MediaQuery.sizeOf(context).height - keyboard >= textScale * 320;
+    final places = PlaceResults(
+      places: _searched == null ? null : _places,
+      failure: _failure,
+      onRetry: _searched == null ? null : () => _find(_searched!),
+      onPicked: (suggestion) => _save(NewStop.at(suggestion.place)),
+    );
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!roomy) ?_notSaved,
+        Text(
+          widget.title ??
+              (widget.name == null ? l10n.stopAdd : l10n.stopFindPlace),
+          style: theme.textTheme.titleMedium,
+        ),
+        const SizedBox(height: 12),
+        KeyedSubtree(
+          key: _field,
+          child: TextField(
             key: const Key('newStopName'),
             controller: _text,
             autofocus: true,
@@ -410,39 +420,46 @@ class _AddStopSheetState extends ConsumerState<AddStopSheet> {
               }
             },
           ),
-          SizedBox(
-            height: 4,
-            child: _searching
-                ? const LinearProgressIndicator(key: Key('placeSearching'))
-                : null,
-          ),
+        ),
+        SizedBox(
+          height: 4,
+          child: _searching
+              ? const LinearProgressIndicator(key: Key('placeSearching'))
+              : null,
+        ),
+        if (roomy)
           Flexible(
             child: ListView(
               controller: _list,
               shrinkWrap: true,
               padding: EdgeInsets.zero,
-              children: [
-                ?_notSaved,
-                PlaceResults(
-                  places: _searched == null ? null : _places,
-                  failure: _failure,
-                  onRetry: _searched == null ? null : () => _find(_searched!),
-                  onPicked: (suggestion) => _save(NewStop.at(suggestion.place)),
-                ),
-              ],
+              children: [?_notSaved, places],
             ),
+          )
+        else
+          places,
+        if (widget.name == null) ...[
+          const SizedBox(height: 12),
+          FilledButton.tonalIcon(
+            key: const Key('newStopAdd'),
+            onPressed: _addNameOnly,
+            icon: const Icon(Icons.edit_note_rounded),
+            label: Text(l10n.stopAddNameOnly),
           ),
-          if (widget.name == null) ...[
-            const SizedBox(height: 12),
-            FilledButton.tonalIcon(
-              key: const Key('newStopAdd'),
-              onPressed: _addNameOnly,
-              icon: const Icon(Icons.edit_note_rounded),
-              label: Text(l10n.stopAddNameOnly),
-            ),
-          ],
         ],
-      ),
+      ],
+    );
+    const margin = EdgeInsets.all(16);
+    return Padding(
+      // Stay above the keyboard.
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: roomy
+          ? Padding(padding: margin, child: content)
+          : SingleChildScrollView(
+              controller: _list,
+              padding: margin,
+              child: content,
+            ),
     );
   }
 }

@@ -490,6 +490,80 @@ void main() {
     });
   }
 
+  /// What starts the calculation again once it has stopped.
+  final restarts = {
+    '"Retry"': () async {
+      routes().retry();
+      await pumpEventQueue();
+    },
+    'back in the foreground': () async {
+      await goToBackground();
+      await comeBack();
+    },
+  };
+
+  // A bug: the request was forgotten, and the route left as it was.
+  for (final kind in [
+    ServiceFailureKind.noConnection,
+    ServiceFailureKind.busy,
+  ]) {
+    for (final MapEntry(key: how, value: restart) in restarts.entries) {
+      for (final (what, edited, days) in [
+        ('edited by hand', true, 1),
+        ('of over 180 days ago', false, 200),
+      ]) {
+        test('"Recalculate" stopped by ${kind.name} is asked again, $how: a '
+            'route $what', () async {
+          await createDay([_uffizi, _duomo]);
+          final leg = (await storedLegs()).single;
+          await (await legs()).saveRoute(
+            tripId: trip,
+            dayId: day,
+            leg: leg,
+            route: leg.routeOf(
+              const RouteCalculation(
+                geometry: '',
+                durationMin: 40,
+                distanceM: 900,
+              ),
+              mode: LegMode.walk,
+              provider: 'valhalla-fossgis',
+              now: DateTime.now().subtract(Duration(days: days)),
+              waypoints: [if (edited) _pitti],
+            ),
+          );
+          await open();
+          routing.calls.clear();
+
+          routes().recalculate((await storedLegs()).single, LegMode.walk);
+          await pumpEventQueue();
+          // Stopped twice: it is not forgotten the second time either.
+          for (final asked in [1, 2]) {
+            expect(routing.calls, hasLength(asked));
+            routing.fail(ServiceFailure(kind));
+            await pumpEventQueue();
+            expect(state().stoppedBy, kind);
+            expect((await storedLegs()).single.route?.durationMin, 40);
+            await restart();
+          }
+          expect(routing.calls, hasLength(3));
+          expect(state().stoppedBy, isNull);
+          expect(await statusOf(0), LegRouteStatus.calculating);
+          routing.answer(11);
+          await pumpEventQueue();
+          final route = (await storedLegs()).single.route;
+          expect(route?.durationMin, 11);
+          expect(route?.editedByUser, isFalse);
+
+          // Answered: nothing is left to ask.
+          await reread();
+          await restart();
+          expect(routing.calls, hasLength(3));
+        });
+      }
+    }
+  }
+
   test('a route edited by hand is replaced only when the user asks', () async {
     await createDay([_uffizi, _duomo]);
     final leg = (await storedLegs()).single;
@@ -556,6 +630,117 @@ void main() {
       expect(route?.durationMin, 40);
       expect(route?.editedByUser, isTrue);
       expect(routing.calls, hasLength(2));
+    });
+
+    for (final MapEntry(key: how, value: restart) in restarts.entries) {
+      for (final saved in ['before', 'after']) {
+        test('is not replaced by a "Recalculate" that the connection stopped, '
+            '$how: saved $saved it did', () async {
+          await createDay([_uffizi, _duomo]);
+          await open();
+          routing.answer(12);
+          await pumpEventQueue();
+          routes().recalculate((await storedLegs()).single, LegMode.walk);
+          await pumpEventQueue();
+
+          if (saved == 'before') await saveEdited();
+          routing.fail(const ServiceFailure(ServiceFailureKind.noConnection));
+          await pumpEventQueue();
+          if (saved == 'after') await saveEdited();
+          await restart();
+
+          expect(routing.calls, hasLength(2));
+          expect(await statusOf(0), isNull);
+          final route = (await storedLegs()).single.route;
+          expect(route?.durationMin, 40);
+          expect(route?.editedByUser, isTrue);
+        });
+      }
+    }
+
+    test('is not replaced by a calculation the connection stopped, that nobody '
+        'asked for, wherever it was saved', () async {
+      await createDay([_uffizi, _duomo]);
+      // Saved already, as a leg whose means was chosen.
+      await (await legs()).setMode(
+        tripId: trip,
+        dayId: day,
+        leg: (await storedLegs()).single,
+        mode: LegMode.walk,
+      );
+      await open();
+      routing.fail(const ServiceFailure(ServiceFailureKind.noConnection));
+      await pumpEventQueue();
+      final leg = (await storedLegs()).single;
+      await (await legs()).saveRoute(
+        tripId: trip,
+        dayId: day,
+        leg: leg,
+        route: leg.routeOf(
+          const RouteCalculation(geometry: '', durationMin: 40, distanceM: 900),
+          mode: LegMode.walk,
+          provider: 'valhalla-fossgis',
+          now: DateTime.now(),
+          waypoints: const [_pitti],
+        ),
+      );
+      await reread();
+
+      routes().retry();
+      await pumpEventQueue();
+      expect(routing.calls, hasLength(1));
+      expect((await storedLegs()).single.route?.durationMin, 40);
+    });
+
+    test('in a new plan is not replaced by a "Recalculate" asked for a plan '
+        'that is gone, though it takes its letter', () async {
+      await createDay([_uffizi, _duomo]);
+      await open();
+      routing.answer(12);
+      await pumpEventQueue();
+      routes().recalculate((await storedLegs()).single, LegMode.walk);
+      await pumpEventQueue();
+      routing.fail(const ServiceFailure(ServiceFailureKind.noConnection));
+      await pumpEventQueue();
+
+      final repository = await legs();
+      Future<DayLeg> inUse() async => (await storedLegs()).single;
+      Future<void> addPlan(LegMode mode, {Route? route}) async =>
+          repository.addPlan(
+            tripId: trip,
+            dayId: day,
+            leg: await inUse(),
+            mode: mode,
+            route: route,
+          );
+      Future<void> use(Plan plan) async => repository.setActivePlan(
+        (await inUse()).alternatives
+            .singleWhere((one) => one.plan == plan)
+            .legId!,
+      );
+      final gone = await inUse();
+      await addPlan(LegMode.car);
+      await use(Plan.b);
+      await repository.deletePlan(gone.legId!);
+      await addPlan(
+        LegMode.walk,
+        route: gone.routeOf(
+          const RouteCalculation(geometry: '', durationMin: 40, distanceM: 900),
+          mode: LegMode.walk,
+          provider: 'valhalla-fossgis',
+          now: DateTime.now(),
+          waypoints: const [_pitti],
+        ),
+      );
+      await use(Plan.a);
+      await reread();
+      final asked = routing.calls.length;
+
+      routes().retry();
+      await pumpEventQueue();
+      expect(routing.calls, hasLength(asked));
+      expect((await inUse()).plan, Plan.a);
+      expect((await inUse()).route?.durationMin, 40);
     });
 
     test('takes away an earlier failure, also one still to come', () async {
