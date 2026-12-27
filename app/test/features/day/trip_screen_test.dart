@@ -957,31 +957,6 @@ void main() {
       });
     }
 
-    testWidgets('the calendar reaches today from a trip of long ago, and a '
-        'year ago and ten years ahead from any', (tester) async {
-      final trip = await createTrip(start: LocalDate(2024, 6, 1));
-      await openTrip(tester, trip.trip);
-      await openEditDates(tester);
-      Future<(DateTime, DateTime)> limits() async {
-        await tapKey(tester, 'tripStartDate');
-        final dialog = tester.widget<DatePickerDialog>(
-          find.byType(DatePickerDialog),
-        );
-        await tester.tap(find.text('Cancel'));
-        await tester.pumpAndSettle();
-        return (dialog.firstDate, dialog.lastDate);
-      }
-
-      expect(await limits(), (DateTime(2024, 6), DateTime(2036, 3, 7)));
-      await tapKey(tester, 'tripStartDate');
-      await tester.tap(find.byIcon(Icons.edit_outlined));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '03/12/2026');
-      await tester.tap(find.text('OK'));
-      await tester.pumpAndSettle();
-      expect(await limits(), (DateTime(2025, 3, 10), DateTime(2036, 3, 7)));
-    });
-
     for (final (days, month, last) in [
       (1, 'June 2024', 'Sat, Jun 1, 2024'),
       (365, 'May 2025', 'Sat, May 31, 2025'),

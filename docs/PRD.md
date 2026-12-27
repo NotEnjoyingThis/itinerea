@@ -664,7 +664,8 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - **Viaggi creati prima:** le destinazioni di solo testo restano come sono; nessuna richiesta parte da sola.
 - Se ci sono voli o treni di andata e ritorno, si possono aggiungere subito come prenotazioni (F1.9).
 - I giorni vengono creati in automatico in base alle date o al numero di giorni.
-- **Calendario della data di inizio:** da un anno prima di oggi a dieci anni dopo. Se il viaggio è più vecchio, o più lontano, i limiti si allargano fino alla sua data: il calendario si apre sul suo mese, e la data si può tenere o cambiare (27/12/2026). La data di fine va dalla data di inizio a 364 giorni dopo.
+- **Calendario della data di inizio:** da un anno prima della più vecchia tra oggi e la data salvata del viaggio a dieci anni dopo la più lontana delle due. In "Nuovo viaggio" conta solo oggi. Si apre sul mese della data scelta, che si può tenere o cambiare (27/12/2026). La data di fine va dalla data di inizio a 364 giorni dopo.
+- **Spostando la data di inizio la durata resta uguale** (27/12/2026), in "Date" e in "Nuovo viaggio": la fine si sposta degli stessi giorni, quindi nessun giorno si toglie e l'app non chiede niente sulle tappe. Se la fine non è ancora scelta, diventa uguale all'inizio; se in "Nuovo viaggio" si è scelta prima la fine, resta dov'è finché il viaggio può finire lì.
 - **Viaggio senza date:** i giorni si chiamano "Giorno 1", "Giorno 2"… Le funzioni che hanno bisogno della data (meteo, giorni di chiusura dei luoghi, cambio del giorno, notifiche) mostrano "Imposta le date del viaggio". Quando l'utente sceglie la data di inizio, ogni giorno prende la sua data.
 - In qualsiasi momento si può **cambiare tipo da un giorno in poi** (segmento, vedi glossario): per esempio giorni 1–4 Itinerario, dal giorno 5 Roadtrip. Il cambio si annulla rimettendo il tipo precedente.
 

@@ -52,6 +52,20 @@ class TripDates {
       ? TripDays.countBetween(start!, end!)
       : dayCount;
 
+  /// The same dates with [date] as the first day: the last one moves by as
+  /// many days, and the trip lasts as long as before. With only a last day
+  /// chosen, it stays if the trip can end there, otherwise the trip is of
+  /// one day.
+  TripDates startingOn(LocalDate date) {
+    final (start, end) = (this.start, this.end);
+    if (start != null && end != null) {
+      return _with(start: date, end: date.addDays(start.daysUntil(end)));
+    }
+    final days = end == null ? 0 : date.daysUntil(end);
+    final canEnd = days >= 0 && days < TripDraft.maxDays;
+    return _with(start: date, end: canEnd ? end ?? date : date);
+  }
+
   TripDates _with({
     bool? hasDates,
     LocalDate? start,
@@ -72,12 +86,17 @@ class TripDatesEditor extends ConsumerWidget {
   const TripDatesEditor({
     required this.value,
     required this.onChanged,
+    this.savedStart,
     this.showProblems = false,
     super.key,
   });
 
   /// Current choice.
   final TripDates value;
+
+  /// First day of the trip as it is saved, if it has one: the calendar of the
+  /// start goes from a year before to ten years after both it and today.
+  final LocalDate? savedStart;
 
   /// Called with the new choice.
   final ValueChanged<TripDates> onChanged;
@@ -92,25 +111,19 @@ class TripDatesEditor extends ConsumerWidget {
   }) async {
     final today = ref.read(todayProvider)();
     final initial = (start ? value.start : value.end) ?? value.start ?? today;
-    final first = start ? today.addDays(-365) : (value.start ?? today);
-    final last = start ? today.addDays(3650) : first.addDays(364);
+    final around = [today, ?savedStart]..sort();
+    final first = start ? around.first.addDays(-365) : (value.start ?? today);
+    final last = start ? around.last.addDays(3650) : first.addDays(364);
     final picked = await showDatePicker(
       context: context,
       initialDate: initial.toDateTime(),
-      // The date chosen is always among them, however far.
+      // The date chosen is always among them, also if today has changed.
       firstDate: (initial.compareTo(first) < 0 ? initial : first).toDateTime(),
       lastDate: (initial.compareTo(last) > 0 ? initial : last).toDateTime(),
     );
     if (picked == null) return;
     final date = LocalDate.of(picked);
-    if (!start) return onChanged(value._with(end: date));
-    // The end never comes before the start, nor more than a year after it.
-    final end = value.end;
-    final keepEnd =
-        end != null &&
-        end.compareTo(date) >= 0 &&
-        date.daysUntil(end) < TripDraft.maxDays;
-    onChanged(value._with(start: date, end: keepEnd ? end : date));
+    onChanged(start ? value.startingOn(date) : value._with(end: date));
   }
 
   @override
