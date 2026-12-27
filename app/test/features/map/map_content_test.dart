@@ -30,6 +30,8 @@ const _itinerary = SegmentInfo(
   startDayIndex: 1,
 );
 
+Coordinates _at(double lat, double lon) => Coordinates(lat: lat, lon: lon);
+
 DayStop _stop(String name, [Coordinates? at]) => DayStop(
   slotId: EntityId('slot-$name'),
   stopId: EntityId('stop-$name'),
@@ -331,6 +333,48 @@ void main() {
         _latLon(pointsToFrame([day], open: day, leg: leg, trip: true)),
         _latLon(decodePolyline6(_geometry)),
       );
+    });
+
+    group('a destination:', () {
+      List<Coordinates> framed(double lat, double lon, [int? km]) =>
+          destinationToFrame(
+            PlaceSnapshot(
+              name: 'Somewhere',
+              coordinates: Coordinates(lat: lat, lon: lon),
+              extentKm: km,
+            ),
+          );
+
+      test('nothing without a position, its point without an area', () {
+        expect(destinationToFrame(const PlaceSnapshot(name: 'Home')), isEmpty);
+        expect(_latLon(framed(43.3, 11.3)), _latLon([_at(43.3, 11.3)]));
+      });
+
+      test('an area: as far on every side, wider in degrees far from the '
+          'equator', () {
+        for (final (lat, east) in [(0.0, 1.0), (60.0, 2.0), (-60.0, 2.0)]) {
+          final [a, b] = framed(lat, 10, 111);
+          expect(a.lat - lat, closeTo(1, 0.01));
+          expect(lat - b.lat, closeTo(1, 0.01));
+          expect(a.lon - 10, closeTo(east, 0.02));
+          expect(10 - b.lon, closeTo(east, 0.02));
+        }
+      });
+
+      test('at a pole: inside the map, and not wider than it', () {
+        for (final lat in [90.0, -90.0, 84.0]) {
+          final [a, b] = framed(lat, 0, 500);
+          expect(a.lat, inInclusiveRange(-85, 85));
+          expect(b.lat, inInclusiveRange(-85, 85));
+          expect(a.lon - b.lon, inInclusiveRange(1, 60));
+        }
+      });
+
+      test('across the 180th meridian it stays whole', () {
+        final [a, b] = framed(0, 179, 556);
+        expect(a.lon, closeTo(184, 0.1));
+        expect(b.lon, closeTo(174, 0.1));
+      });
     });
 
     test('a day without positions frames the other days', () {

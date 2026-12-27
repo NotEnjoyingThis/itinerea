@@ -252,6 +252,22 @@ void main() {
       });
     }
 
+    testWidgets('a screen reader hears "Route by car" of OpenStreetMap too', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final trip = await create([planStop('Uffizi')]);
+      await trip.openApp(tester);
+      await tapNavigate(tester, await trip.slot('Uffizi'));
+      expect(
+        tester
+            .getSemantics(find.byKey(const Key('navigator-openStreetMap')))
+            .label,
+        contains('Route by car · Gets only the destination'),
+      );
+      semantics.dispose();
+    });
+
     testWidgets('the arrow changes the app at any time', (tester) async {
       final trip = await create([planStop('Uffizi')]);
       await trip.openApp(tester);

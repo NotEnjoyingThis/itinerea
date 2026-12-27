@@ -28,6 +28,7 @@ import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/map/place_card.dart';
 import 'package:itinerea/features/map/trip_map.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_providers.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/l10n/generated/app_localizations.dart';
 import 'package:latlong2/latlong.dart';
@@ -418,6 +419,31 @@ void main() {
       expect(places.readings, hasLength(1));
       // Halfway from Florence to Siena.
       expect(find.text('No places in this area'), findsOneWidget);
+    });
+
+    testWidgets('a map zoomed in for the places stays there when the trip gets '
+        'a destination (F1.7)', (tester) async {
+      await createTrip();
+      await (await stops()).deleteStop(duomo);
+      await openMap(tester);
+      await toggleLayers(tester, [PoiLayer.hotels]);
+      await tapKey(tester, 'mapLayersZoomIn');
+      await standStill(tester);
+      final left = map(tester).camera;
+      expect(left.zoom, 14);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TripMap)),
+      );
+      await container.read(tripDestinationsProvider(trip).future);
+      await container
+          .read(tripDestinationsProvider(trip).notifier)
+          .change(
+            (_) => const [PlaceSnapshot(name: 'Siena', coordinates: _siena)],
+          );
+      await tester.pumpAndSettle();
+      expect(map(tester).camera.center, left.center);
+      expect(map(tester).camera.zoom, left.zoom);
     });
 
     testWidgets('on a huge screen too, until the area is small enough', (

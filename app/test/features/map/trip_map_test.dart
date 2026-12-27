@@ -601,6 +601,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// Deletes the last stop of the first day, as another screen does.
+    Future<void> deleteLastStop(WidgetTester tester) async {
+      final stops = StopRepository(await EntityStore.open(database));
+      await stops.deleteStop((await stops.stopsOfDay(day)).last.slotId);
+      container(tester).invalidate(dayStopsProvider(day));
+      await tester.pumpAndSettle();
+    }
+
     /// The part of the map its controls leave free, more or less.
     Rect free(WidgetTester tester) => const EdgeInsets.fromLTRB(
       16,
@@ -630,8 +638,7 @@ void main() {
         await openTrip(tester, size: size, showMap: size == _phone);
         expectOn(tester, dublin);
 
-        await tester.drag(find.byType(FlutterMap), const Offset(-120, 90));
-        await tester.pumpAndSettle();
+        await tapKey(tester, 'mapZoomIn');
         await tapKey(tester, 'mapFrame');
         expectOn(tester, dublin);
       });
@@ -822,6 +829,80 @@ void main() {
       expect(camera(tester).center, before.center);
       expect(camera(tester).zoom, before.zoom);
     });
+
+    testWidgets('a map moved by the user goes to the first stop with a '
+        'position; without it, it stays there', (tester) async {
+      await createEmptyTrip([toDublin]);
+      await openTrip(tester);
+      await tester.drag(find.byType(FlutterMap), const Offset(-120, 90));
+      await tester.pumpAndSettle();
+      await addStop(tester, day, _siena);
+      final onStop = camera(tester);
+      expect(onStop.center.latitude, closeTo(_siena.lat, 0.1));
+
+      await deleteLastStop(tester);
+      expect(camera(tester).center, onStop.center);
+      await tapKey(tester, 'mapFrame');
+      expectOn(tester, dublin);
+    });
+
+    testWidgets('once the last stop with a position goes, the map is on the '
+        'destination again', (tester) async {
+      await createEmptyTrip([toDublin]);
+      await openTrip(tester);
+      await addStop(tester, day, _siena);
+      expect(camera(tester).center.latitude, closeTo(_siena.lat, 0.1));
+
+      await deleteLastStop(tester);
+      expectOn(tester, dublin);
+    });
+
+    testWidgets('the map of the trip goes to the destination too', (
+      tester,
+    ) async {
+      await createEmptyTrip([toDublin]);
+      await openTrip(tester);
+      await tester.tap(tripView);
+      await tester.pumpAndSettle();
+      expectOn(tester, dublin);
+
+      await tapKey(tester, 'mapZoomIn');
+      await tester.tap(find.byTooltip('Fit the trip'));
+      await tester.pumpAndSettle();
+      expectOn(tester, dublin);
+    });
+
+    testWidgets('another day that cannot be read does not leave the map '
+        'empty', (tester) async {
+      await createEmptyTrip([toDublin]);
+      await openTrip(
+        tester,
+        overrides: [
+          dayStopsProvider.overrideWith((ref, dayId) async {
+            if (dayId == dayIds.last) throw Exception('Damaged');
+            return (await ref.watch(stopRepositoryProvider.future))
+                .stopsOfDay(dayId);
+          }),
+        ],
+      );
+      expectOn(tester, dublin);
+    });
+
+    for (final (device, size) in [('desktop', _desktop), ('phone', _phone)]) {
+      testWidgets('back from "Destinations" the map is on the first one of '
+          'now, $device', (tester) async {
+        await createEmptyTrip([toTuscany, toDublin]);
+        await openTrip(tester, size: size, showMap: size == _phone);
+        expect(camera(tester).center.latitude, closeTo(tuscany.lat, 1));
+
+        await tapKey(tester, 'tripMenu');
+        await tapKey(tester, 'tripDestinations');
+        await tapKey(tester, 'destinationRemove-0');
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expectOn(tester, dublin);
+      });
+    }
 
     testWidgets('a stop only on another day: the empty day does not go to the '
         'destination', (tester) async {

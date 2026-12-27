@@ -94,25 +94,32 @@ void main() {
     ]);
   });
 
-  testWidgets('a phone and a website just written open as they are written, '
-      'also before they are saved', (tester) async {
-    final trip = await openStop(tester, phone: '+39 055 294883');
-    final stops = StopRepository(await EntityStore.open(database));
-    Future<PlaceSnapshot> saved() async =>
-        (await stops.stopsOfDay(trip.dayId)).single.place!;
+  testWidgets(
+    'a phone and a website just written open as they are written, '
+    'also before they are saved',
+    (tester) async {
+      final trip = await openStop(tester, phone: '+39 055 294883');
+      final stops = StopRepository(await EntityStore.open(database));
+      Future<PlaceSnapshot> saved() async =>
+          (await stops.stopsOfDay(trip.dayId)).single.place!;
 
-    await tester.enterText(find.byKey(const Key('stopPhone')), '055 23885');
-    await tester.pump();
-    expect((await saved()).phone, '+39 055 294883');
-    await tapKey(tester, 'openPhone');
+      await tester.enterText(find.byKey(const Key('stopPhone')), '055 23885');
+      await tester.pump();
+      expect((await saved()).phone, '+39 055 294883');
+      await tapKey(tester, 'openPhone');
 
-    await tester.enterText(find.byKey(const Key('stopWebsite')), 'uffizi.it');
-    await tester.pump();
-    expect((await saved()).website, isNull);
-    await tapKey(tester, 'openWeb-uffizi.it');
+      await tester.enterText(find.byKey(const Key('stopWebsite')), 'uffizi.it');
+      await tester.pump();
+      expect((await saved()).website, isNull);
+      await tapKey(tester, 'openWeb-uffizi.it');
 
-    expect(trip.links.opened, ['tel:05523885', 'https://uffizi.it']);
-  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+      expect(trip.links.opened, ['tel:05523885', 'https://uffizi.it']);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
 
   testWidgets('without contacts, or with a phone that is not a number, no '
       'button', (tester) async {

@@ -473,6 +473,12 @@ void main() {
       await tester.ensureVisible(find.text('Passo 2 di 3'));
       await tester.pumpAndSettle();
     },
+    'dates of a trip': (tester) async {
+      await openTrip(tester);
+      await tapKey(tester, 'tripMenu');
+      await tapKey(tester, 'tripEditDates');
+      expect(find.byKey(const Key('datesSave')), findsOneWidget);
+    },
     'destinations of a trip': openDestinations,
     'place of a destination': (tester) async {
       await openDestinations(tester);
