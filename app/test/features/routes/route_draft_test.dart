@@ -9,7 +9,10 @@ import 'dart:convert';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:drift/drift.dart'
-    show ApplyInterceptor, StringExpressionOperators;
+    show
+        ApplyInterceptor,
+        BooleanExpressionOperators,
+        StringExpressionOperators;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
@@ -167,6 +170,9 @@ void main() {
     int minutes, {
     int index = 0,
     List<Coordinates> waypoints = const [],
+    DateTime? calculated,
+    LegMode mode = LegMode.car,
+    RouteProfile? profile,
   }) async {
     final of = await leg(index);
     final saved = await (await legs()).saveRoute(
@@ -179,9 +185,10 @@ void main() {
           durationMin: minutes,
           distanceM: minutes * 1000,
         ),
-        mode: LegMode.car,
+        mode: mode,
         provider: 'valhalla-fossgis',
-        now: DateTime.now(),
+        now: calculated ?? DateTime.now(),
+        profile: profile,
         waypoints: waypoints,
       ),
       replaceEdited: true,
@@ -614,19 +621,60 @@ void main() {
     });
   });
 
-  group('the changes to a plan of the leg', () {
-    for (final calculated in [true, false]) {
-      final how = calculated ? '' : ', if nothing was saved of the leg before';
+  testWidgets('a "Recalculate" asked before the changes, and answered while '
+      'they are made, does not take them away', (tester) async {
+    await createTrip();
+    await saveRoute(40, calculated: DateTime.utc(2026, 1, 2, 10));
+    await start(tester);
+    await tapKey(tester, 'trip-${trip.value}');
+    final DayLeg(:from, :to) = await leg();
+    await tapKey(tester, 'leg-${from.slotId.value}-${to.slotId.value}');
+    await _tap(tester, 'legRouteRecalculate');
+    final recalculation = routing.calls.length - 1;
+    await _tap(tester, 'legEditRoute');
+    await _bend(tester);
+    routing.answer(50);
+    await _settle(tester);
 
+    routing.answer(41, call: recalculation);
+    await _settle(tester);
+    expect((await leg()).route!.durationMin, 41);
+    final points = _points(tester);
+
+    await start(tester);
+    expect(find.text(_notice), findsOneWidget);
+    await _tap(tester, 'routeDraftResume');
+    expect(_points(tester), points);
+    expect(_estimate(tester), startsWith('≈ 50 min'));
+    await _tap(tester, 'editRouteUndo');
+    expect(_estimate(tester), startsWith('≈ 41 min'));
+  });
+
+  group('the changes to a plan of the leg', () {
+    Future<void> nothing() async {}
+    // Only its means: both plans are then without a route, and nothing but
+    // their identifiers tells them apart.
+    Future<void> chooseCar() async => (await legs()).setMode(
+      tripId: trip,
+      dayId: day,
+      leg: await leg(),
+      mode: LegMode.car,
+    );
+
+    for (final (how, save, saved) in [
+      ('', () => saveRoute(40), true),
+      (', if it had no route', chooseCar, true),
+      (', if nothing was saved of the leg before', nothing, false),
+    ]) {
       /// A point more on the only plan, A.
       Future<void> changeA(WidgetTester tester) async {
         await createTrip();
-        if (calculated) await saveRoute(40);
+        await save();
         await start(tester);
         await openEditor(tester);
         await _bend(tester);
         expect(await drafted(), [1]);
-        expect((await leg()).legId, calculated ? isNotNull : isNull);
+        expect((await leg()).legId, saved ? isNotNull : isNull);
       }
 
       testWidgets('wait while another plan is in use$how', (tester) async {
@@ -668,6 +716,95 @@ void main() {
         expect(await drafts(), isEmpty);
       });
     }
+  });
+
+  // A bug: with the time each plan was created, the changes went to B.
+  testWidgets('the changes to a leg never saved stay with its first plan, also '
+      'if the clock goes back', (tester) async {
+    await createTrip();
+    await start(tester);
+    await openEditor(tester);
+    await _bend(tester);
+    final a = await (await legs()).addPlan(
+      tripId: trip,
+      dayId: day,
+      leg: await leg(),
+      mode: LegMode.car,
+      now: DateTime.now().add(const Duration(days: 1)),
+    );
+    expect(a, Plan.b, reason: 'the leg itself became A');
+    final DayLeg(:legId, :alternatives) = await leg();
+    await (await legs()).addPlan(
+      tripId: trip,
+      dayId: day,
+      leg: await leg(),
+      mode: LegMode.car,
+      now: DateTime.now(),
+    );
+    final c = (await leg()).alternatives.singleWhere(
+      (one) => one.plan == Plan.c,
+    );
+    expect(alternatives, hasLength(1));
+
+    await (await legs()).setActivePlan(c.legId!);
+    await start(tester);
+    expect(find.text(_notice), findsNothing);
+    await (await legs()).setActivePlan(legId!);
+    await start(tester);
+    expect(find.text(_notice), findsOneWidget);
+  });
+
+  group('without a good route when they were made, the changes', () {
+    const avoidFerries = RouteProfile(avoidFerries: true);
+
+    testWidgets('are good also once the app has calculated again the one '
+        'outdated by the preferences', (tester) async {
+      await createTrip();
+      await saveRoute(40);
+      await (await trips()).setRouteProfile(trip, avoidFerries);
+      await start(tester);
+      await openEditor(tester);
+      routing.answer(41);
+      await _settle(tester);
+      await _bend(tester);
+      routing.answer(50);
+      await _settle(tester);
+      await start(tester);
+      expect(find.text(_notice), findsOneWidget);
+      await _tap(tester, 'routeDraftResume');
+      expect(_undoSays(tester), _undoAll, reason: 'the saved one is not good');
+
+      await saveRoute(41, profile: avoidFerries);
+      await start(tester);
+      await _tap(tester, 'routeDraftResume');
+      expect(_estimate(tester), startsWith('≈ 50 min'));
+      expect(_undoSays(tester), _toSaved);
+    });
+
+    // A bug: the home spoke of changes that were none.
+    testWidgets('are no longer there if they led to the one the app has then '
+        'calculated', (tester) async {
+      await createTrip();
+      await saveRoute(40, waypoints: [_greve]);
+      await (await legs()).setMode(
+        tripId: trip,
+        dayId: day,
+        leg: await leg(),
+        mode: LegMode.motorbike,
+      );
+      await start(tester);
+      await openEditor(tester);
+      expect(_points(tester), hasLength(1));
+      await _tap(tester, 'editRouteReset');
+      expect(await drafted(), [0]);
+      await start(tester);
+      expect(find.text(_notice), findsOneWidget);
+
+      await saveRoute(41, mode: LegMode.motorbike);
+      await start(tester);
+      expect(find.text(_notice), findsNothing);
+      expect(await drafts(), isEmpty);
+    });
   });
 
   group('without a route when they were made, the changes', () {
@@ -799,6 +936,42 @@ void main() {
       slow.complete();
       await _settle(tester);
       expect(await drafted(), [2]);
+    });
+  });
+
+  group('changes dropped that cannot be taken away', () {
+    final mayComeBack = find.text(
+      'The changes you dropped may come back the next time: they could not be '
+      'removed from this device.',
+    );
+
+    testWidgets('are said to be there still by "Leave"', (tester) async {
+      await leaveChanged(tester);
+      fillDisk();
+      await _tap(tester, 'closeEditRoute');
+      await _tap(tester, 'editRouteLeave');
+      expect(_screen, findsNothing);
+      expect(mayComeBack, findsOneWidget);
+      expect(await drafted(), [1]);
+    });
+
+    testWidgets('are not said to be changes not saved', (tester) async {
+      await leaveChanged(tester);
+      fillDisk();
+      await _tap(tester, 'editRouteUndo');
+      final answer = closeWindow(tester);
+      await _settle(tester);
+      expect(find.text('Leave without saving?'), findsOneWidget);
+      expect(mayComeBack, findsOneWidget);
+      await _tap(tester, 'editRouteStay');
+      expect(answer(), AppExitResponse.cancel);
+
+      // Once the disk has room again they go.
+      disk.answer = null;
+      await _tap(tester, 'closeEditRoute');
+      expect(_screen, findsNothing);
+      expect(mayComeBack, findsNothing);
+      expect(await drafts(), isEmpty);
     });
   });
 
@@ -1031,6 +1204,23 @@ void main() {
       }
       await start(tester);
       expect(find.text(_notice), findsOneWidget);
+    });
+
+    testWidgets('speaks of those of a trip also if another trip cannot be '
+        'read', (tester) async {
+      await leaveChanged(tester);
+      final good = trip;
+      await leaveChanged(tester);
+      await (database.delete(database.entityRows)..where(
+            (row) =>
+                row.entity.equals('Segment') & row.tripId.equals(trip.value),
+          ))
+          .go();
+      await start(tester);
+      expect(find.text(_notice), findsOneWidget);
+      await _tap(tester, 'routeDraftResume');
+      expect(tester.widget<EditRouteScreen>(_screen).tripId, good);
+      expect(await drafts(), hasLength(2));
     });
 
     testWidgets('opens with changes that cannot be read, and finds those that '

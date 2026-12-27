@@ -21,10 +21,11 @@ import 'trip_list.dart';
 import 'trip_screen.dart';
 import 'trip_today.dart';
 
-/// Home of the app (S01): the card "Today" of the trip in progress, then
-/// the trips happening today, the upcoming ones, those without dates and the
-/// past ones; or an invitation to create the first trip. There is no login
-/// and no account (PRD 7.1, 7.4, 7.6).
+/// Home of the app (S01): the changes to a route not saved, if there are any
+/// (F1.5), the card "Today" of the trip in progress, then the trips happening
+/// today, the upcoming ones, those without dates and the past ones; or an
+/// invitation to create the first trip. There is no login and no account (PRD
+/// 7.1, 7.4, 7.6).
 class TripsHomeScreen extends ConsumerWidget {
   /// Creates the home screen.
   const TripsHomeScreen({super.key});

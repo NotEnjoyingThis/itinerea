@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart' hide Route;
 
 import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
+import '../../core/models/route.dart';
 import '../../core/models/stop.dart';
 import '../../core/net/http_transport.dart';
 import '../../core/providers/providers.dart';
@@ -110,6 +111,8 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   late final Messages _messages;
   late final RouteDraftQueue _drafts;
   EntityId _draftId = EntityId.generate();
+  // The route saved in the leg: not only the one of when the screen opened.
+  late Route? _saved = widget.leg.route;
   // False until the changes of another time are read.
   bool _ready = false;
   // Why the current step has no route; null while it is calculated.
@@ -130,6 +133,10 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     _drafts = RouteDraftQueue(drafts);
     _messages = ref.read(messagesProvider)..open(_drafts);
     unawaited(_resume(drafts));
+    ref.listenManual(
+      dayLegsProvider(widget.dayId),
+      (_, legs) => _followSaved(legs.value),
+    );
   }
 
   @override
@@ -171,20 +178,32 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   /// Keeps the changes on the disk until they are saved or dropped; none, if
   /// they lead back to the start.
   void _keepDraft() {
-    if (!_edit.differs) {
-      _drafts.add((drafts) => drafts.remove(_draftId));
-      return;
-    }
-    final draft = RouteDraft(
-      id: _draftId,
-      tripId: widget.tripId,
-      dayId: widget.dayId,
-      leg: widget.leg,
-      mode: widget.mode,
-      hadRoute: _opening.route != null,
-      step: _edit.current,
+    if (!_edit.differs) return _drafts.remove(_draftId);
+    _drafts.write(
+      RouteDraft(
+        id: _draftId,
+        tripId: widget.tripId,
+        dayId: widget.dayId,
+        leg: widget.leg,
+        mode: widget.mode,
+        savedRoute: _saved,
+        hadRoute: _opening.route != null,
+        step: _edit.current,
+      ),
     );
-    _drafts.add((drafts) => drafts.write(draft));
+  }
+
+  /// The answer to a "Recalculate" asked before the screen opened may come
+  /// now: it does not outdate the changes the user is making.
+  void _followSaved(List<DayLeg>? legs) {
+    for (final leg in legs ?? const <DayLeg>[]) {
+      for (final DayLeg(:legId, :route) in [leg, ...leg.alternatives]) {
+        if (legId == null || legId != widget.leg.legId) continue;
+        if (route?.computedAt == _saved?.computedAt) continue;
+        _saved = route;
+        if (_edit.differs) _keepDraft();
+      }
+    }
   }
 
   /// The route as saved. The waypoints of the user stay also when the stops
@@ -268,7 +287,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     final body = AppLocalizations.of(context).editRouteLeaveBody;
     if (!await _messages.askToLeave(context, body) || !mounted) return;
     setState(() => _saving = true);
-    _drafts.add((drafts) => drafts.remove(_draftId));
+    _drafts.remove(_draftId);
     await _drafts.close();
     closePage(page);
   }

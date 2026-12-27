@@ -414,6 +414,7 @@ void main() {
         dayId: day,
         leg: leg,
         mode: LegMode.car,
+        savedRoute: leg.route,
         hadRoute: true,
         step: const RouteStep(
           waypoints: [Coordinates(lat: 43.76800, lon: 11.26500)],

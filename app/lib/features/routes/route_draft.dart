@@ -27,18 +27,20 @@ import 'route_edit.dart';
 /// saved yet, and what the leg was like when they were made (F1.5).
 class RouteDraft {
   /// Creates the draft [id] of the changes that lead to [step], made to [leg]
-  /// travelled by [mode]; `hadRoute` if its route was good when S07 opened.
+  /// travelled by [mode] with [savedRoute] as its route; `hadRoute` if it was
+  /// good when S07 opened.
   RouteDraft({
     required this.id,
     required this.tripId,
     required this.dayId,
     required DayLeg leg,
     required LegMode mode,
+    required Route? savedRoute,
     required this._hadRoute,
     required this.step,
   }) : legId = leg.legId,
        _leg = _stateOf(dayId, leg, mode),
-       _savedRoute = _markOf(leg.route);
+       _savedRoute = _markOf(savedRoute);
 
   /// Reads the draft [id] from its JSON object.
   ///
@@ -126,12 +128,16 @@ class RouteDraft {
 
   /// True if [leg], of day [dayId] and travelled by [mode], is as it was when
   /// the changes were made. If it had no good route then, the one the app
-  /// proposes may have come since; one of the user may not.
+  /// proposes may have come since, unless the changes led to it; one of the
+  /// user may not.
   bool fits(EntityId dayId, DayLeg leg, LegMode? mode) {
     final now = _stateOf(dayId, leg, mode);
     final route = leg.route;
     final proposed =
-        route != null && !route.editedByUser && route.waypoints.isEmpty;
+        route != null &&
+        !route.editedByUser &&
+        route.waypoints.isEmpty &&
+        (step.waypoints.isNotEmpty || step.profile != leg.routeProfile);
     return _leg.entries.every((one) => now[one.key] == one.value) &&
         (_markOf(route) == _savedRoute || !_hadRoute && proposed);
   }
@@ -209,17 +215,21 @@ class RouteDrafts {
           draft.legId == null && await _isFirst(leg.legId!));
 
   /// True if [legId] was the first plan saved of its leg, also of those then
-  /// deleted: the one a leg never saved had been.
+  /// deleted: the one a leg never saved had been. By the clock of the changes,
+  /// which never goes back as the one of the device can.
   Future<bool> _isFirst(EntityId legId) async {
-    DateTime created(StoredEntity leg) =>
-        DateTime.parse(leg.fields['createdAt']! as String);
+    Future<Hlc> created(EntityId id) async =>
+        (await _store.fieldClocks(id))['createdAt']!;
     final leg = (await _store.read(legId))!;
-    final plans = await _store.list(
+    final first = await created(legId);
+    for (final other in await _store.list(
       EntityKinds.leg,
       parentId: leg.parentId,
       includeDeleted: true,
-    );
-    return !plans.any((other) => created(other).isBefore(created(leg)));
+    )) {
+      if ((await created(other.id)).compareTo(first) < 0) return false;
+    }
+    return true;
   }
 
   /// Writes [draft], in place of the one before.
@@ -286,33 +296,39 @@ final routeToResumeProvider = FutureProvider<RouteToResume?>((ref) async {
   for (final draft in await drafts.all()) {
     final RouteDraft(:tripId, :dayId) = draft;
     var fits = false;
-    final trip = await ref.watch(tripProvider(tripId).future);
-    final days = trip == null
-        ? const <DaySummary>[]
-        : await ref.watch(tripDaysProvider(tripId).future);
-    for (final day in days.where((day) => day.id == dayId)) {
-      final segment = Segments.ofDay(
-        await ref.watch(tripSegmentsProvider(tripId).future),
-        day.index,
-      );
-      final legs = await ref.watch(dayLegsProvider(dayId).future);
-      for (final (index, leg) in legs.indexed) {
-        for (final plan in [leg, ...leg.alternatives]) {
-          if (!await drafts.isOf(draft, dayId, plan, plan.modeIn(segment))) {
-            continue;
+    try {
+      final trip = await ref.watch(tripProvider(tripId).future);
+      final days = trip == null
+          ? const <DaySummary>[]
+          : await ref.watch(tripDaysProvider(tripId).future);
+      for (final day in days.where((day) => day.id == dayId)) {
+        final segment = Segments.ofDay(
+          await ref.watch(tripSegmentsProvider(tripId).future),
+          day.index,
+        );
+        final legs = await ref.watch(dayLegsProvider(dayId).future);
+        for (final (index, leg) in legs.indexed) {
+          for (final plan in [leg, ...leg.alternatives]) {
+            if (!await drafts.isOf(draft, dayId, plan, plan.modeIn(segment))) {
+              continue;
+            }
+            fits = true;
+            if (!identical(plan, leg)) continue;
+            last ??= (
+              draftId: draft.id,
+              tripId: tripId,
+              dayId: dayId,
+              leg: leg,
+              segment: segment,
+              number: index + 1,
+            );
           }
-          fits = true;
-          if (!identical(plan, leg)) continue;
-          last ??= (
-            draftId: draft.id,
-            tripId: tripId,
-            dayId: dayId,
-            leg: leg,
-            segment: segment,
-            number: index + 1,
-          );
         }
       }
+    } on Object {
+      // Its trip cannot be read, and says so once opened: the draft stays, and
+      // the others are still to be looked at.
+      continue;
     }
     if (!fits) outdated.add(draft);
   }
@@ -329,17 +345,29 @@ class RouteDraftQueue implements OpenField {
 
   final Future<RouteDrafts> _drafts;
   Future<void> Function(RouteDrafts drafts)? _next;
+  // True if the last change asked takes the draft away.
+  bool _removes = false;
   Future<bool> _last = Future.value(true);
   bool _closed = false;
 
   @override
   Object? get of => null;
 
-  /// Makes [change], after the one under way. What cannot be written is tried
-  /// again with the next change, or when the app is left.
-  void add(Future<void> Function(RouteDrafts drafts) change) {
+  /// Writes [draft], after the change under way. What cannot be written is
+  /// tried again with the next change, or when the app is left.
+  void write(RouteDraft draft) => _add((drafts) => drafts.write(draft));
+
+  /// Removes the draft [id], as [write].
+  void remove(EntityId id) =>
+      _add((drafts) => drafts.remove(id), removes: true);
+
+  void _add(
+    Future<void> Function(RouteDrafts drafts) change, {
+    bool removes = false,
+  }) {
     if (_closed) return;
     _next = change;
+    _removes = removes;
     unawaited(save());
   }
 
@@ -361,11 +389,13 @@ class RouteDraftQueue implements OpenField {
     }
   }
 
-  /// Ends what is being written, and takes nothing more until [reopen].
+  /// Ends what is being written, and takes nothing more until [reopen]. A
+  /// draft that could not be removed is tried again as the screen goes away
+  /// ([Messages.closed]).
   Future<void> close() async {
     _closed = true;
     await _last;
-    _next = null;
+    if (!_removes) _next = null;
   }
 
   /// Takes changes again.
@@ -376,5 +406,6 @@ class RouteDraftQueue implements OpenField {
   void giveUp() {}
 
   @override
-  String unsavedText(AppLocalizations l10n) => l10n.editRouteLeaveBody;
+  String unsavedText(AppLocalizations l10n) =>
+      _removes ? l10n.editRouteMayComeBack : l10n.editRouteLeaveBody;
 }

@@ -382,6 +382,7 @@
   "editRoutePlansFull": "Ci sono già 4 piani",
   "editRouteLeaveTitle": "Uscire senza salvare?",
   "editRouteLeaveBody": "Le modifiche al percorso non sono salvate.",
+  "editRouteMayComeBack": "Le modifiche scartate potrebbero ricomparire la prossima volta: non sono riuscito a toglierle dal dispositivo.",
   "editRouteStay": "Continua a modificare",
   "editRouteLeave": "Esci",
   "planRouteEditedTitle": "Percorso modificato a mano",
