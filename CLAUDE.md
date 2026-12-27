@@ -49,7 +49,7 @@ I tre subagenti di `.claude/agents/` lavorano in sola lettura.
 - Repository: https://github.com/NotEnjoyingThis/itinerea (pubblico). Da usare anche nell'User-Agent.
 
 ### Ambiente di sviluppo
-- Lo sviluppatore lavora su **Windows 11**: progetto in `D:\Progetti\Personali\itinerea`, Flutter in `D:\SDK\flutter` (stable; a novembre 2026 Flutter 3.50, Dart 3.14), Android SDK 36, Visual Studio Build Tools 2022, VSCodium come editor.
+- Lo sviluppatore lavora su **Windows 11**: progetto in `D:\Progetti\Personali\itinerea`, Flutter in `D:\SDK\flutter` (stable; a dicembre 2026 Flutter 3.50.4, Dart 3.14.4), Android SDK 36, Visual Studio Build Tools 2022, VSCodium come editor.
 - In locale si compilano e si provano **Android e Windows**. **macOS e Linux** si verificano tramite GitHub Actions.
 - Comandi per PowerShell (non Bash) quando li suggerisci all'utente.
 

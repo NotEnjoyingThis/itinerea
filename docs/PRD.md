@@ -227,8 +227,8 @@ L'architettura è **interamente locale, senza server centrale** (decisione dell'
 
 | Ambito | Scelta | Note |
 |---|---|---|
-| Framework | **Flutter** (canale stable), linguaggio Dart | Un solo codice: Android, Windows, macOS, Linux distribuiti; iOS compilabile |
-| Interfaccia | Pacchetto **material_ui** (team Flutter, BSD-3) | Da Flutter 3.50 Material non fa più parte dell'SDK. I delegati di localizzazione sono quelli di `material_ui` (`GlobalMaterialLocalizations.delegates`), non quelli di `flutter_localizations` (decisione M0) |
+| Framework | **Flutter** (canale stable, almeno 3.50.2), linguaggio Dart | Con la 3.50.0 e la 3.50.1 l'app Windows può chiudersi da sola con la mappa aperta, e su tutte le piattaforme `gen-l10n` genera delegati che non servono l'app (decisioni del 27/12/2026). Un solo codice: Android, Windows, macOS, Linux distribuiti; iOS compilabile |
+| Interfaccia | Pacchetto **material_ui** (team Flutter, BSD-3) | Da Flutter 3.50 Material non fa più parte dell'SDK. I delegati di localizzazione sono quelli di `material_ui` (`GlobalMaterialLocalizations.delegates`), non quelli di `flutter_localizations` (decisione M0); dalla 3.50.2 li contiene già l'elenco generato `AppLocalizations.localizationsDelegates` |
 | Gestione dello stato | Riverpod | Senza generatore di codice: provider scritti a mano (decisione M0) |
 | Database locale | SQLite tramite **drift** | Query tipizzate, migrazioni, funziona su tutte le piattaforme. Due database: dati e cache (8.2). Il codice generato non è versionato: lo crea `dart run tool/generate.dart` |
 | Fusi orari | **timezone** (elenco dei fusi IANA, incluso nell'app) e **flutter_timezone** (fuso del dispositivo) | Nessuna richiesta di rete. Il fuso si salva con la sua origine (8.3) |

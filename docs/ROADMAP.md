@@ -1,7 +1,7 @@
 # Itinerea — Avanzamento
 
 > Questo documento dice **a che punto siamo**. Che cosa va costruito e perché sta in [`PRD.md`](PRD.md); le decisioni prese e i punti aperti stanno in [`DECISIONS.md`](DECISIONS.md).
-> Si aggiorna alla fine di ogni milestone e di ogni passo di quella in corso. Ultimo aggiornamento: **26/12/2026**.
+> Si aggiorna alla fine di ogni milestone e di ogni passo di quella in corso. Ultimo aggiornamento: **27/12/2026**.
 
 ## Dove siamo
 
@@ -61,6 +61,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 |---|---|---|
 | 1 | Card "Oggi" con il telefono e il giorno in due date diverse, tempo che manca nella notte del cambio dell'ora, card che non seguiva l'orologio e non diceva il fuso dei suoi orari, "(+1)" per due o più giorni dopo (F1.3, F1.12, PRD 7.4) | **Fatta** il 26/12/2026 (PR n. 54) |
 | 2 | App chiusa mentre si scrive: il testo dei campi si salva (F1.2, PRD 9.5) | **Fatta** il 26/12/2026 (PR n. 55) |
+| Prima della 3 | Flutter 3.50.4: su Windows nessuna caduta con la mappa aperta in 68 aperture, con la 3.50.0 erano 9 ([`DECISIONS.md`](DECISIONS.md), 27/12/2026) | **Fatta** il 27/12/2026 (PR n. 56) |
 | 3 | App chiusa in "Modifica percorso": le modifiche restano come bozza (F1.5, S07) | Da fare |
 | 4 | "Ricalcola" dimenticato senza connessione; calendario della data di inizio; menu di una tappa e fogli su un telefono in orizzontale con il testo al 200% (F1.5, F1.1, F1.2) | Da fare |
 | 5 | Mappa di un viaggio senza tappe aperta sulla prima destinazione; testo di OpenStreetMap con il menu ☰; test mancanti: "data non nota" in tre punti, due casi di "Apri nel navigatore", accessibilità e testo al 200% sulle schermate nuove di M4, tocchi contati nei flussi FL5, FL7 e FL9 su desktop (PRD 7.5) | Da fare |
