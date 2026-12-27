@@ -4,6 +4,7 @@
 // in memory.
 
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/entity_store.dart';
@@ -19,6 +20,7 @@ import 'package:itinerea/features/day/leg_repository.dart';
 import 'package:itinerea/features/day/plans_sheet.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/routes/day_routes.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -263,6 +265,7 @@ void main() {
     const pisa = Coordinates(lat: 43.72302, lon: 10.39664);
 
     late FakeRouting routing;
+    late EntityId trip;
     late EntityId day;
     late EntityId slot;
 
@@ -284,7 +287,7 @@ void main() {
       double textScale = 1,
     }) async {
       final trips = TripRepository(await EntityStore.open(database));
-      final trip = await trips.createTrip(
+      trip = await trips.createTrip(
         const TripDraft(
           type: SegmentType.roadtrip,
           name: 'Toscana',
@@ -412,6 +415,61 @@ void main() {
       final leg = (await legs()).first;
       expect(leg.countsRoute(LegMode.car), isTrue);
       expect(leg.route!.waypoints, hasLength(1));
+    });
+
+    /// "Recalculate" of the first leg, stopped by the connection.
+    Future<void> recalculateOffline(WidgetTester tester) async {
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PlansSheet)),
+      );
+      container
+          .read(dayRoutesProvider((tripId: trip, dayId: day)).notifier)
+          .recalculate((await legs()).first, LegMode.car);
+      await tester.pumpAndSettle();
+      expect(routing.calls, hasLength(1));
+      routing.fail(const ServiceFailure(ServiceFailureKind.noConnection));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('"Keep the route" takes away a "Recalculate" that the '
+        'connection stopped', (tester) async {
+      await openPlans(tester);
+      await recalculateOffline(tester);
+      await tapKey(tester, 'plan-b');
+      await tapKey(tester, 'keepPlanRoute');
+      await tapKey(tester, 'dayRoutesRetry');
+      // Only the leg after it, whose route was the one of the service.
+      expect(routing.calls, hasLength(2));
+      expect(routing.calls.last.from.lat, pisa.lat);
+      routing.answer(80);
+      await tester.pumpAndSettle();
+
+      await tapKey(tester, 'plans-${slot.value}');
+      await tapKey(tester, 'plan-a');
+      expect(await planInUse(), Plan.a);
+      expect((await legs()).first.route!.waypoints, hasLength(1));
+      expect(
+        routing.calls.where((call) => call.from.lat == uffizi.lat),
+        hasLength(1),
+        reason: 'only the one the connection stopped',
+      );
+    });
+
+    testWidgets('"Keep the route" with a plan that could not be changed '
+        'leaves that "Recalculate"', (tester) async {
+      await openPlans(tester);
+      await recalculateOffline(tester);
+      await tapKey(tester, 'plan-b');
+      await breakDisk(database);
+      await tapKey(tester, 'keepPlanRoute');
+      await repairDisk(database);
+      expect(await planInUse(), Plan.a);
+      await tapKey(tester, 'dayRoutesRetry');
+      expect(routing.calls, hasLength(2));
+      expect(routing.calls.last.to.lat, duomo.lat);
+      routing.answer(9);
+      await tester.pumpAndSettle();
+      expect((await legs()).first.route!.durationMin, 9);
     });
 
     testWidgets('changes with "Calculate again", and gets the route the '

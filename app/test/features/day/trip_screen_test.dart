@@ -917,6 +917,100 @@ void main() {
       expect(await (await trips()).days(trip.trip), hasLength(2));
     });
 
+    // A bug: the calendar went from a year ago to ten years ahead ("today" is
+    // 10 March 2026 in these tests), wherever the trip was.
+    for (final (which, start, month, kept, changed) in [
+      (
+        'over a year ago',
+        LocalDate(2024, 6, 1),
+        'June 2024',
+        'Sat, Jun 1, 2024',
+        'Day 1 · Sat, Jun 8',
+      ),
+      (
+        'over ten years ahead',
+        LocalDate(2037, 6, 15),
+        'June 2037',
+        'Mon, Jun 15, 2037',
+        'Day 1 · Mon, Jun 8',
+      ),
+    ]) {
+      testWidgets('the calendar opens on the start of a trip $which, which can '
+          'be kept or changed', (tester) async {
+        final trip = await createTrip(days: 2, start: start);
+        await openTrip(tester, trip.trip);
+        await openEditDates(tester);
+
+        await tapKey(tester, 'tripStartDate');
+        expect(find.text(month), findsOneWidget);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(find.text(kept), findsOneWidget);
+        expect(find.text('2 days'), findsOneWidget);
+
+        await tapKey(tester, 'tripStartDate');
+        await tester.tap(find.text('8'));
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        await tapKey(tester, 'datesSave');
+        expect(dayTitle(tester), changed);
+      });
+    }
+
+    testWidgets('the calendar reaches today from a trip of long ago, and a '
+        'year ago and ten years ahead from any', (tester) async {
+      final trip = await createTrip(start: LocalDate(2024, 6, 1));
+      await openTrip(tester, trip.trip);
+      await openEditDates(tester);
+      Future<(DateTime, DateTime)> limits() async {
+        await tapKey(tester, 'tripStartDate');
+        final dialog = tester.widget<DatePickerDialog>(
+          find.byType(DatePickerDialog),
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        return (dialog.firstDate, dialog.lastDate);
+      }
+
+      expect(await limits(), (DateTime(2024, 6), DateTime(2036, 3, 7)));
+      await tapKey(tester, 'tripStartDate');
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '03/12/2026');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(await limits(), (DateTime(2025, 3, 10), DateTime(2036, 3, 7)));
+    });
+
+    for (final (days, month, last) in [
+      (1, 'June 2024', 'Sat, Jun 1, 2024'),
+      (365, 'May 2025', 'Sat, May 31, 2025'),
+    ]) {
+      testWidgets('the calendar opens on the end of a trip of $days days, '
+          'which can be kept, and goes up to 365', (tester) async {
+        final trip = await createTrip(days: days, start: LocalDate(2024, 6, 1));
+        await openTrip(tester, trip.trip);
+        await openEditDates(tester);
+
+        await tapKey(tester, 'tripEndDate');
+        expect(find.text(month), findsOneWidget);
+        final dialog = tester.widget<DatePickerDialog>(
+          find.byType(DatePickerDialog),
+        );
+        expect(dialog.firstDate, DateTime(2024, 6));
+        expect(dialog.lastDate, DateTime(2025, 5, 31));
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('tripEndDate')),
+            matching: find.text(last),
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
     testWidgets('dates given later reach every day and keep the stops', (
       tester,
     ) async {
@@ -1345,6 +1439,71 @@ void main() {
       await tester.enterText(find.byKey(const Key('newStopName')), 'Uffizi');
       await tapKey(tester, 'newStopAdd');
       expect(shownNames(tester), ['Uffizi']);
+    });
+  });
+
+  // A bug: what did not fit was out of the screen, "Delete" too.
+  group('the sheets of a phone on its side, with text at 200%, scroll:', () {
+    const lying = Size(740, 360);
+
+    /// Scrolls the open sheet to [key].
+    Future<void> reach(WidgetTester tester, String key) async {
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(
+        find.byKey(Key(key)),
+        60,
+        scrollable: find
+            .descendant(
+              of: find.byType(BottomSheet),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key(key)).hitTestable(), findsOneWidget);
+    }
+
+    testWidgets('the menu of a stop with a long name', (tester) async {
+      const name = 'Basilica di San Francesco e Sacro Convento, con il museo';
+      final trip = await createTrip(
+        days: 2,
+        stopsPerDay: [
+          [name],
+        ],
+      );
+      await openTrip(tester, trip.trip, size: lying, textScale: 2);
+      await tester.scrollUntilVisible(
+        find.text(name),
+        60,
+        scrollable: find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.ensureVisible(find.text(name));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text(name));
+      await tester.pumpAndSettle();
+
+      await reach(tester, 'menuMoveStop');
+      await reach(tester, 'menuDeleteStop');
+      await tapKey(tester, 'menuDeleteStop');
+      expect(await storedNames(trip.days[0]), isEmpty);
+    });
+
+    testWidgets('the vehicle of a roadtrip', (tester) async {
+      final trip = await createTrip();
+      await openTrip(tester, trip.trip, size: lying, textScale: 2);
+      await tapKey(tester, 'dayMenu');
+      await tapKey(tester, 'dayChangeKind');
+
+      await reach(tester, 'roadtripByCar');
+      await reach(tester, 'roadtripByMotorbike');
+      await tapKey(tester, 'roadtripByMotorbike');
+      final segments = await (await trips()).segments(trip.trip);
+      expect(segments.single.vehicleKind, VehicleKind.motorbike);
     });
   });
 

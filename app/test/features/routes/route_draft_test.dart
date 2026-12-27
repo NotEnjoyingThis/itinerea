@@ -140,15 +140,16 @@ void main() {
         ),
       );
 
-  /// A roadtrip of one day from Florence to Siena, and on to [then].
-  Future<void> createTrip({List<(String, Coordinates)> then = const []}) async {
+  /// A roadtrip of one day from Florence to Siena, and on to [then]; the two
+  /// stops are called [from] and [to].
+  Future<void> createTrip({
+    List<(String, Coordinates)> then = const [],
+    String from = 'Florence',
+    String to = 'Siena',
+  }) async {
     trip = await createEmptyTrip('Toscana');
     day = (await (await trips()).days(trip)).first.id;
-    for (final (name, at) in [
-      ('Florence', _florence),
-      ('Siena', _siena),
-      ...then,
-    ]) {
+    for (final (name, at) in [(from, _florence), (to, _siena), ...then]) {
       await (await stops()).addStop(
         tripId: trip,
         dayId: day,
@@ -267,8 +268,12 @@ void main() {
   }
 
   /// The trip with a route of 40 minutes, changed and not saved.
-  Future<void> leaveChanged(WidgetTester tester) async {
-    await createTrip();
+  Future<void> leaveChanged(
+    WidgetTester tester, {
+    String from = 'Florence',
+    String to = 'Siena',
+  }) async {
+    await createTrip(from: from, to: to);
     await saveRoute(40);
     await change(tester);
   }
@@ -673,6 +678,103 @@ void main() {
     expect(_estimate(tester), startsWith('≈ 41 min'));
     expect(_enabled(tester, 'editRouteSave'), isFalse, reason: 'it is saved');
     expect(await drafts(), isEmpty);
+  });
+
+  group('a "Recalculate" stopped by the connection', () {
+    /// Asks for it, for a route of 40 minutes too old, from the open day.
+    Future<void> recalculate(WidgetTester tester) async {
+      await start(tester);
+      await tapKey(tester, 'trip-${trip.value}');
+      final DayLeg(:from, :to) = await leg();
+      await tapKey(tester, 'leg-${from.slotId.value}-${to.slotId.value}');
+      await _tap(tester, 'legRouteRecalculate');
+      routing.fail(_noConnection);
+      await _settle(tester);
+      expect((await leg()).route!.durationMin, 40);
+    }
+
+    testWidgets('and answered while the changes of another time are there '
+        'leaves them, and "Back to the saved route" goes to the answer', (
+      tester,
+    ) async {
+      await createTrip();
+      await saveRoute(40, calculated: DateTime.utc(2026, 1, 2, 10));
+      await change(tester);
+      await recalculate(tester);
+      await _tap(tester, 'legEditRoute');
+      expect(find.text(_fromLastTime), findsOneWidget);
+      final points = _points(tester);
+      final asked = routing.calls.length;
+
+      await background(tester, on: true);
+      await background(tester, on: false);
+      expect(routing.calls, hasLength(asked + 1));
+      routing.answer(41);
+      await _settle(tester);
+      expect((await leg()).route!.durationMin, 41);
+      expect(_points(tester), points);
+      expect(_estimate(tester), startsWith('≈ 50 min'));
+      expect(await drafted(), [1]);
+
+      expect(_undoSays(tester), _toSaved);
+      await _tap(tester, 'editRouteUndo');
+      expect(_points(tester), isEmpty);
+      expect(_estimate(tester), startsWith('≈ 41 min'));
+    });
+
+    for (final again in ['"Retry"', 'the return to the foreground']) {
+      testWidgets('does not replace the route the user saves meanwhile, with '
+          '$again', (tester) async {
+        await createTrip();
+        await saveRoute(40, calculated: DateTime.utc(2026, 1, 2, 10));
+        await recalculate(tester);
+        await _tap(tester, 'legEditRoute');
+        await _bend(tester);
+        routing.answer(50);
+        await _settle(tester);
+        await _tap(tester, 'editRouteSave');
+        expect(_screen, findsNothing);
+        final asked = routing.calls.length;
+
+        if (again == '"Retry"') {
+          await _tap(tester, 'dayRoutesRetry');
+        } else {
+          await background(tester, on: true);
+          await background(tester, on: false);
+        }
+        expect(find.byKey(const Key('dayRoutesRetry')), findsNothing);
+        expect(routing.calls, hasLength(asked));
+        final route = (await leg()).route!;
+        expect(route.durationMin, 50);
+        expect(route.editedByUser, isTrue);
+      });
+    }
+
+    // A bug: "Save" took it away also when it saved nothing.
+    testWidgets('is asked again with "Retry" if the route of the user could '
+        'not be saved', (tester) async {
+      await createTrip();
+      await saveRoute(40, calculated: DateTime.utc(2026, 1, 2, 10));
+      await recalculate(tester);
+      await _tap(tester, 'legEditRoute');
+      await _bend(tester);
+      routing.answer(50);
+      await _settle(tester);
+      await breakDisk(database);
+      await _tap(tester, 'editRouteSave');
+      expect(_screen, findsOneWidget);
+      await repairDisk(database);
+      await _tap(tester, 'closeEditRoute');
+      await _tap(tester, 'editRouteLeave');
+      expect(_screen, findsNothing);
+      final asked = routing.calls.length;
+
+      await _tap(tester, 'dayRoutesRetry');
+      expect(routing.calls, hasLength(asked + 1));
+      routing.answer(41);
+      await _settle(tester);
+      expect((await leg()).route!.durationMin, 41);
+    });
   });
 
   testWidgets('the answer of a "Recalculate" that comes with the menu of a '
@@ -1348,6 +1450,41 @@ void main() {
       await tapKey(tester, 'routeDraftResume');
       expect(tester.takeException(), isNull);
       expect(_undoSays(tester), _toSaved);
+    });
+
+    testWidgets('has room for it, and for the changes resumed, with system '
+        'text at 200% on a phone on its side and long names', (tester) async {
+      await leaveChanged(
+        tester,
+        from: 'Basilica di San Francesco e Sacro Convento, con il museo',
+        to: 'Santuario della Madonna di Montenero, terrazza panoramica',
+      );
+      await start(tester, size: const Size(740, 360), textScale: 2);
+      Future<void> reach(String key) async {
+        await tester.ensureVisible(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+        expect(find.byKey(Key(key)).hitTestable(), findsOneWidget, reason: key);
+        expect(tester.takeException(), isNull, reason: key);
+      }
+
+      await reach('routeDraftClose');
+      await reach('routeDraftResume');
+      await tapKey(tester, 'routeDraftResume');
+      expect(tester.takeException(), isNull);
+      expect(find.text(_fromLastTime), findsOneWidget);
+      for (final key in [
+        'closeEditRoute',
+        'editRouteEstimate',
+        'routeAvoidHighways',
+        'editRouteSaveAsPlan',
+        'editRouteSave',
+        'editRouteUndo',
+      ]) {
+        await reach(key);
+      }
+      expect(_undoSays(tester), _toSaved);
+      await tapKey(tester, 'editRouteUndo');
+      expect(_estimate(tester), startsWith('≈ 40 min'));
     });
   });
 

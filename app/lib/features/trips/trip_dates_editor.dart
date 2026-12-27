@@ -91,13 +91,15 @@ class TripDatesEditor extends ConsumerWidget {
     required bool start,
   }) async {
     final today = ref.read(todayProvider)();
-    final current = start ? value.start : value.end;
+    final initial = (start ? value.start : value.end) ?? value.start ?? today;
     final first = start ? today.addDays(-365) : (value.start ?? today);
+    final last = start ? today.addDays(3650) : first.addDays(364);
     final picked = await showDatePicker(
       context: context,
-      initialDate: (current ?? value.start ?? today).toDateTime(),
-      firstDate: first.toDateTime(),
-      lastDate: (start ? today.addDays(3650) : first.addDays(364)).toDateTime(),
+      initialDate: initial.toDateTime(),
+      // The date chosen is always among them, however far.
+      firstDate: (initial.compareTo(first) < 0 ? initial : first).toDateTime(),
+      lastDate: (initial.compareTo(last) > 0 ? initial : last).toDateTime(),
     );
     if (picked == null) return;
     final date = LocalDate.of(picked);
