@@ -405,6 +405,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
       days: days,
       segments: segments,
       day: day,
+      destination: summary.placedDestination,
       selectedSlot: wide ? openSlot : null,
       selectedLeg: wide ? openLeg : null,
       coveredLeft: wide && panel != null ? _detailsWidth : 0,

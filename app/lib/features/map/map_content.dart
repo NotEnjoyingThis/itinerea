@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import 'dart:math' show pow;
+import 'dart:math' show cos, max, pi, pow;
 import 'dart:ui' show Offset;
 
 import '../../core/models/ids.dart';
@@ -175,6 +175,28 @@ List<Coordinates> pointsToFrame(
     if (ofDay.isNotEmpty) return ofDay;
   }
   return pointsOf(days);
+}
+
+/// What the map frames for the destination of a trip without a stop on the
+/// map (F1.7): its position or, when it reaches further
+/// ([PlaceSnapshot.extentKm]), the far sides of the area. Empty without a
+/// position.
+List<Coordinates> destinationToFrame(PlaceSnapshot destination) {
+  final centre = destination.coordinates;
+  final km = destination.extentKm;
+  if (centre == null) return const [];
+  if (km == null) return [centre];
+  final north = km / 111.2;
+  // Near the poles no wider than about 80 degrees of latitude.
+  final east = north / max(cos(centre.lat * pi / 180), 0.17);
+  return [
+    for (final (dLat, dLon) in [(north, east), (-north, -east)])
+      Coordinates(
+        lat: (centre.lat + dLat).clamp(-85, 85),
+        // Past 180 on purpose: the area stays whole across the meridian.
+        lon: centre.lon + dLon,
+      ),
+  ];
 }
 
 /// Stops shown as one marker, because their touch areas overlap on screen

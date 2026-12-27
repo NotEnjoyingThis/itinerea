@@ -64,7 +64,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | Prima della 3 | Flutter 3.50.4: su Windows nessuna caduta con la mappa aperta in 68 aperture, con la 3.50.0 erano 9 ([`DECISIONS.md`](DECISIONS.md), 27/12/2026) | **Fatta** il 27/12/2026 (PR n. 56) |
 | 3 | App chiusa in "Modifica percorso": le modifiche restano come bozza e si riprendono dalla Home (F1.5, S07) | **Fatta** il 27/12/2026 (PR n. 57) |
 | 4 | "Ricalcola" dimenticato senza connessione; calendario della data di inizio; menu di una tappa e fogli su un telefono in orizzontale, con il testo al 200% o la tastiera aperta (F1.5, F1.1, F1.2) | **Fatta** il 27/12/2026 (PR n. 58) |
-| 5 | Mappa di un viaggio senza tappe aperta sulla prima destinazione; testo di OpenStreetMap con il menu ☰; test mancanti: "data non nota" in tre punti, due casi di "Apri nel navigatore", accessibilità e testo al 200% sulle schermate nuove di M4, tocchi contati nei flussi FL5, FL7 e FL9 su desktop (PRD 7.5) | Da fare |
+| 5 | Mappa di un viaggio senza tappe aperta sulla prima destinazione; testo di OpenStreetMap con il menu ☰; test mancanti: "data non nota" in tre punti, due casi di "Apri nel navigatore", accessibilità e testo al 200% sulle schermate nuove di M4, tocchi contati nei flussi FL5, FL7 e FL9 su desktop (PRD 7.5); il viaggio tiene l'ultima durata scelta, con le date o con il numero di giorni (F1.1) | **Fatta** il 27/12/2026 (PR n. 59) |
 
 "App chiusa mentre si scrive" è stata provata il 26/12/2026, su Windows (× e Alt+F4) e sull'emulatore Android (chiusa dal sistema e tolta dalle recenti): **il testo di un campo e le modifiche a un percorso si perdono in tutti e quattro i casi.** È quindi un bug. Il testo dei campi di tappe e tratte ora si salva (PR 2), e le modifiche a un percorso restano come bozza (PR 3).
 
@@ -78,6 +78,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 - **spegnere Windows** dal menu Start (1) con il cursore in un campo e un testo appena scritto, (2) con una modifica al percorso non salvata. Poi le stesse due con il **tasto di accensione** e Itinerea in primo piano: lì il testo del campo si può perdere, la modifica al percorso no (dalla PR 3);
 - **il menu dei livelli della mappa con l'Assistente vocale di Windows:** aprirlo, chiuderlo e controllare che dopo legga ancora il resto della schermata;
 - **su Windows, con il cursore in un campo di una tappa:** passare a un'altra finestra con Alt+Tab, e un link appena scritto chiuso con la ×. Il testo si deve ritrovare;
+- **le parti nuove delle PR 4 e 5, su Windows e sul telefono:** la mappa di un viaggio con una destinazione e nessuna tappa, con le tile vere; la data di inizio spostata in "Date", e un viaggio con il solo numero di giorni a cui si dà l'inizio; "Naviga" con OpenStreetMap, per controllare che sul telefono il campo della partenza sia nel menu ☰; sul telefono in orizzontale, "Aggiungi tappa" con la tastiera aperta e il menu di una tappa;
 - documenti: PRD, ROADMAP, README e DECISIONS.
 
 ### M5: requisiti già decisi

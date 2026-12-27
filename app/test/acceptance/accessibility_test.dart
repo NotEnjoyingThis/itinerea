@@ -3,7 +3,8 @@
 // Accessibility of the screens of M3 and M4 (PRD T7, S01-S07 and their
 // sheets):
 // targets to touch, labels and contrast in both themes, and no overflow
-// with system text at 200%, on a small phone and on a desktop. The whole
+// with system text at 200%, on a small phone, on a phone on its side and on a
+// desktop. The whole
 // app on a database in memory.
 
 import 'package:drift/native.dart';
@@ -330,13 +331,16 @@ void main() {
   }) async {
     await showMap(tester);
     await toggleLayers(tester, PoiLayer.values);
+    // On a phone on its side the controls leave only a strip free, between
+    // the labels and "+" (docs/DECISIONS.md, open points).
+    final low = tester.getSize(find.byType(TripMap)).height < 400;
     tester
         .widget<FlutterMap>(find.byType(FlutterMap))
         .mapController!
         .move(
           LatLng(place.lat, place.lon),
           zoom,
-          offset: const Offset(120, -40),
+          offset: low ? const Offset(103, 76) : const Offset(120, -40),
         );
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
@@ -468,6 +472,18 @@ void main() {
       // From the top: no field is cut by the edge of the list.
       await tester.ensureVisible(find.text('Passo 2 di 3'));
       await tester.pumpAndSettle();
+    },
+    'dates of a trip': (tester) async {
+      await openTrip(tester);
+      await tapKey(tester, 'tripMenu');
+      await tapKey(tester, 'tripEditDates');
+      expect(find.byKey(const Key('datesSave')), findsOneWidget);
+    },
+    'choice of the time zone': (tester) async {
+      await openTrip(tester);
+      await tapKey(tester, 'tripMenu');
+      await tapKey(tester, 'tripChangeTimezone');
+      expect(find.byKey(const Key('timezoneSearch')), findsOneWidget);
     },
     'destinations of a trip': openDestinations,
     'place of a destination': (tester) async {
@@ -749,6 +765,7 @@ void main() {
     for (final MapEntry(key: name, value: scene) in scenes.entries) {
       for (final (device, size) in [
         ('small phone', const Size(320, 640)),
+        ('phone on its side', const Size(740, 360)),
         ('desktop', const Size(1440, 900)),
       ]) {
         testWidgets('$name, $device', (tester) async {

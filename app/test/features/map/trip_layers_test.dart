@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:itinerea/core/database/cache_store.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/database_providers.dart';
 import 'package:itinerea/core/database/entity_store.dart';
@@ -20,12 +21,14 @@ import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/providers/map_places.dart';
+import 'package:itinerea/core/providers/place_details_lookup.dart';
 import 'package:itinerea/features/day/add_stop_sheet.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
 import 'package:itinerea/features/map/place_card.dart';
 import 'package:itinerea/features/map/trip_map.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
+import 'package:itinerea/features/trips/trip_providers.dart';
 import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:itinerea/l10n/generated/app_localizations.dart';
 import 'package:latlong2/latlong.dart';
@@ -418,6 +421,31 @@ void main() {
       expect(find.text('No places in this area'), findsOneWidget);
     });
 
+    testWidgets('a map zoomed in for the places stays there when the trip gets '
+        'a destination (F1.7)', (tester) async {
+      await createTrip();
+      await (await stops()).deleteStop(duomo);
+      await openMap(tester);
+      await toggleLayers(tester, [PoiLayer.hotels]);
+      await tapKey(tester, 'mapLayersZoomIn');
+      await standStill(tester);
+      final left = map(tester).camera;
+      expect(left.zoom, 14);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TripMap)),
+      );
+      await container.read(tripDestinationsProvider(trip).future);
+      await container
+          .read(tripDestinationsProvider(trip).notifier)
+          .change(
+            (_) => const [PlaceSnapshot(name: 'Siena', coordinates: _siena)],
+          );
+      await tester.pumpAndSettle();
+      expect(map(tester).camera.center, left.center);
+      expect(map(tester).camera.zoom, left.zoom);
+    });
+
     testWidgets('on a huge screen too, until the area is small enough', (
       tester,
     ) async {
@@ -701,6 +729,35 @@ void main() {
       expect(onCard('24/7'), findsOneWidget);
       await waitForDetails(tester);
       expect(asked(), ['N2']);
+    });
+
+    testWidgets('kept with a date in the future says that their date is '
+        'unknown (T4)', (tester) async {
+      transport.goOffline();
+      await createTrip();
+      await openMap(tester);
+      final wrong = DateTime.now().toUtc().add(const Duration(days: 400));
+      await CacheStore(
+        await ProviderScope.containerOf(tester.element(find.byType(TripMap)))
+            .read(cacheDatabaseProvider.future),
+      ).write(
+        PlaceDetailsLookup.cacheKind,
+        'N2',
+        PlaceDetails(fetchedAt: wrong, openingHours: '24/7').toJson(),
+        fetchedAt: wrong,
+      );
+      await toggleLayers(tester, [PoiLayer.hotels]);
+      await open(tester, _hotel);
+      await waitForDetails(tester);
+
+      expect(onCard('24/7'), findsOneWidget);
+      expect(
+        onCard(
+          'From OpenStreetMap, update date unknown: they may have changed',
+        ),
+        findsOneWidget,
+      );
+      expect(onCard('updated on'), findsNothing);
     });
 
     testWidgets('shows them also if this device cannot keep them', (

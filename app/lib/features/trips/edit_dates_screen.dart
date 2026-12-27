@@ -128,6 +128,7 @@ class _EditDatesScreenState extends ConsumerState<EditDatesScreen> {
                       constraints: const BoxConstraints(maxWidth: 520),
                       child: TripDatesEditor(
                         value: dates,
+                        savedStart: trip?.startDate,
                         showProblems: _tried,
                         onChanged: (value) => setState(() => _dates = value),
                       ),

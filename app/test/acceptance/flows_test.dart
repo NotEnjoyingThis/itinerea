@@ -7,7 +7,9 @@
 // FL1 is 2 taps in M3: the "+" menu with three choices comes with expenses
 // and bookings (M5), and then FL1 is 3 taps as planned. FL7 is 3 taps and a
 // drag from the details of the leg, 2 and a drag with "Route" on its row
-// (M4). FL9 on a desktop is one drag of the stop onto a day, and no tap (M4).
+// (M4). FL9 on a desktop is one drag of the stop onto a day, and no tap (M4);
+// from the details of the stop it is 3. On a desktop the taps are clicks of a
+// mouse.
 
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -31,11 +33,16 @@ import '../support/osm_samples.dart';
 import '../support/test_app.dart';
 import '../support/valhalla_samples.dart';
 
+const _desktop = Size(1440, 900);
+const _devices = [('phone', Size(390, 844)), ('desktop', _desktop)];
+
 /// Counts the taps of a flow.
 class _Taps {
-  _Taps(this._tester);
+  /// With the mouse, or with a finger.
+  _Taps(this._tester, {this.mouse = false});
 
   final WidgetTester _tester;
+  final bool mouse;
   int count = 0;
 
   /// Drags, which are not taps.
@@ -43,7 +50,12 @@ class _Taps {
 
   Future<void> key(String key) async {
     count++;
-    await tapKey(_tester, key);
+    if (!mouse) return tapKey(_tester, key);
+    final target = find.byKey(Key(key));
+    await _tester.ensureVisible(target);
+    await _tester.pumpAndSettle();
+    await _tester.tap(target, kind: PointerDeviceKind.mouse);
+    await _tester.pumpAndSettle();
   }
 
   Future<void> longPress(String text) async {
@@ -54,9 +66,14 @@ class _Taps {
 
   /// Drags [text] with the mouse onto the widget with [key].
   Future<void> dragOnto(String text, String key) async {
+    await _dragWithMouse(
+      _tester.getCenter(find.text(text)),
+      _tester.getCenter(find.byKey(Key(key))),
+    );
+  }
+
+  Future<void> _dragWithMouse(Offset from, Offset to) async {
     drags++;
-    final from = _tester.getCenter(find.text(text));
-    final to = _tester.getCenter(find.byKey(Key(key)));
     final gesture = await _tester.startGesture(
       from,
       kind: PointerDeviceKind.mouse,
@@ -69,8 +86,12 @@ class _Taps {
     await _tester.pumpAndSettle();
   }
 
-  /// Drags the widget with [key] by [offset] with a finger.
+  /// Drags the widget with [key] by [offset].
   Future<void> dragBy(String key, Offset offset) async {
+    if (mouse) {
+      final from = _tester.getCenter(find.byKey(Key(key)));
+      return _dragWithMouse(from, from + offset);
+    }
     drags++;
     await _tester.timedDrag(
       find.byKey(Key(key)),
@@ -144,7 +165,7 @@ void main() {
       ),
     );
     await tapKey(tester, 'trip-${tripId.value}');
-    return _Taps(tester);
+    return _Taps(tester, mouse: size == _desktop);
   }
 
   group('flows of M3 (PRD 7.5, T1)', () {
@@ -224,7 +245,10 @@ void main() {
 
     /// Opens the second day, with a leg by car from Florence to Siena whose
     /// route is calculated. Returns the key of the leg.
-    Future<(_Taps, String)> openDayWithRoute(WidgetTester tester) async {
+    Future<(_Taps, String)> openDayWithRoute(
+      WidgetTester tester,
+      Size size,
+    ) async {
       final store = await EntityStore.open(database);
       for (final (name, at) in const [
         ('Firenze', Coordinates(lat: 43.7696, lon: 11.2558)),
@@ -243,7 +267,7 @@ void main() {
         leg: await storedLeg(),
         mode: LegMode.car,
       );
-      final taps = await openDay(tester);
+      final taps = await openDay(tester, size: size);
       await tapKey(tester, 'day-2');
       final leg = await storedLeg();
       expect(leg.route?.durationMin, 60);
@@ -251,37 +275,54 @@ void main() {
       return (taps, '${leg.from.slotId.value}-${leg.to.slotId.value}');
     }
 
-    testWidgets('FL7: change the route of a leg from its details, 3 taps and '
-        'a drag', (tester) async {
-      final (taps, leg) = await openDayWithRoute(tester);
+    for (final (device, size) in _devices) {
+      testWidgets('FL7: change the route of a leg from its details, 3 taps and '
+          'a drag, $device', (tester) async {
+        final (taps, leg) = await openDayWithRoute(tester, size);
 
-      await taps.key('leg-$leg');
-      await taps.key('legEditRoute');
-      await taps.dragBy('editRouteHandle-0', const Offset(60, 0));
-      await taps.key('editRouteSave');
+        await taps.key('leg-$leg');
+        await taps.key('legEditRoute');
+        await taps.dragBy('editRouteHandle-0', const Offset(60, 0));
+        await taps.key('editRouteSave');
 
-      expect((taps.count, taps.drags), (3, 1));
-      final route = (await storedLeg()).route!;
-      expect((route.editedByUser, route.waypoints.length), (true, 1));
-    });
+        expect((taps.count, taps.drags), (3, 1));
+        final route = (await storedLeg()).route!;
+        expect((route.editedByUser, route.waypoints.length), (true, 1));
+      });
 
-    testWidgets('FL7: with "Route" on the row, 2 taps and a drag', (
+      testWidgets('FL7: with "Route" on the row, 2 taps and a drag, $device', (
+        tester,
+      ) async {
+        final (taps, leg) = await openDayWithRoute(tester, size);
+
+        await taps.key('legEditRoute-$leg');
+        await taps.dragBy('editRouteHandle-0', const Offset(60, 0));
+        await taps.key('editRouteSave');
+
+        expect((taps.count, taps.drags), (2, 1));
+        expect((await storedLeg()).route!.editedByUser, isTrue);
+      });
+    }
+
+    testWidgets('FL9 on a desktop: from the details of the stop, 3 taps', (
       tester,
     ) async {
-      final (taps, leg) = await openDayWithRoute(tester);
+      final taps = await openDay(tester, size: _desktop);
 
-      await taps.key('legEditRoute-$leg');
-      await taps.dragBy('editRouteHandle-0', const Offset(60, 0));
-      await taps.key('editRouteSave');
+      final stops = await StopRepository(await EntityStore.open(database))
+          .stopsOfDay(days.first);
+      await taps.key('stop-${stops.last.slotId.value}');
+      await taps.key('stopMove');
+      await taps.key('moveToDay-2');
 
-      expect((taps.count, taps.drags), (2, 1));
-      expect((await storedLeg()).route!.editedByUser, isTrue);
+      expect(taps.count, 3);
+      expect(await namesOf(days.last), ['Pranzo']);
     });
 
     testWidgets('FL9 on a desktop: drag a stop onto a day, no tap', (
       tester,
     ) async {
-      final taps = await openDay(tester, size: const Size(1440, 900));
+      final taps = await openDay(tester, size: _desktop);
 
       await taps.dragOnto('Pranzo', 'day-2');
 
@@ -291,30 +332,33 @@ void main() {
     });
   });
 
-  testWidgets('FL5: navigate to the next stop, 2 taps the first time, then 1, '
-      'also after a restart (F1.12)', (tester) async {
-    final trip = await NavigateTrip.create(database, [
-      planStop('Uffizi'),
-      planStop('Pranzo', by: LegMode.walk),
-    ]);
-    final uffizi = 'navigate-${(await trip.slot('Uffizi')).value}';
-    await trip.openApp(tester);
-    var taps = _Taps(tester);
-    await taps.key(uffizi);
-    await taps.key('navigator-googleMaps');
-    expect((taps.count, trip.links.opened.length), (2, 1));
+  for (final (device, size) in _devices) {
+    testWidgets('FL5: navigate to the next stop, 2 taps the first time, then '
+        '1, also after a restart (F1.12), $device', (tester) async {
+      final trip = await NavigateTrip.create(database, [
+        planStop('Uffizi'),
+        planStop('Pranzo', by: LegMode.walk),
+      ]);
+      final uffizi = 'navigate-${(await trip.slot('Uffizi')).value}';
+      final mouse = size == _desktop;
+      await trip.openApp(tester, size: size);
+      var taps = _Taps(tester, mouse: mouse);
+      await taps.key(uffizi);
+      await taps.key('navigator-googleMaps');
+      expect((taps.count, trip.links.opened.length), (2, 1));
 
-    taps = _Taps(tester);
-    await taps.key(uffizi);
-    expect((taps.count, trip.links.opened.length), (1, 2));
+      taps = _Taps(tester, mouse: mouse);
+      await taps.key(uffizi);
+      expect((taps.count, trip.links.opened.length), (1, 2));
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await trip.openApp(tester);
-    taps = _Taps(tester);
-    await taps.key(uffizi);
-    expect((taps.count, trip.links.opened.length), (1, 3));
-    expect(trip.links.opened.toSet(), hasLength(1));
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await trip.openApp(tester, size: size);
+      taps = _Taps(tester, mouse: mouse);
+      await taps.key(uffizi);
+      expect((taps.count, trip.links.opened.length), (1, 3));
+      expect(trip.links.opened.toSet(), hasLength(1));
+    });
+  }
 
   // Not one of the flows FL1-FL9: PRD 7.5 counts what the destinations add
   // to the creation of a trip, after the tap on their field.

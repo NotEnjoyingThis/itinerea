@@ -187,6 +187,7 @@ void main() {
     List<Coordinates> waypoints = const [],
     LegMode mode = LegMode.car,
     String geometry = florenceSienaLine,
+    DateTime? at,
   }) async {
     final leg = await storedLeg();
     await (await legs()).saveEditedRoute(
@@ -202,7 +203,7 @@ void main() {
         ),
         mode: mode,
         provider: 'valhalla-fossgis',
-        now: DateTime.now(),
+        now: at ?? DateTime.now(),
         waypoints: waypoints,
       ),
     );
@@ -260,6 +261,27 @@ void main() {
     await openTrip(tester, size: size);
     await openEditor(tester);
   }
+
+  testWidgets(
+    'a route dated in the future says that its date is unknown (T4)',
+    (tester) async {
+      await createTrip();
+      await saveRoute(40, at: DateTime.now().add(const Duration(days: 400)));
+      await openTrip(tester);
+      await openEditor(tester);
+
+      expect(
+        find.descendant(
+          of: _screen,
+          matching: find.text(
+            'Estimate by Valhalla (FOSSGIS), calculation date unknown',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('calculated on'), findsNothing);
+    },
+  );
 
   testWidgets('takes no touch while it saves, then closes', (tester) async {
     await openSaved(tester, waypoints: [_greve]);

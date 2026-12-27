@@ -294,6 +294,35 @@ void main() {
     );
   });
 
+  testWidgets('a plan whose route is dated in the future says that its date is '
+      'unknown (T4)', (tester) async {
+    await createLeg();
+    final saved = await leg();
+    await (await legs()).addPlan(
+      tripId: trip,
+      dayId: day,
+      leg: saved,
+      mode: LegMode.car,
+      route: saved.routeOf(
+        const RouteCalculation(
+          geometry: florenceSienaLine,
+          durationMin: 9,
+          distanceM: 2100,
+        ),
+        mode: LegMode.car,
+        provider: 'valhalla-fossgis',
+        now: DateTime.now().add(const Duration(days: 400)),
+      ),
+    );
+    await openDay(tester);
+    await openPlans(tester);
+
+    expect(
+      details(tester, 'b'),
+      'Plan B · ≈ 9 min · 2.1 km · Calculation date unknown',
+    );
+  });
+
   testWidgets('an alternative is added from the details with its means; it is '
       'not in use, and asks nothing to the service', (tester) async {
     await createLeg();

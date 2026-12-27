@@ -321,6 +321,7 @@ class TripMap extends ConsumerStatefulWidget {
     required this.onOpenPlace,
     required this.onAddPlace,
     required this.layersMenu,
+    this.destination,
     this.selectedSlot,
     this.selectedLeg,
     this.openPlace,
@@ -337,6 +338,10 @@ class TripMap extends ConsumerStatefulWidget {
 
   /// The day open in the list.
   final DaySummary day;
+
+  /// First destination of the trip with a position: the map shows it until a
+  /// stop has a position, unless the user has moved the map.
+  final PlaceSnapshot? destination;
 
   /// Stop open in the list: highlighted and framed.
   final EntityId? selectedSlot;
@@ -375,6 +380,13 @@ class TripMap extends ConsumerStatefulWidget {
   ConsumerState<TripMap> createState() => _TripMapState();
 }
 
+/// What the map shows: see [_TripMapState._content].
+typedef _Content = ({
+  DayOnMap open,
+  List<DayOnMap> shown,
+  PlaceSnapshot? destination,
+});
+
 class _TripMapState extends ConsumerState<TripMap>
     with SingleTickerProviderStateMixin, _AppMap {
   // T2: the list and the controls first, the map from the frame after,
@@ -383,13 +395,17 @@ class _TripMapState extends ConsumerState<TripMap>
   bool _ready = false;
   // The days read last: shown while another day is read, so that the map
   // stays as it is.
-  (DayOnMap, List<DayOnMap>)? _last;
+  _Content? _last;
   bool _tripView = false;
   Size _size = Size.zero;
   // What was framed last: the day, the view and how many stops; the stop or
   // the leg open. The map frames again when they change.
   Object? _framedView;
   Object? _framedSelection;
+  // The destination framed last, and whether the user has moved the map since
+  // it was framed whole: then a destination does not move it.
+  Object? _framedDestination;
+  bool _moved = false;
 
   final _topControls = GlobalKey();
   final _bottomLabels = GlobalKey();
@@ -427,8 +443,9 @@ class _TripMapState extends ConsumerState<TripMap>
   void _layersChanged() => setState(() {});
 
   /// The day open, and the days shown: in the trip view every day whose
-  /// stops are read. Null until the open day is read.
-  (DayOnMap, List<DayOnMap>)? _content() {
+  /// stops are read. With them the destination, only while no day of the trip
+  /// has a stop on the map. Null until the days needed are read.
+  _Content? _content() {
     DayOnMap? dayOf(DaySummary day) {
       final stops = ref.watch(dayStopsProvider(day.id)).value;
       final legs = ref.watch(dayLegsProvider(day.id)).value;
@@ -445,30 +462,43 @@ class _TripMapState extends ConsumerState<TripMap>
 
     final open = dayOf(widget.day);
     if (open == null) return null;
+    var destination = open.stops.isEmpty ? widget.destination : null;
+    if (destination != null) {
+      final others = [
+        for (final day in widget.days)
+          if (day.id != widget.day.id) ref.watch(dayStopsProvider(day.id)),
+      ];
+      if (others.any((stops) => !stops.hasValue && !stops.hasError)) {
+        return null;
+      }
+      final placed = others
+          .expand((stops) => stops.value ?? const <DayStop>[])
+          .any((stop) => stop.place?.coordinates != null);
+      if (placed) destination = null;
+    }
     return (
-      open,
-      [
+      open: open,
+      shown: [
         for (final day in widget.days)
           if (day.id == widget.day.id) open else if (_tripView) ?dayOf(day),
       ],
+      destination: destination,
     );
   }
 
-  /// How the camera frames what [pointsToFrame] gives; null when nothing
-  /// has a position.
-  CameraFit? _fit(
-    DayOnMap open,
-    List<DayOnMap> shown, {
-    required bool selection,
-    double? zoom,
-  }) {
-    final points = pointsToFrame(
-      shown,
-      open: open,
-      trip: _tripView,
-      stop: selection ? widget.selectedSlot : null,
-      leg: selection ? widget.selectedLeg : null,
-    );
+  /// How the camera frames what [pointsToFrame] gives or, in a trip without
+  /// stops on the map, its destination; null when nothing has a position.
+  CameraFit? _fit(_Content content, {required bool selection, double? zoom}) {
+    final destination = content.destination;
+    final points = destination != null
+        ? destinationToFrame(destination)
+        : pointsToFrame(
+            content.shown,
+            open: content.open,
+            trip: _tripView,
+            stop: selection ? widget.selectedSlot : null,
+            leg: selection ? widget.selectedLeg : null,
+          );
     if (points.isEmpty) return null;
     final covered = _coveredIn(_size.width);
     return _fitPoints(
@@ -477,7 +507,11 @@ class _TripMapState extends ConsumerState<TripMap>
       clear: _clear,
       tight: EdgeInsets.fromLTRB(covered + 16, 16, 16, 16),
       // A stop alone keeps the zoom, unless the map is far away.
-      singleZoom: zoom == null || zoom < 12 ? 14 : zoom,
+      singleZoom: destination != null
+          ? 12
+          : zoom == null || zoom < 12
+          ? 14
+          : zoom,
     );
   }
 
@@ -520,13 +554,10 @@ class _TripMapState extends ConsumerState<TripMap>
 
   /// Frames what is open in the list when it changed since the last time;
   /// otherwise the whole day or trip, when the day, the view or the stops
-  /// changed.
-  void _frameIfChanged(
-    DayOnMap open,
-    List<DayOnMap> shown, {
-    bool animate = true,
-  }) {
+  /// changed. A destination only while the user has not moved the map.
+  void _frameIfChanged(_Content content, {bool animate = true}) {
     if (!mounted || !_ready) return;
+    final (:shown, :destination, open: _) = content;
     // The trip once every day is read: one move, not two.
     if (_tripView && shown.length < widget.days.length) return;
     _measureControls();
@@ -545,20 +576,40 @@ class _TripMapState extends ConsumerState<TripMap>
     );
     final selects = widget.selectedSlot != null || widget.selectedLeg != null;
     final newSelection = selection != _framedSelection && selects;
-    if (newSelection || view != _framedView) {
+    final towards = switch (destination) {
+      PlaceSnapshot(coordinates: final at?, :final extentKm) => (
+        at.lat,
+        at.lon,
+        extentKm,
+      ),
+      _ => null,
+    };
+    final newDestination = towards != null && towards != _framedDestination;
+    if ((newSelection || view != _framedView || newDestination) &&
+        !(destination != null && _moved)) {
       final camera = _controller.camera;
-      final fit = _fit(open, shown, selection: newSelection, zoom: camera.zoom);
-      if (fit != null) _moveTo(fit.fit(camera), animate: animate);
+      final fit = _fit(content, selection: newSelection, zoom: camera.zoom);
+      if (fit != null) super._moveTo(fit.fit(camera), animate: animate);
     }
     _framedView = view;
     _framedSelection = selection;
+    _framedDestination = towards;
+  }
+
+  /// Moves the map for the user, not to frame it: "+", "−", their keys and
+  /// what zooms to the places.
+  @override
+  void _moveTo(MapCamera target, {bool animate = true}) {
+    _moved = true;
+    super._moveTo(target, animate: animate);
   }
 
   /// Frames the whole day, or the trip, whatever is open in the list.
-  void _frameAll(DayOnMap open, List<DayOnMap> shown) {
+  void _frameAll(_Content content) {
     _measureControls();
-    final fit = _fit(open, shown, selection: false);
-    if (fit != null) _moveTo(fit.fit(_controller.camera));
+    _moved = false;
+    final fit = _fit(content, selection: false);
+    if (fit != null) super._moveTo(fit.fit(_controller.camera));
   }
 
   Future<void> _tapGroup(MarkerGroup group, BuildContext marker) async {
@@ -609,6 +660,7 @@ class _TripMapState extends ConsumerState<TripMap>
     if (event.source != MapEventSource.mapController &&
         event.source != MapEventSource.nonRotatedSizeChange) {
       _uncovers = false;
+      _moved = true;
     }
     if (_layers.on.isEmpty) return;
     _still?.cancel();
@@ -815,7 +867,7 @@ class _TripMapState extends ConsumerState<TripMap>
     final content = fresh ?? _last;
     if (content == null) return ColoredBox(color: background);
     _last = content;
-    final (open, shown) = content;
+    final (:open, :shown, destination: _) = content;
     final dark = theme.brightness == Brightness.dark;
     final base = ref.watch(baseMapProvider(dark));
     // The places are in the tiles of the base map: they are read when it
@@ -834,7 +886,7 @@ class _TripMapState extends ConsumerState<TripMap>
         _measureControls();
         setState(() => _shown = true);
       } else if (fresh != null) {
-        _frameIfChanged(open, shown);
+        _frameIfChanged(content);
       }
     });
 
@@ -852,7 +904,7 @@ class _TripMapState extends ConsumerState<TripMap>
             final covered = _coveredIn(_size.width);
             final first = _size.isEmpty
                 ? null
-                : _fit(open, shown, selection: true)?.fit(_cameraOf(_size));
+                : _fit(content, selection: true)?.fit(_cameraOf(_size));
             return Stack(
               children: [
                 if (!_shown)
@@ -866,7 +918,7 @@ class _TripMapState extends ConsumerState<TripMap>
                         _ready = true;
                         _framedView = null;
                         // Settles on the controls just measured, unseen.
-                        _frameIfChanged(open, shown, animate: false);
+                        _frameIfChanged(content, animate: false);
                       },
                       onTap: widget.openPlace == null
                           ? null
@@ -987,7 +1039,7 @@ class _TripMapState extends ConsumerState<TripMap>
                     frameLabel: _tripView
                         ? l10n.mapFrameTrip
                         : l10n.mapFrameDay,
-                    frame: () => _frameAll(open, shown),
+                    frame: () => _frameAll(content),
                   ),
                 ),
               ],

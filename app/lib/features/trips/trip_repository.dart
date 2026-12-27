@@ -45,6 +45,11 @@ class TripSummary {
   /// The destinations, in order: places found by the search, or only names.
   final List<PlaceSnapshot> destinations;
 
+  /// The first of the [destinations] with a position, if there is one: where
+  /// a trip without stops is.
+  PlaceSnapshot? get placedDestination =>
+      destinations.where((place) => place.coordinates != null).firstOrNull;
+
   /// IANA time zone of the trip.
   final String? timezone;
 

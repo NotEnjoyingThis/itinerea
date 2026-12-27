@@ -61,7 +61,7 @@ jobs:
       - name: Test the days of a trip in Italy
         env:
           TZ: Europe/Rome
-        run: flutter test test/features/trips/trip_repository_test.dart
+        run: flutter test test/features/trips/trip_repository_test.dart test/features/trips/trip_dates_test.dart
 
   build-android:
     name: Build Android
