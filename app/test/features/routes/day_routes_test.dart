@@ -469,17 +469,44 @@ void main() {
       expect((await storedLegs()).single.route?.durationMin, 7);
     });
 
-    test('ends with an error of its own, shown on the leg', () async {
+    for (final reading in [false, true]) {
+      test('ends with an error of its own, shown on the leg'
+          '${reading ? ', also while the day is being read' : ''}', () async {
+        await recalculate();
+        if (reading) container.invalidate(dayLegsProvider(day));
+        routing.fail(const RouteFailure(RouteFailureKind.noRoute));
+        await pumpEventQueue();
+        expect(await statusOf(0), LegRouteStatus.noRoute);
+
+        await chooseBike();
+        routes().retry();
+        await pumpEventQueue();
+        expect(routing.calls, hasLength(1));
+        expect((await storedLegs()).single.route?.durationMin, 40);
+      });
+    }
+
+    test('is not over with an error that comes in another plan', () async {
       await recalculate();
+      final leg = (await storedLegs()).single;
+      await (await legs()).addPlan(
+        tripId: trip,
+        dayId: day,
+        leg: leg,
+        mode: LegMode.train,
+      );
+      final other = (await storedLegs()).single.alternatives.single;
+      await (await legs()).setActivePlan(other.legId!);
+      await reread();
       routing.fail(const RouteFailure(RouteFailureKind.noRoute));
       await pumpEventQueue();
-      expect(await statusOf(0), LegRouteStatus.noRoute);
 
+      await (await legs()).setActivePlan(leg.legId!);
       await chooseBike();
-      routes().retry();
+      expect(routing.calls.last.mode, LegMode.bike);
+      routing.answer(5);
       await pumpEventQueue();
-      expect(routing.calls, hasLength(1));
-      expect((await storedLegs()).single.route?.durationMin, 40);
+      expect((await storedLegs()).single.route?.durationMin, 5);
     });
   });
 

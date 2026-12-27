@@ -222,9 +222,17 @@ class DayRoutes extends Notifier<DayRoutesState> {
     return [...wanted.where(asked), ...wanted.where((one) => !asked(one))];
   }
 
+  /// The route to calculate for [leg], if any. Called with no request under
+  /// way and none stopped: one tried has failed.
   RouteRequest? _wanted(DayLeg leg, LegMode? mode) {
     final request = leg.routeRequest(mode);
-    if (request == null || _tried.contains(request)) return null;
+    if (request == null) return null;
+    if (_tried.contains(request)) {
+      // An error shown on the leg answers the user too. Decided here, with
+      // the leg of now: one that changed meanwhile asks for another route.
+      _asked.remove(_keyOf(leg));
+      return null;
+    }
     if (_asked.contains(_keyOf(leg))) return request;
     final edited = leg.route?.editedByUser ?? false;
     return edited || leg.routeFit(mode) == RouteFit.fits ? null : request;
@@ -297,12 +305,6 @@ class DayRoutes extends Notifier<DayRoutesState> {
       failure = LegRouteStatus.failed;
     }
     if (_closed || !_tried.contains(request)) return;
-    // The error answers the user too, unless the leg changed meanwhile: then
-    // it is on its way to another route.
-    final waiting = _waiting();
-    if (waiting != null && !waiting.any((one) => _keyOf(one.$1) == key)) {
-      _asked.remove(key);
-    }
     state = DayRoutesState(
       statuses: {...state.statuses, request: failure},
       stoppedBy: state.stoppedBy,
