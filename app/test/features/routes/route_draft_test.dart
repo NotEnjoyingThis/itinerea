@@ -675,6 +675,25 @@ void main() {
     expect(await drafts(), isEmpty);
   });
 
+  testWidgets('the answer of a "Recalculate" that comes with the menu of a '
+      'waypoint open leaves nothing to remove', (tester) async {
+    await createTrip();
+    await saveRoute(40, waypoints: [_greve]);
+    await start(tester);
+    await tapKey(tester, 'trip-${trip.value}');
+    final DayLeg(:from, :to) = await leg();
+    await tapKey(tester, 'leg-${from.slotId.value}-${to.slotId.value}');
+    await _tap(tester, 'legRouteRecalculate');
+    await _tap(tester, 'legEditRoute');
+    await _tap(tester, 'editRouteWaypoint-0');
+    routing.answer(41);
+    await _settle(tester);
+    expect(_points(tester), isEmpty);
+    await _tap(tester, 'editRouteRemoveWaypoint');
+    expect(tester.takeException(), isNull);
+    expect(_enabled(tester, 'editRouteUndo'), isFalse);
+  });
+
   // A bug: the home spoke of changes that were none.
   testWidgets('changes that lead to the answer of a "Recalculate" asked before '
       'them are none', (tester) async {
