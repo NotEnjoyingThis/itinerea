@@ -230,6 +230,53 @@ void main() {
       expect(edit.withProfile(null).changed, isTrue);
     });
 
+    test('differs from the start until the changes lead back to it', () {
+      final first = RouteStep(waypoints: [a, b], route: _route(60));
+      final start = RouteEdit.from(first);
+      expect(start.differs, isFalse);
+      // A route is not a choice of the user.
+      expect(start.withRoute(first, _route(70)).differs, isFalse);
+
+      // Also with changes that can be undone.
+      final moved = start.move(0, c);
+      expect(moved.differs, isTrue);
+      expect(moved.undo().differs, isFalse);
+      expect(moved.move(0, a).changed, isTrue);
+      expect(moved.move(0, a).differs, isFalse);
+
+      expect(start.add(2, c).differs, isTrue);
+      expect(start.remove(1).differs, isTrue);
+      expect(start.remove(1).add(1, b).differs, isFalse);
+      // The order is a choice too.
+      expect(start.remove(0).add(1, a).differs, isTrue);
+
+      final curvy = start.withProfile(
+        const RouteProfile(preference: RoutePreference.curvy),
+      );
+      expect(curvy.differs, isTrue);
+      expect(curvy.withProfile(null).differs, isFalse);
+    });
+
+    test('the changes of another time are resumed, and undone, as one', () {
+      final first = RouteStep(waypoints: [a], route: _route(60));
+      const curvy = RouteProfile(preference: RoutePreference.curvy);
+      var edit = RouteEdit.from(first)
+          .resume(RouteStep(waypoints: [a, b, c], profile: curvy));
+
+      expect(edit.current.resumed, isTrue);
+      expect(edit.current.waypoints, [a, b, c]);
+      expect(edit.current.profile, curvy);
+      // Also once their route is calculated, or after a change undone.
+      edit = edit.withRoute(edit.current, _route(90));
+      expect(edit.current.resumed, isTrue);
+      expect(edit.current.route!.durationMin, 90);
+      expect(edit.remove(0).current.resumed, isFalse);
+      expect(edit.remove(0).undo().current, same(edit.current));
+
+      expect(edit.undo().current, same(first));
+      expect(edit.undo().changed, isFalse);
+    });
+
     test('a route that comes for a change undone meanwhile changes nothing, '
         'and one for an earlier change is kept for it', () {
       final first = RouteStep(waypoints: [a], route: _route(60));

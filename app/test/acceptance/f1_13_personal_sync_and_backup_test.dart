@@ -25,5 +25,11 @@ void main() {
       () {},
       skip: 'M6 – F1.13',
     );
+
+    test(
+      'a backup made with a route draft on the device has neither the draft nor any other service value',
+      () {},
+      skip: 'M6 – F1.13',
+    );
   });
 }

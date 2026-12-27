@@ -370,9 +370,10 @@ void main() {
     await _settle(tester);
     final answer = disk.answer = Completer<void>();
     await _tap(tester, 'editRouteSave');
+    // Only of that save: the changes are still kept as a draft.
+    disk.answer = null;
     answer.completeError(mistake);
     await _settle(tester);
-    disk.answer = null;
 
     expect(tester.takeException(), mistake);
     expect(

@@ -1358,6 +1358,7 @@ class _EditRouteMapState extends ConsumerState<EditRouteMap>
   }
 
   Future<void> _openMenu(int index, BuildContext marker) async {
+    final of = widget.step.waypoints;
     final remove = await showMenu<bool>(
       context: context,
       position: _menuBy(marker),
@@ -1369,7 +1370,10 @@ class _EditRouteMapState extends ConsumerState<EditRouteMap>
         ),
       ],
     );
-    if ((remove ?? false) && mounted) widget.onRemove(index);
+    // The waypoints can change under the menu, when the saved route does.
+    if ((remove ?? false) && mounted && identical(of, widget.step.waypoints)) {
+      widget.onRemove(index);
+    }
   }
 
   /// A point of the map that can be dragged, with a touch area of 48 by 48.

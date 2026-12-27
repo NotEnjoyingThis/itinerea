@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/generated/app_localizations.dart';
 import 'messages.dart';
 
 /// The state of a field that saves when the user is done with it: on "done"
@@ -191,6 +192,9 @@ abstract class CommitFieldState<W extends ConsumerStatefulWidget, T>
     if (saved && clears && unchanged) _show(storedIn(widget));
     return saved;
   }
+
+  @override
+  String unsavedText(AppLocalizations l10n) => l10n.textNotSaved;
 
   @override
   void giveUp() {

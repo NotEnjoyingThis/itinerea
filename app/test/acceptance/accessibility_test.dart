@@ -33,6 +33,8 @@ import 'package:itinerea/features/navigate/navigator_sheet.dart';
 import 'package:itinerea/features/routes/edit_route_screen.dart';
 import 'package:itinerea/features/routes/leg_panel.dart';
 import 'package:itinerea/features/routes/leg_plans_sheet.dart';
+import 'package:itinerea/features/routes/route_draft.dart';
+import 'package:itinerea/features/routes/route_edit.dart';
 import 'package:itinerea/features/routes/route_preferences.dart';
 import 'package:itinerea/features/settings/settings_screen.dart';
 import 'package:itinerea/features/trips/trip_destinations_screen.dart';
@@ -396,6 +398,38 @@ void main() {
     await addDestinations(tester);
   }
 
+  /// The app closed while the route by car was being changed: the home says it
+  /// (F1.5).
+  Future<void> leaveRouteChanged(WidgetTester tester) async {
+    final store = await EntityStore.open(database);
+    final day = (await TripRepository(store).days(tripId)).first.id;
+    final stops = await StopRepository(store).stopsOfDay(day);
+    final leg = (await LegRepository(
+      store,
+    ).legsOfDay(day, stops)).firstWhere((leg) => leg.from.slotId == duomo);
+    await RouteDrafts(database, store).write(
+      RouteDraft(
+        id: EntityId.generate(),
+        tripId: tripId,
+        dayId: day,
+        leg: leg,
+        mode: LegMode.car,
+        savedRoute: leg.route,
+        hadRoute: true,
+        step: const RouteStep(
+          waypoints: [Coordinates(lat: 43.76800, lon: 11.26500)],
+          profile: RouteProfile(avoidHighways: true),
+        ),
+      ),
+    );
+    ProviderScope.containerOf(
+      tester.element(find.byKey(const Key('newTrip'))),
+      listen: false,
+    ).invalidate(routeToResumeProvider);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('routeDraftResume')), findsOneWidget);
+  }
+
   /// How to reach each screen and sheet of M3 from the home.
   final scenes = <String, Future<void> Function(WidgetTester tester)>{
     'home': (tester) async {},
@@ -406,6 +440,13 @@ void main() {
     _appsInTheAfternoon: (tester) async {
       await tapKey(tester, 'navigate-${michelangelo.value}');
       expect(find.byType(NavigatorSheet), findsOneWidget);
+    },
+    'home after changes to a route not saved': leaveRouteChanged,
+    'editing a route with the changes of another time': (tester) async {
+      await leaveRouteChanged(tester);
+      await tapKey(tester, 'routeDraftResume');
+      expect(find.byType(EditRouteScreen), findsOneWidget);
+      expect(find.textContaining('Il viaggio non è cambiato'), findsOneWidget);
     },
     'settings': (tester) async {
       await tapKey(tester, 'openSettings');

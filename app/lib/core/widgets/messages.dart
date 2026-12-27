@@ -20,7 +20,8 @@ void reportMistake(Object error, StackTrace stack) {
   FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack));
 }
 
-/// A field that saves by itself, while it is on the screen.
+/// Something that saves by itself, while it is on the screen: a field, or the
+/// changes to a route (S07).
 abstract interface class OpenField {
   /// The stop or the leg it is about.
   Object? get of;
@@ -32,6 +33,9 @@ abstract interface class OpenField {
 
   /// Drops what is written and shows what is saved.
   void giveUp();
+
+  /// Says that what is written is not saved.
+  String unsavedText(AppLocalizations l10n);
 }
 
 /// What the app says of the changes the user makes, so that none is lost
@@ -223,7 +227,7 @@ class Messages {
   /// it, or says that it is lost.
   Future<void> closed(OpenField field) async {
     _fields.remove(field);
-    if (!await field.save()) _sayOf((l10n) => l10n.textNotSaved);
+    if (!await field.save()) _sayOf(field.unsavedText);
   }
 
   Iterable<OpenField> _fieldsOf(Object? of) =>
@@ -231,11 +235,19 @@ class Messages {
 
   /// Saves what is written in every open field, or only in those [of]
   /// something; false if one cannot be. [writing] is for [OpenField.save].
-  Future<bool> saveFields({Object? of, bool writing = false}) async {
+  Future<bool> saveFields({Object? of, bool writing = false}) async =>
+      (await _unsaved(of: of, writing: writing)).isEmpty;
+
+  /// As [saveFields]; gives those that cannot be saved.
+  Future<List<OpenField>> _unsaved({Object? of, bool writing = false}) async {
+    final fields = _fieldsOf(of).toList();
     final saved = await Future.wait([
-      for (final field in _fieldsOf(of)) field.save(writing: writing),
+      for (final field in fields) field.save(writing: writing),
     ]);
-    return !saved.contains(false);
+    return [
+      for (final (index, field) in fields.indexed)
+        if (!saved[index]) field,
+    ];
   }
 
   /// Drops what is written in them and could not be saved.
@@ -252,8 +264,9 @@ class Messages {
     if (asking) return false;
     _leaving = true;
     try {
-      if (await saveFields(of: of)) return true;
-      return context.mounted && await _ask(context, of: of);
+      final unsaved = await _unsaved(of: of);
+      if (unsaved.isEmpty) return true;
+      return context.mounted && await _ask(context, unsaved, of: of);
     } finally {
       _leaving = false;
     }
@@ -263,17 +276,24 @@ class Messages {
   /// that does not answer does not keep it on the screen.
   Future<bool> leaveApp(BuildContext context) async {
     if (_question) return false;
-    final saved = await saveFields().timeout(
+    final unsaved = await _unsaved().timeout(
       const Duration(seconds: 3),
-      onTimeout: () => true,
+      onTimeout: () => const [],
     );
-    return saved || (context.mounted && await _ask(context));
+    return unsaved.isEmpty || (context.mounted && await _ask(context, unsaved));
   }
 
-  Future<bool> _ask(BuildContext context, {Object? of}) async {
+  Future<bool> _ask(
+    BuildContext context,
+    List<OpenField> unsaved, {
+    Object? of,
+  }) async {
     // The question says it.
     _forgetText();
-    final body = AppLocalizations.of(context).textNotSaved;
+    final l10n = AppLocalizations.of(context);
+    // Two texts are said once.
+    final body = {for (final field in unsaved) field.unsavedText(l10n)}
+        .join('\n');
     if (!await askToLeave(context, body)) return false;
     giveUp(of: of);
     return true;
