@@ -2,7 +2,8 @@
 
 import 'dart:async';
 
-import 'package:drift/drift.dart' show QueryInterceptor, TransactionExecutor;
+import 'package:drift/drift.dart'
+    show QueryExecutor, QueryInterceptor, TransactionExecutor;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -197,6 +198,31 @@ class SlowDisk extends QueryInterceptor {
   Future<void> commitTransaction(TransactionExecutor inner) async {
     await answer?.future;
     await super.commitTransaction(inner);
+  }
+
+  // Outside a transaction a statement is saved by itself.
+  Future<void> _alone(QueryExecutor executor) async {
+    if (executor is! TransactionExecutor) await answer?.future;
+  }
+
+  @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    await _alone(executor);
+    return super.runInsert(executor, statement, args);
+  }
+
+  @override
+  Future<int> runDelete(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    await _alone(executor);
+    return super.runDelete(executor, statement, args);
   }
 }
 

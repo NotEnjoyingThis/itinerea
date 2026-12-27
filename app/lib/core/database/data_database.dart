@@ -101,8 +101,9 @@ class OperationRows extends Table {
 }
 
 /// Small values that belong to this device: its identifier, the last value of
-/// its clock and the navigation apps chosen on it (F1.12). They are never
-/// synced, nor part of a backup or of a shared trip (PRD 8.2).
+/// its clock, the navigation apps chosen on it (F1.12) and the changes to
+/// routes not saved yet (F1.5). They are never synced, nor part of a backup or
+/// of a shared trip (PRD 8.2).
 class MetaRows extends Table {
   /// Name of the value.
   TextColumn get name => text()();

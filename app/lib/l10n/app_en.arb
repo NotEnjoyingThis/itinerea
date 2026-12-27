@@ -972,7 +972,7 @@
   },
   "textNotSaved": "What you wrote has not been saved.",
   "@textNotSaved": {
-    "description": "In the question asked before closing the details of a stop or of a leg with a text that could not be saved; also a message, when they closed by themselves."
+    "description": "In the question asked before closing the details of a stop or of a leg, or the app, with a text that could not be saved; also a message, when they closed by themselves. In the question, editRouteLeaveBody can follow on its own line."
   },
   "dayStartsAt": "Starts at {time}",
   "@dayStartsAt": {
@@ -2098,7 +2098,37 @@
   },
   "editRouteUndo": "Undo the last change",
   "@editRouteUndo": {
-    "description": "Button that goes back one change of the route, again and again down to the route the screen opened with."
+    "description": "Button that goes back one change of the route, again and again down to the route the screen opened with. For changes resumed from another time, see editRouteBackToSaved and editRouteUndoAll."
+  },
+  "editRouteBackToSaved": "Back to the saved route",
+  "@editRouteBackToSaved": {
+    "description": "In place of editRouteUndo, when the changes of another time, never saved, have just been resumed: drops them all, and shows the route saved in the trip."
+  },
+  "editRouteUndoAll": "Undo the changes",
+  "@editRouteUndoAll": {
+    "description": "As editRouteBackToSaved, when no route is saved in the trip: drops all the changes of another time."
+  },
+  "editRouteResumed": "Unsaved changes from last time. The trip has not changed.",
+  "@editRouteResumed": {
+    "description": "Screen where a route is edited, above the figures of the route: it shows changes made before the app closed, which were never saved in the trip."
+  },
+  "routeNotSaved": "{from} → {to}: you have unsaved changes to the route.",
+  "@routeNotSaved": {
+    "description": "Notice at the top of the home: the app closed while the route of a leg, from a stop to another, was being changed. The button routeNotSavedResume follows.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Florence"
+      },
+      "to": {
+        "type": "String",
+        "example": "Siena"
+      }
+    }
+  },
+  "routeNotSavedResume": "Resume",
+  "@routeNotSavedResume": {
+    "description": "Button of routeNotSaved: opens the screen where the route is edited, with the changes not saved."
   },
   "editRouteReset": "Restore the proposed route",
   "@editRouteReset": {
@@ -2178,7 +2208,7 @@
   },
   "editRouteLeaveBody": "Your changes to the route are not saved.",
   "@editRouteLeaveBody": {
-    "description": "Question asked when the user closes the screen with changes to the route not saved."
+    "description": "In the question asked when the user closes the screen where a route is edited, or the app, with changes to the route not saved; also a message, when the screen closed by itself."
   },
   "editRouteStay": "Keep editing",
   "@editRouteStay": {

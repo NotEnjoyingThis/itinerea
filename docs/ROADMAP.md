@@ -62,13 +62,13 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | 1 | Card "Oggi" con il telefono e il giorno in due date diverse, tempo che manca nella notte del cambio dell'ora, card che non seguiva l'orologio e non diceva il fuso dei suoi orari, "(+1)" per due o più giorni dopo (F1.3, F1.12, PRD 7.4) | **Fatta** il 26/12/2026 (PR n. 54) |
 | 2 | App chiusa mentre si scrive: il testo dei campi si salva (F1.2, PRD 9.5) | **Fatta** il 26/12/2026 (PR n. 55) |
 | Prima della 3 | Flutter 3.50.4: su Windows nessuna caduta con la mappa aperta in 68 aperture, con la 3.50.0 erano 9 ([`DECISIONS.md`](DECISIONS.md), 27/12/2026) | **Fatta** il 27/12/2026 (PR n. 56) |
-| 3 | App chiusa in "Modifica percorso": le modifiche restano come bozza (F1.5, S07) | Da fare |
+| 3 | App chiusa in "Modifica percorso": le modifiche restano come bozza e si riprendono dalla Home (F1.5, S07) | **Fatta** il 27/12/2026 (PR n. 57) |
 | 4 | "Ricalcola" dimenticato senza connessione; calendario della data di inizio; menu di una tappa e fogli su un telefono in orizzontale con il testo al 200% (F1.5, F1.1, F1.2) | Da fare |
 | 5 | Mappa di un viaggio senza tappe aperta sulla prima destinazione; testo di OpenStreetMap con il menu ☰; test mancanti: "data non nota" in tre punti, due casi di "Apri nel navigatore", accessibilità e testo al 200% sulle schermate nuove di M4, tocchi contati nei flussi FL5, FL7 e FL9 su desktop (PRD 7.5) | Da fare |
 
-"App chiusa mentre si scrive" è stata provata il 26/12/2026, su Windows (× e Alt+F4) e sull'emulatore Android (chiusa dal sistema e tolta dalle recenti): **il testo di un campo e le modifiche a un percorso si perdono in tutti e quattro i casi.** È quindi un bug. Il testo dei campi di tappe e tratte ora si salva (PR 2); le modifiche a un percorso arrivano con la PR 3.
+"App chiusa mentre si scrive" è stata provata il 26/12/2026, su Windows (× e Alt+F4) e sull'emulatore Android (chiusa dal sistema e tolta dalle recenti): **il testo di un campo e le modifiche a un percorso si perdono in tutti e quattro i casi.** È quindi un bug. Il testo dei campi di tappe e tratte ora si salva (PR 2), e le modifiche a un percorso restano come bozza (PR 3).
 
-**Spostate in M6** (decisione dell'utente, 26/12/2026), insieme alla gestione degli orologi per la sincronizzazione: le date sbagliate che tornano a sembrare vere e le tile salvate con una data nel futuro (punti aperti di [`DECISIONS.md`](DECISIONS.md)). In M6 anche **"Nuovo viaggio" lasciato a metà:** oggi, se l'app si chiude, ciò che si è scritto si perde; la bozza può stare in `MetaRows`.
+**Spostate in M6** (decisione dell'utente, 26/12/2026), insieme alla gestione degli orologi per la sincronizzazione: le date sbagliate che tornano a sembrare vere e le tile salvate con una data nel futuro (punti aperti di [`DECISIONS.md`](DECISIONS.md)). In M6 anche **"Nuovo viaggio" lasciato a metà:** oggi, se l'app si chiude, ciò che si è scritto si perde; la bozza può stare in `MetaRows`, come quella dei percorsi.
 
 **Parte B, prove a mano e chiusura:**
 
@@ -76,6 +76,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 - nella stessa prova su Windows, **un campo in errore con il mouse, nel tema chiaro e in quello scuro:** nel dettaglio di una tappa scrivere `http://` come sito e premere Invio. Bordo, etichetta, icona e testo dell'errore si devono leggere con il puntatore fuori e sopra il campo, e con il cursore dentro;
 - **lo screen reader di Windows sulla card "Oggi":** con l'Assistente vocale acceso e fermo sulla card, aspettare che cambi il minuto. Non deve rileggerla da solo. Nei test l'app non manda annunci, ma come si comporta l'Assistente vocale non si può provare lì;
 - **spegnere Windows** dal menu Start (1) con il cursore in un campo e un testo appena scritto, (2) con una modifica al percorso non salvata. Poi le stesse due con il **tasto di accensione** e Itinerea in primo piano: lì il testo del campo si può perdere, la modifica al percorso no (dalla PR 3);
+- **il menu dei livelli della mappa con l'Assistente vocale di Windows:** aprirlo, chiuderlo e controllare che dopo legga ancora il resto della schermata;
 - **su Windows, con il cursore in un campo di una tappa:** passare a un'altra finestra con Alt+Tab, e un link appena scritto chiuso con la ×. Il testo si deve ritrovare;
 - documenti: PRD, ROADMAP, README e DECISIONS.
 
@@ -184,6 +185,7 @@ L'elenco completo, con il motivo di ognuna, è nei **punti aperti** di [`DECISIO
 | Prime issue | Creare nel repository le etichette usate dai modelli di issue |
 | Milestone che introduce le notifiche | Scrivere in CONTRIBUTING il requisito C++ ATL per compilare su Windows; risolvere il clic sulla notifica |
 | M6 (F1.13) | Provare Google Drive tra due dispositivi dello stesso account; registrare il client OAuth definitivo; verificare con un test che un dettaglio aperto si chiuda quando una modifica sincronizzata ne sposta o elimina la tappa |
+| M6 (F1.13) | **Backup e sincronizzazione escludono ciò che in `MetaRows` è del dispositivo:** le bozze dei percorsi e la scelta del navigatore (F1.12). Un backup che copiasse il file del database le porterebbe con sé. Criterio in PRD F1.13, con un test |
 | M6 (F1.13) | Con i backup di Itinerea pronti, valutare se riammettere il passaggio diretto dei dati tra telefoni Android, con un nuovo ID del dispositivo (PRD 4.3) |
 | M6 (F1.15) | Quando le impostazioni si salvano, valutare se ricordare i livelli della mappa accesi |
 | Beta (M6), **passo 1 di M6** | Nuovo servizio per la ricerca delle tappe e modo di cambiare servizio senza aggiornare l'app (R17, R18): **senza, la beta non esce**. Prima, la risposta di Transitous (testo pronto in DECISIONS, lo invia l'utente) |

@@ -16,7 +16,12 @@ const int maxWaypoints = 10;
 @immutable
 class RouteStep {
   /// Creates a step.
-  const RouteStep({this.waypoints = const [], this.profile, this.route});
+  const RouteStep({
+    this.waypoints = const [],
+    this.profile,
+    this.route,
+    this.resumed = false,
+  });
 
   /// The points the route passes through, in their order along it.
   final List<Coordinates> waypoints;
@@ -26,6 +31,9 @@ class RouteStep {
 
   /// The route through [waypoints] with [profile]; null until calculated.
   final Route? route;
+
+  /// True for the changes of another time ([RouteEdit.resume]).
+  final bool resumed;
 }
 
 /// The editing of a route (S07, F1.5). Every change is a step, and "Undo the
@@ -45,6 +53,19 @@ class RouteEdit {
 
   /// True if there is a change to undo.
   bool get changed => _steps.length > 1;
+
+  /// True if the user chose something else than at the first step. Not after
+  /// changes that lead back to it, or once they are undone.
+  bool get differs {
+    final (first, last) = (_steps.first, current);
+    return last.profile != first.profile ||
+        last.waypoints.length != first.waypoints.length ||
+        first.waypoints.indexed.any((one) {
+          final (index, point) = one;
+          final other = last.waypoints[index];
+          return other.lat != point.lat || other.lon != point.lon;
+        });
+  }
 
   /// True while another point can be added ([maxWaypoints]).
   bool get canAdd => current.waypoints.length < maxWaypoints;
@@ -78,6 +99,17 @@ class RouteEdit {
       ? this
       : _then(RouteStep(waypoints: current.waypoints, profile: profile));
 
+  /// Takes up again the changes that led to [step] another time, as one: they
+  /// are undone together.
+  RouteEdit resume(RouteStep step) => _then(
+    RouteStep(
+      waypoints: step.waypoints,
+      profile: step.profile,
+      route: step.route,
+      resumed: true,
+    ),
+  );
+
   /// Undoes the last change; nothing at the first step.
   RouteEdit undo() =>
       changed ? RouteEdit._(_steps.sublist(0, _steps.length - 1)) : this;
@@ -91,6 +123,7 @@ class RouteEdit {
               waypoints: step.waypoints,
               profile: step.profile,
               route: route,
+              resumed: step.resumed,
             )
           : other,
   ]);

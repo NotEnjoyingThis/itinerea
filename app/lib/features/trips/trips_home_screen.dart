@@ -6,10 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/models/ids.dart';
 import '../../core/theme/window_size.dart';
 import '../../core/time/timezones.dart';
 import '../../core/widgets/messages.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../routes/edit_route_screen.dart';
+import '../routes/route_draft.dart';
 import '../scaffold/scaffold_catalog_screen.dart';
 import '../settings/settings_screen.dart';
 import 'new_trip_screen.dart';
@@ -118,6 +121,8 @@ class _TripListState extends ConsumerState<_TripList> {
   Timer? _minute;
   // Not under another page.
   bool _uncovered = true;
+  // The changes to a route the user does not want to hear of now.
+  EntityId? _closedDraft;
 
   @override
   void initState() {
@@ -166,6 +171,7 @@ class _TripListState extends ConsumerState<_TripList> {
     final margin = widget.margin;
     final now = ref.watch(nowProvider)();
     final phoneDate = ref.watch(todayProvider)();
+    final toResume = ref.watch(routeToResumeProvider).value;
     final trips = [
       for (final trip in widget.trips)
         (trip: trip, now: trip.at(now, phoneDate: phoneDate)),
@@ -198,6 +204,14 @@ class _TripListState extends ConsumerState<_TripList> {
     return ListView(
       padding: EdgeInsets.only(top: 8, bottom: messageRoom(context)),
       children: [
+        if (toResume != null && toResume.draftId != _closedDraft)
+          Padding(
+            padding: EdgeInsets.fromLTRB(margin, 8, margin, 8),
+            child: _RouteNotSaved(
+              toResume,
+              onClose: () => setState(() => _closedDraft = toResume.draftId),
+            ),
+          ),
         // What matters during the trip, one tap from the start (PRD 7.4).
         for (final (:trip, now: standing) in trips)
           if (standing case (phase: _, day: final day?, :final isToday))
@@ -237,6 +251,65 @@ class _TripListState extends ConsumerState<_TripList> {
               ),
           ],
       ],
+    );
+  }
+}
+
+/// Says that the route of a leg has changes not saved, from another time the
+/// app was open, and resumes them (F1.5).
+class _RouteNotSaved extends StatelessWidget {
+  const _RouteNotSaved(this.toResume, {required this.onClose});
+
+  final RouteToResume toResume;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final leg = toResume.leg;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 16, end: 4),
+        child: Row(
+          children: [
+            Expanded(
+              // With large text the button goes under the words.
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(l10n.routeNotSaved(leg.from.name, leg.to.name)),
+                  ),
+                  TextButton(
+                    key: const Key('routeDraftResume'),
+                    style: touchTarget,
+                    onPressed: () => openEditRoute(
+                      context,
+                      tripId: toResume.tripId,
+                      dayId: toResume.dayId,
+                      leg: leg,
+                      segment: toResume.segment,
+                      number: toResume.number,
+                    ),
+                    child: Text(l10n.routeNotSavedResume),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              key: const Key('routeDraftClose'),
+              tooltip: l10n.messageClose,
+              style: touchTarget,
+              onPressed: onClose,
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

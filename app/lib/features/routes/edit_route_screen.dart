@@ -25,6 +25,7 @@ import '../map/trip_map.dart';
 import '../trips/trip_plan.dart';
 import '../trips/trip_providers.dart';
 import 'day_routes.dart';
+import 'route_draft.dart';
 import 'route_edit.dart';
 import 'route_preferences.dart';
 
@@ -53,14 +54,17 @@ Future<void> openEditRoute(
       ),
     ),
   );
+  container.invalidate(routeToResumeProvider);
   if (plan == null) return;
   container.read(messagesProvider).say(l10n.editRouteSavedAsPlan(plan.letter));
 }
 
 /// The editing of the route of a leg (S07, F1.5): the user drags it on the
 /// map, or makes it pass through a point, and chooses its preferences. Every
-/// change is calculated once it is made, and can be undone; nothing is saved
-/// until "Save", or "Save as alternative" for a new plan of the leg (F1.6).
+/// change is calculated once it is made, and can be undone; the trip does not
+/// change until "Save", or "Save as alternative" for a new plan of the leg
+/// (F1.6). Until then the changes are kept as a draft: if the app closes, they
+/// are there again the next time ([RouteDraft]).
 class EditRouteScreen extends ConsumerStatefulWidget {
   /// Creates the screen; see [openEditRoute].
   const EditRouteScreen({
@@ -101,13 +105,20 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   // One map for every layout: it is not created again when the window
   // changes size.
   final _map = GlobalKey<State<EditRouteMap>>();
-  late RouteEdit _edit = RouteEdit.from(_opening());
+  late final RouteStep _opening = _savedStep();
+  late RouteEdit _edit = RouteEdit.from(_opening);
+  late final Messages _messages;
+  late final RouteDraftQueue _drafts;
+  EntityId _draftId = EntityId.generate();
+  // False until the changes of another time are read.
+  bool _ready = false;
   // Why the current step has no route; null while it is calculated.
   Exception? _problem;
   // True while a request is under way, for this step or for an earlier one.
   bool _asking = false;
   // Where the map offers "Go through here".
   Coordinates? _tapped;
+  // While it saves the changes, or drops them, and closes.
   bool _saving = false;
   // Says that the route was not saved, until it is or something changes.
   Widget? _notSaved;
@@ -115,12 +126,70 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   @override
   void initState() {
     super.initState();
+    final drafts = ref.read(routeDraftsProvider.future);
+    _drafts = RouteDraftQueue(drafts);
+    _messages = ref.read(messagesProvider)..open(_drafts);
+    unawaited(_resume(drafts));
+  }
+
+  @override
+  void dispose() {
+    unawaited(_messages.closed(_drafts));
+    super.dispose();
+  }
+
+  /// Takes up again the changes not saved another time, if there are any.
+  Future<void> _resume(Future<RouteDrafts> drafts) async {
+    final leg = widget.leg;
+    try {
+      final draft = await (await drafts).of(widget.dayId, leg, widget.mode);
+      if (draft != null) {
+        final RouteStep(:waypoints, :profile, :route) = draft.step;
+        final used = (profile ?? leg.tripProfile).appliedTo(widget.mode);
+        // The preferences of the trip may be others by now.
+        final fits =
+            route != null &&
+            route.profileUsed == used &&
+            route.points.length >= 2;
+        _draftId = draft.id;
+        _edit = _edit.resume(
+          RouteStep(
+            waypoints: waypoints,
+            profile: profile,
+            route: fits ? route : null,
+          ),
+        );
+      }
+    } on Object catch (error, stack) {
+      reportMistake(error, stack);
+    }
+    if (!mounted) return;
+    setState(() => _ready = true);
     unawaited(_calculate());
+  }
+
+  /// Keeps the changes on the disk until they are saved or dropped; none, if
+  /// they lead back to the start.
+  void _keepDraft() {
+    if (!_edit.differs) {
+      _drafts.add((drafts) => drafts.remove(_draftId));
+      return;
+    }
+    final draft = RouteDraft(
+      id: _draftId,
+      tripId: widget.tripId,
+      dayId: widget.dayId,
+      leg: widget.leg,
+      mode: widget.mode,
+      hadRoute: _opening.route != null,
+      step: _edit.current,
+    );
+    _drafts.add((drafts) => drafts.write(draft));
   }
 
   /// The route as saved. The waypoints of the user stay also when the stops
   /// or the means are others; the way stays only while it fits.
-  RouteStep _opening() {
+  RouteStep _savedStep() {
     final leg = widget.leg;
     final route = leg.route;
     final fits =
@@ -166,6 +235,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
           waypoints: step.waypoints,
         );
         setState(() => _edit = _edit.withRoute(step, route));
+        if (_edit.changed) _keepDraft();
       } on Exception catch (error) {
         if (!mounted) return;
         // About an earlier step it says nothing of this one.
@@ -182,6 +252,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
       _tapped = null;
       _notSaved = null;
     });
+    _keepDraft();
     unawaited(_calculate());
   }
 
@@ -193,34 +264,47 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   Future<void> _askToLeave() async {
     // The screen closes by itself once saved.
     if (_saving) return;
-    final navigator = Navigator.of(context);
+    final page = ModalRoute.of(context)!;
     final body = AppLocalizations.of(context).editRouteLeaveBody;
-    final messages = ref.read(messagesProvider);
-    if (await messages.askToLeave(context, body) && mounted) navigator.pop();
+    if (!await _messages.askToLeave(context, body) || !mounted) return;
+    setState(() => _saving = true);
+    _drafts.add((drafts) => drafts.remove(_draftId));
+    await _drafts.close();
+    closePage(page);
   }
 
   /// Saves the route in the plan of the leg, or in a new one that is not put
-  /// in use ([asPlan], F1.6), and closes the screen.
+  /// in use ([asPlan], F1.6), in place of its draft, and closes the screen.
   Future<void> _save({bool asPlan = false}) async {
     final l10n = AppLocalizations.of(context);
     final page = ModalRoute.of(context)!;
     final container = ProviderScope.containerOf(context, listen: false);
     final step = _edit.current;
     setState(() => _saving = true);
-    if (!asPlan) {
-      container
-          .read(
-            dayRoutesProvider((tripId: widget.tripId, dayId: widget.dayId))
-                .notifier,
-          )
-          .leaveToUser(widget.leg);
+    final routes = dayRoutesProvider((
+      tripId: widget.tripId,
+      dayId: widget.dayId,
+    ));
+    // Not from the home: reading it would start to calculate the day.
+    if (!asPlan && container.read(routes.exists)) {
+      container.read(routes.notifier).leaveToUser(widget.leg);
     }
+    await _drafts.close();
     Plan? plan;
     String? problem;
     try {
       final legs = await container.read(legRepositoryProvider.future);
-      final bool saved;
-      if (asPlan) {
+      final drafts = await container.read(routeDraftsProvider.future);
+      final saved = await drafts.saving(_draftId, () async {
+        if (!asPlan) {
+          return legs.saveEditedRoute(
+            tripId: widget.tripId,
+            dayId: widget.dayId,
+            leg: widget.leg,
+            route: step.route!,
+            profile: step.profile,
+          );
+        }
         plan = await legs.addPlan(
           tripId: widget.tripId,
           dayId: widget.dayId,
@@ -229,16 +313,8 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
           route: step.route,
           profile: step.profile,
         );
-        saved = plan != null;
-      } else {
-        saved = await legs.saveEditedRoute(
-          tripId: widget.tripId,
-          dayId: widget.dayId,
-          leg: widget.leg,
-          route: step.route!,
-          profile: step.profile,
-        );
-      }
+        return plan != null;
+      });
       if (!saved) problem = l10n.editRouteLegChanged;
     } on Object catch (error, stack) {
       reportMistake(error, stack);
@@ -247,6 +323,8 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     container.invalidate(dayLegsProvider(widget.dayId));
     if (!mounted) return;
     if (problem == null) return closePage(page, plan);
+    _drafts.reopen();
+    _keepDraft();
     setState(() {
       _saving = false;
       _notSaved = SaveProblem(problem!);
@@ -350,7 +428,13 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
               key: const Key('editRouteUndo'),
               onPressed: _edit.changed ? () => _change(_edit.undo()) : null,
               icon: const Icon(Icons.undo_rounded),
-              label: Text(l10n.editRouteUndo),
+              label: Text(
+                !step.resumed
+                    ? l10n.editRouteUndo
+                    : _opening.route != null
+                    ? l10n.editRouteBackToSaved
+                    : l10n.editRouteUndoAll,
+              ),
             ),
             TextButton(
               key: const Key('editRouteSaveAsPlan'),
@@ -408,7 +492,16 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
                 Semantics(
                   container: true,
                   liveRegion: true,
-                  child: _result(context),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (step.resumed) ...[
+                        Text(l10n.editRouteResumed),
+                        const SizedBox(height: 8),
+                      ],
+                      _result(context),
+                    ],
+                  ),
                 ),
                 if (step.waypoints.isNotEmpty)
                   Wrap(
@@ -454,6 +547,9 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_ready) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     final step = _edit.current;
     final map = EditRouteMap(
       key: _map,
