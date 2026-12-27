@@ -479,6 +479,12 @@ void main() {
       await tapKey(tester, 'tripEditDates');
       expect(find.byKey(const Key('datesSave')), findsOneWidget);
     },
+    'choice of the time zone': (tester) async {
+      await openTrip(tester);
+      await tapKey(tester, 'tripMenu');
+      await tapKey(tester, 'tripChangeTimezone');
+      expect(find.byKey(const Key('timezoneSearch')), findsOneWidget);
+    },
     'destinations of a trip': openDestinations,
     'place of a destination': (tester) async {
       await openDestinations(tester);

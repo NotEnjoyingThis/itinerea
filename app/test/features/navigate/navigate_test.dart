@@ -377,6 +377,22 @@ void main() {
       expect(find.byType(NavigatorSheet), findsOneWidget);
     });
 
+    testWidgets('a choice that cannot be saved, with the list closed '
+        'meanwhile: nothing breaks', (tester) async {
+      final trip = await create([planStop('Uffizi')]);
+      await trip.openApp(tester, overrides: [_failingChoice(_NotSaved.new)]);
+      final answer = trip.links.waits = Completer<void>();
+      await tapNavigate(tester, await trip.slot('Uffizi'));
+      await tapKey(tester, 'navigator-waze');
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigatorSheet), findsNothing);
+
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('then an app that does not open: it says that', (tester) async {
       final trip = await create([planStop('Uffizi')]);
       await trip.openApp(tester, overrides: [_failingChoice(_NotSaved.new)]);
@@ -1013,6 +1029,28 @@ void main() {
       await tapKey(tester, 'navigatorBack');
       expect(appsShown(tester).first, startsWith('Google Maps'));
     }, variant: _onAndroid);
+
+    testWidgets('the list of the parts closed while one opens: nothing '
+        'breaks', (tester) async {
+      final trip = await create([
+        planStop('Uffizi'),
+        planStop('Peretola', by: _car),
+        planStop('Hotel', by: _walk),
+      ]);
+      await openMenu(tester, trip);
+      await tapKey(tester, 'dayOpenInNavigator');
+      final answer = trip.links.waits = Completer<void>();
+      await tapKey(tester, 'navigator-googleMaps');
+      await tapKey(tester, 'navigatorStep-0');
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigatorSheet), findsNothing);
+
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(trip.links.opened, hasLength(1));
+    });
 
     testWidgets('a part the app does not open, among others it does', (
       tester,
