@@ -296,20 +296,26 @@ class _NavigatorSheetState extends ConsumerState<NavigatorSheet> {
 
   Widget _stopTile(AppLocalizations l10n, NavigatorApp app, StopTarget stop) {
     final supported = app.supports(stop.kind);
+    final byCar = app.carRouteFor(
+      kind: stop.kind,
+      motorbike: stop.mode == LegMode.motorbike,
+    );
+    // Its text ends with a sentence: last in the row.
+    final site = supported && app == NavigatorApp.openStreetMap;
     return _AppTile(
       app: app,
-      lines: supported
+      spokenLines: site
+          ? [if (byCar) l10n.navigatorByCar, l10n.navigatorWriteStartSpoken]
+          : null,
+      lines: site
+          ? [if (byCar) l10n.navigatorByCar, l10n.navigatorWriteStart]
+          : supported
           ? [
-              switch (app) {
-                NavigatorApp.openStreetMap => l10n.navigatorWriteStart,
-                NavigatorApp.other => l10n.navigatorOtherApp,
-                _ => l10n.navigatorDestinationOnly,
-              },
-              if (app.carRouteFor(
-                kind: stop.kind,
-                motorbike: stop.mode == LegMode.motorbike,
-              ))
-                l10n.navigatorByCar,
+              if (app == NavigatorApp.other)
+                l10n.navigatorOtherApp
+              else
+                l10n.navigatorDestinationOnly,
+              if (byCar) l10n.navigatorByCar,
             ]
           : [_whyNot(l10n, app)],
       onTap: supported ? () => _openStop(app, stop) : null,
@@ -425,10 +431,16 @@ class _NavigatorSheetState extends ConsumerState<NavigatorSheet> {
 
 /// An app in the list, with what it gets or why it cannot be chosen.
 class _AppTile extends StatelessWidget {
-  const _AppTile({required this.app, required this.lines, required this.onTap});
+  const _AppTile({
+    required this.app,
+    required this.lines,
+    required this.onTap,
+    this.spokenLines,
+  });
 
   final NavigatorApp app;
   final List<String> lines;
+  final List<String>? spokenLines;
   final VoidCallback? onTap;
 
   @override
@@ -438,6 +450,7 @@ class _AppTile extends StatelessWidget {
     icon: app == NavigatorApp.other ? Icons.apps_rounded : Icons.map_outlined,
     title: AppLocalizations.of(context).navigatorAppName(app.name),
     lines: lines,
+    spokenLines: spokenLines,
     onTap: onTap,
   );
 }
@@ -449,6 +462,7 @@ class _StepTile extends StatelessWidget {
     required this.icon,
     required this.title,
     this.lines = const [],
+    this.spokenLines,
     this.opened = false,
     this.onTap,
     super.key,
@@ -457,6 +471,9 @@ class _StepTile extends StatelessWidget {
   final IconData icon;
   final String title;
   final List<String> lines;
+
+  /// The [lines] for screen readers, when they are not the same.
+  final List<String>? spokenLines;
   final bool opened;
   final VoidCallback? onTap;
 
@@ -474,6 +491,7 @@ class _StepTile extends StatelessWidget {
           ? null
           : Text(
               lines.join(' · '),
+              semanticsLabel: spokenLines?.join(' · '),
               style: theme.textTheme.bodySmall?.copyWith(color: quiet),
             ),
       trailing: opened

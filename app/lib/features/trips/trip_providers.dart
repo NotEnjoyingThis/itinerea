@@ -121,9 +121,7 @@ final stopSearchStartProvider =
         }
       }
       final trip = await ref.watch(tripProvider(day.tripId).future);
-      return trip?.destinations
-          .where((place) => place.coordinates != null)
-          .firstOrNull;
+      return trip?.placedDestination;
     });
 
 /// Reads and writes the legs between stops on the database of this device.

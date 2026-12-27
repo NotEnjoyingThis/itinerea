@@ -19,6 +19,7 @@ import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/theme/app_theme.dart';
 import 'package:itinerea/features/day/schedule_text.dart' show WarningLine;
+import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/navigate/navigator_choice.dart';
 import 'package:itinerea/features/navigate/navigator_links.dart';
 import 'package:itinerea/features/navigate/navigator_sheet.dart';
@@ -58,6 +59,11 @@ class _NotRead extends NavigatorChoice {
   Future<NavigatorApp?> appFor(TravelKind kind) =>
       Future.error(Exception('The disk cannot be read'));
 }
+
+// The site hides the field of the start in its menu on a phone.
+const _writeStart =
+    'Gets only the destination: you enter the start. '
+    "If you don't see the field, it is in the site's ☰ menu.";
 
 void main() {
   late DataDatabase database;
@@ -146,7 +152,7 @@ void main() {
 
       expect(appsShown(tester), [
         'Google Maps: Gets only the destination',
-        'OpenStreetMap: Gets only the destination: you enter the start',
+        'OpenStreetMap: $_writeStart',
         '(off) Waze: Only routes by car or motorbike',
         'Another app: Gets only the destination: you choose the app on Android',
       ]);
@@ -188,7 +194,7 @@ void main() {
       expect(appsShown(tester), [
         'Apple Maps: Gets only the destination',
         'Google Maps: Gets only the destination',
-        'OpenStreetMap: Gets only the destination: you enter the start',
+        'OpenStreetMap: $_writeStart',
         '(off) Waze: Only routes by car or motorbike',
       ]);
     }, variant: _onWindows);
@@ -211,10 +217,40 @@ void main() {
       expect(appsShown(tester), [
         'Apple Maps: Gets only the destination · Route by car',
         'Google Maps: Gets only the destination · Route by car',
-        'OpenStreetMap: Gets only the destination: you enter the start · Route by car',
+        'OpenStreetMap: Route by car · $_writeStart',
         'Waze: Gets only the destination',
       ]);
     }, variant: _onWindows);
+
+    for (final (language, shown, spoken) in [
+      ('en', _writeStart, "it is in the site's menu."),
+      (
+        'it',
+        'Riceve solo la destinazione: la partenza la scrivi tu. '
+            'Se non vedi il campo, è nel menu ☰ del sito.',
+        'è nel menu del sito.',
+      ),
+    ]) {
+      testWidgets('OpenStreetMap says where the start is written, and a screen '
+          'reader does not read the "☰" ($language)', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final trip = await create([
+          planStop('Uffizi', status: _visited),
+          planStop('Pranzo', by: _walk),
+        ]);
+        await trip.openApp(tester, locale: Locale(language));
+        await tapNavigate(tester, await trip.slot('Pranzo'));
+
+        expect(find.text(shown), findsOneWidget);
+        final read = tester
+            .getSemantics(find.byKey(const Key('navigator-openStreetMap')))
+            .label;
+        expect(read, startsWith('OpenStreetMap'));
+        expect(read, endsWith(spoken));
+        expect(read, isNot(contains('☰')));
+        semantics.dispose();
+      });
+    }
 
     testWidgets('the arrow changes the app at any time', (tester) async {
       final trip = await create([planStop('Uffizi')]);
@@ -263,6 +299,34 @@ void main() {
       );
       expect(await choice.appFor(TravelKind.unknown), NavigatorApp.googleMaps);
     });
+
+    for (final works in [true, false]) {
+      testWidgets('the list closed while the app ${works ? 'opens' : 'does not '
+                    'open'}: nothing else closes, and the choice is '
+          '${works ? '' : 'not '}remembered', (tester) async {
+        final trip = await create([planStop('Uffizi')]);
+        await trip.openDay(tester);
+        await trip.openStop(tester, 'Uffizi');
+        final uffizi = await trip.slot('Uffizi');
+        final answer = trip.links.waits = Completer<void>();
+        trip.links.works = works;
+        await tapNavigate(tester, uffizi);
+        await tapKey(tester, 'navigator-googleMaps');
+        expect(find.byType(NavigatorSheet), findsOneWidget);
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+        expect(find.byType(NavigatorSheet), findsNothing);
+
+        answer.complete();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(StopDetailPanel), findsOneWidget);
+        expect(
+          await NavigatorChoice(database).appFor(TravelKind.unknown),
+          works ? NavigatorApp.googleMaps : isNull,
+        );
+      });
+    }
 
     testWidgets('a choice that cannot be used here asks again', (tester) async {
       final trip = await create([planStop('Uffizi')]);
@@ -701,6 +765,27 @@ void main() {
         NavigatorApp.googleMaps,
       );
     }, variant: _onAndroid);
+
+    testWidgets('the list closed while the app opens: the details stay', (
+      tester,
+    ) async {
+      final trip = await create([
+        planStop('Uffizi'),
+        planStop('Pranzo', by: _walk),
+      ]);
+      await openLeg(tester, trip, 'Uffizi', 'Pranzo');
+      final answer = trip.links.waits = Completer<void>();
+      await tapKey(tester, 'legOpenInNavigator');
+      await tapKey(tester, 'navigator-googleMaps');
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigatorSheet), findsNothing);
+
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('legOpenInNavigator')), findsOneWidget);
+    });
 
     testWidgets('with waypoints: who takes them, who loses them', (
       tester,

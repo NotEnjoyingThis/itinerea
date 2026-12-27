@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:itinerea/core/database/cache_store.dart';
 import 'package:itinerea/core/database/data_database.dart';
 import 'package:itinerea/core/database/database_providers.dart';
 import 'package:itinerea/core/database/entity_store.dart';
@@ -20,6 +21,7 @@ import 'package:itinerea/core/models/ids.dart';
 import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/providers/map_places.dart';
+import 'package:itinerea/core/providers/place_details_lookup.dart';
 import 'package:itinerea/features/day/add_stop_sheet.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
@@ -701,6 +703,35 @@ void main() {
       expect(onCard('24/7'), findsOneWidget);
       await waitForDetails(tester);
       expect(asked(), ['N2']);
+    });
+
+    testWidgets('kept with a date in the future says that their date is '
+        'unknown (T4)', (tester) async {
+      transport.goOffline();
+      await createTrip();
+      await openMap(tester);
+      final wrong = DateTime.now().toUtc().add(const Duration(days: 400));
+      await CacheStore(
+        await ProviderScope.containerOf(tester.element(find.byType(TripMap)))
+            .read(cacheDatabaseProvider.future),
+      ).write(
+        PlaceDetailsLookup.cacheKind,
+        'N2',
+        PlaceDetails(fetchedAt: wrong, openingHours: '24/7').toJson(),
+        fetchedAt: wrong,
+      );
+      await toggleLayers(tester, [PoiLayer.hotels]);
+      await open(tester, _hotel);
+      await waitForDetails(tester);
+
+      expect(onCard('24/7'), findsOneWidget);
+      expect(
+        onCard(
+          'From OpenStreetMap, update date unknown: they may have changed',
+        ),
+        findsOneWidget,
+      );
+      expect(onCard('updated on'), findsNothing);
     });
 
     testWidgets('shows them also if this device cannot keep them', (

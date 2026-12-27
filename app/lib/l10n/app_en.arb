@@ -2346,9 +2346,13 @@
   "@navigatorDestinationOnly": {
     "description": "Under a navigation app: what the app passes on to it."
   },
-  "navigatorWriteStart": "Gets only the destination: you enter the start",
+  "navigatorWriteStart": "Gets only the destination: you enter the start. If you don't see the field, it is in the site's ☰ menu.",
   "@navigatorWriteStart": {
-    "description": "Under OpenStreetMap: its web site does not start from where the user is."
+    "description": "Under OpenStreetMap: its web site does not start from where the user is, and on a phone the field of the start is in the menu of the site, whose button is ☰."
+  },
+  "navigatorWriteStartSpoken": "Gets only the destination: you enter the start. If you don't see the field, it is in the site's menu.",
+  "@navigatorWriteStartSpoken": {
+    "description": "navigatorWriteStart for screen readers, without the ☰ sign."
   },
   "navigatorOtherApp": "Gets only the destination: you choose the app on Android",
   "@navigatorOtherApp": {
