@@ -650,6 +650,53 @@ void main() {
     expect(_estimate(tester), startsWith('≈ 41 min'));
   });
 
+  // A bug: the button went back to the route of before the answer.
+  testWidgets('"Back to the saved route" goes to the answer of a "Recalculate" '
+      'asked before the screen opened', (tester) async {
+    await createTrip();
+    await saveRoute(40, calculated: DateTime.utc(2026, 1, 2, 10));
+    await change(tester);
+    await start(tester);
+    await tapKey(tester, 'trip-${trip.value}');
+    final DayLeg(:from, :to) = await leg();
+    await tapKey(tester, 'leg-${from.slotId.value}-${to.slotId.value}');
+    await _tap(tester, 'legRouteRecalculate');
+    final recalculation = routing.calls.length - 1;
+    await _tap(tester, 'legEditRoute');
+    expect(find.text(_fromLastTime), findsOneWidget);
+    routing.answer(41, call: recalculation);
+    await _settle(tester);
+    expect(_estimate(tester), startsWith('≈ 50 min'));
+
+    expect(_undoSays(tester), _toSaved);
+    await _tap(tester, 'editRouteUndo');
+    expect(_estimate(tester), startsWith('≈ 41 min'));
+    expect(_enabled(tester, 'editRouteSave'), isFalse, reason: 'it is saved');
+    expect(await drafts(), isEmpty);
+  });
+
+  // A bug: the home spoke of changes that were none.
+  testWidgets('changes that lead to the answer of a "Recalculate" asked before '
+      'them are none', (tester) async {
+    await createTrip();
+    await saveRoute(40, waypoints: [_greve]);
+    await start(tester);
+    await tapKey(tester, 'trip-${trip.value}');
+    final DayLeg(:from, :to) = await leg();
+    await tapKey(tester, 'leg-${from.slotId.value}-${to.slotId.value}');
+    await _tap(tester, 'legRouteRecalculate');
+    final recalculation = routing.calls.length - 1;
+    await _tap(tester, 'legEditRoute');
+    await _tap(tester, 'editRouteReset');
+    expect(await drafted(), [0]);
+    routing.answer(41, call: recalculation);
+    await _settle(tester);
+    expect((await leg()).route!.durationMin, 41);
+
+    await start(tester);
+    expect(find.text(_notice), findsNothing);
+  });
+
   group('the changes to a plan of the leg', () {
     Future<void> nothing() async {}
     // Only its means: both plans are then without a route, and nothing but
@@ -845,6 +892,24 @@ void main() {
       expect(_estimate(tester), startsWith('≈ 40 min'));
     });
 
+    testWidgets('are good also if they are only the preferences', (
+      tester,
+    ) async {
+      await createTrip();
+      await start(tester);
+      await openEditor(tester);
+      routing.fail(_noConnection);
+      await _settle(tester);
+      await _tap(tester, 'routeAvoidHighways');
+      routing.fail(_noConnection);
+      await _settle(tester);
+      await saveRoute(40);
+      await start(tester);
+      await _tap(tester, 'routeDraftResume');
+      expect(find.text(_fromLastTime), findsOneWidget);
+      expect(routing.calls.last.profile.avoidHighways, isTrue);
+    });
+
     testWidgets('are no longer good once the user has saved one', (
       tester,
     ) async {
@@ -972,6 +1037,8 @@ void main() {
       expect(_screen, findsNothing);
       expect(mayComeBack, findsNothing);
       expect(await drafts(), isEmpty);
+      // A bug: the home had looked for them just before.
+      expect(find.text(_notice), findsNothing);
     });
   });
 

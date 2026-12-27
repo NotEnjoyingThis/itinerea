@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart' hide Route;
 
 import '../../core/models/ids.dart';
 import '../../core/models/place.dart';
-import '../../core/models/route.dart';
 import '../../core/models/stop.dart';
 import '../../core/net/http_transport.dart';
 import '../../core/providers/providers.dart';
@@ -106,13 +105,14 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   // One map for every layout: it is not created again when the window
   // changes size.
   final _map = GlobalKey<State<EditRouteMap>>();
-  late final RouteStep _opening = _savedStep();
+  // The leg as saved: its route can change while the screen is open.
+  late DayLeg _saved = widget.leg;
+  late RouteStep _opening = _savedStep();
   late RouteEdit _edit = RouteEdit.from(_opening);
   late final Messages _messages;
+  late final ProviderContainer _container;
   late final RouteDraftQueue _drafts;
   EntityId _draftId = EntityId.generate();
-  // The route saved in the leg: not only the one of when the screen opened.
-  late Route? _saved = widget.leg.route;
   // False until the changes of another time are read.
   bool _ready = false;
   // Why the current step has no route; null while it is calculated.
@@ -129,6 +129,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   @override
   void initState() {
     super.initState();
+    _container = ProviderScope.containerOf(context, listen: false);
     final drafts = ref.read(routeDraftsProvider.future);
     _drafts = RouteDraftQueue(drafts);
     _messages = ref.read(messagesProvider)..open(_drafts);
@@ -141,7 +142,13 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
 
   @override
   void dispose() {
-    unawaited(_messages.closed(_drafts));
+    // The home looked for the draft as the screen closed ([openEditRoute]): one
+    // that could not be removed may go only now.
+    unawaited(
+      _messages
+          .closed(_drafts)
+          .then((_) => _container.invalidate(routeToResumeProvider)),
+    );
     super.dispose();
   }
 
@@ -186,7 +193,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
         dayId: widget.dayId,
         leg: widget.leg,
         mode: widget.mode,
-        savedRoute: _saved,
+        savedRoute: _saved.route,
         hadRoute: _opening.route != null,
         step: _edit.current,
       ),
@@ -194,14 +201,18 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   }
 
   /// The answer to a "Recalculate" asked before the screen opened may come
-  /// now: it does not outdate the changes the user is making.
+  /// now: the changes the user is making are to that route from now on.
   void _followSaved(List<DayLeg>? legs) {
     for (final leg in legs ?? const <DayLeg>[]) {
-      for (final DayLeg(:legId, :route) in [leg, ...leg.alternatives]) {
-        if (legId == null || legId != widget.leg.legId) continue;
-        if (route?.computedAt == _saved?.computedAt) continue;
-        _saved = route;
-        if (_edit.differs) _keepDraft();
+      for (final plan in [leg, ...leg.alternatives]) {
+        if (plan.legId == null || plan.legId != _saved.legId) continue;
+        if (plan.route?.computedAt == _saved.route?.computedAt) continue;
+        setState(() {
+          _saved = plan;
+          _opening = _savedStep();
+          _edit = _edit.startingFrom(_opening);
+        });
+        if (_edit.changed) _keepDraft();
       }
     }
   }
@@ -209,7 +220,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
   /// The route as saved. The waypoints of the user stay also when the stops
   /// or the means are others; the way stays only while it fits.
   RouteStep _savedStep() {
-    final leg = widget.leg;
+    final leg = _saved;
     final route = leg.route;
     final fits =
         route != null &&
@@ -431,7 +442,8 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
     final mode = widget.mode;
     final step = _edit.current;
     final route = step.route;
-    final canSave = route != null && !identical(route, leg.route) && !_saving;
+    final canSave =
+        route != null && !identical(route, _saved.route) && !_saving;
     final plansFull = leg.alternatives.length + 1 >= Plan.values.length;
     final buttons = [
       const Divider(height: 1),

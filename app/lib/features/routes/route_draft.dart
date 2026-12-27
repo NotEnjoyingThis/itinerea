@@ -128,17 +128,17 @@ class RouteDraft {
 
   /// True if [leg], of day [dayId] and travelled by [mode], is as it was when
   /// the changes were made. If it had no good route then, the one the app
-  /// proposes may have come since, unless the changes led to it; one of the
-  /// user may not.
+  /// proposes may have come since; one of the user may not. Never if the
+  /// changes led to the one saved now: they are none.
   bool fits(EntityId dayId, DayLeg leg, LegMode? mode) {
     final now = _stateOf(dayId, leg, mode);
     final route = leg.route;
     final proposed =
-        route != null &&
-        !route.editedByUser &&
-        route.waypoints.isEmpty &&
-        (step.waypoints.isNotEmpty || step.profile != leg.routeProfile);
-    return _leg.entries.every((one) => now[one.key] == one.value) &&
+        route != null && !route.editedByUser && route.waypoints.isEmpty;
+    final none =
+        proposed && step.waypoints.isEmpty && step.profile == leg.routeProfile;
+    return !none &&
+        _leg.entries.every((one) => now[one.key] == one.value) &&
         (_markOf(route) == _savedRoute || !_hadRoute && proposed);
   }
 

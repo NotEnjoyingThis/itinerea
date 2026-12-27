@@ -110,6 +110,10 @@ class RouteEdit {
     ),
   );
 
+  /// The same changes, made to [first]: the saved route is now another.
+  RouteEdit startingFrom(RouteStep first) =>
+      RouteEdit._([first, ..._steps.skip(1)]);
+
   /// Undoes the last change; nothing at the first step.
   RouteEdit undo() =>
       changed ? RouteEdit._(_steps.sublist(0, _steps.length - 1)) : this;
