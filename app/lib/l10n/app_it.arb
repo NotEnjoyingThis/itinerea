@@ -73,7 +73,7 @@
   "tripStartDate": "Primo giorno",
   "tripEndDate": "Ultimo giorno",
   "tripDateChoose": "Scegli",
-  "tripDatesMissing": "Scegli il primo e l'ultimo giorno",
+  "tripDatesMissing": "Scegli il primo giorno",
   "tripDayCount": "{count, plural, =1{1 giorno} other{{count} giorni}}",
   "tripDayCountLabel": "Quanti giorni",
   "tripFewerDays": "Un giorno in meno",

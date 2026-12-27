@@ -194,7 +194,7 @@ void main() {
       await tapKey(tester, 'newTripNext');
 
       expect(find.text('Step 2 of 3'), findsOneWidget);
-      expect(find.text('Choose the first and the last day'), findsOneWidget);
+      expect(find.text('Choose the first day'), findsOneWidget);
     });
 
     testWidgets('"Back" keeps what was typed', (tester) async {

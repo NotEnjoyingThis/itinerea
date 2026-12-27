@@ -412,6 +412,8 @@ void main() {
   for (final (start, end) in [
     (LocalDate(2026, 3, 12), 'Sat, Mar 14, 2026'),
     (LocalDate(2026, 3, 16), 'Mon, Mar 16, 2026'),
+    // 365 days, the longest trip, and one more.
+    (LocalDate(2025, 3, 15), 'Sat, Mar 14, 2026'),
     (LocalDate(2025, 3, 14), 'Fri, Mar 14, 2025'),
   ]) {
     testWidgets('an end chosen first stays if the trip can end there: from '
@@ -427,6 +429,32 @@ void main() {
       expect(shownEnd(end), findsOneWidget);
     });
   }
+
+  testWidgets('with only an end "New trip" does not go on, and says what is '
+      'missing', (tester) async {
+    await openNewTrip(tester);
+    await tester.enterText(find.byKey(const Key('tripName')), 'Sicily');
+    await pickEnd(tester, 14);
+    await tapKey(tester, 'newTripNext');
+    expect(find.text('Choose the first day'), findsOneWidget);
+    expect(find.byKey(const Key('newTripCreate')), findsNothing);
+    expect(shownEnd('Sat, Mar 14, 2026'), findsOneWidget);
+  });
+
+  testWidgets('with only an end "Dates" saves nothing, and says what is '
+      'missing', (tester) async {
+    final made = await openDates(tester, start: null, days: 5);
+    await choose(tester, withDates);
+    await pickEnd(tester, 14);
+    await tapKey(tester, 'datesSave');
+    expect(find.text('Choose the first day'), findsOneWidget);
+    expect(find.byType(TripScreen), findsNothing);
+    expect(await (await trips()).days(made.trip), hasLength(5));
+
+    await writeStart(tester, LocalDate(2026, 3, 12));
+    expect(find.text('Choose the first day'), findsNothing);
+    expect(shownLength(tester), '3 days');
+  });
 
   group('the calendar of the start goes from a year before to ten years after '
       'today and the date of the trip:', () {

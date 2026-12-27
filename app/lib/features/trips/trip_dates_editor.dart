@@ -42,7 +42,7 @@ class TripDates {
   /// Last day, when chosen: with a first day it follows from the [length].
   LocalDate? get end => start?.addDays(length - 1) ?? _lonelyEnd;
 
-  /// True if dates are wanted but not both chosen yet.
+  /// True if dates are wanted but the first day is not chosen yet.
   bool get isIncomplete => hasDates && start == null;
 
   /// First day of the trip, or null for a trip without dates.

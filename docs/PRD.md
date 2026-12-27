@@ -670,7 +670,8 @@ Itinerea non usa MapLibre, quindi l'attribuzione di OpenFreeMap va mostrata dall
   - scegliendo l'inizio di un viaggio che ha solo il numero di giorni, la fine si calcola da quel numero: 5 giorni restano 5, nessun giorno si toglie e l'app non chiede niente;
   - passando dalle date al numero di giorni e viceversa la durata resta la stessa: se cambia il numero cambia la fine, e viceversa;
   - una fine scelta dopo vince sempre;
-  - in "Nuovo viaggio" il numero conta solo se l'utente lo ha cambiato con "+" o "−": i 3 giorni iniziali non sono una scelta, e scegliendo solo l'inizio la fine è lo stesso giorno. Se si cambia il numero dopo aver scelto solo la fine, quella data si toglie.
+  - in "Nuovo viaggio" il numero conta solo se l'utente lo ha cambiato con "+" o "−": i 3 giorni iniziali non sono una scelta, e scegliendo solo l'inizio la fine è lo stesso giorno;
+  - se si cambia il numero dopo aver scelto solo la fine, quella data si toglie.
 - **Viaggio senza date:** i giorni si chiamano "Giorno 1", "Giorno 2"… Le funzioni che hanno bisogno della data (meteo, giorni di chiusura dei luoghi, cambio del giorno, notifiche) mostrano "Imposta le date del viaggio". Quando l'utente sceglie le date, ogni giorno prende la sua. Basta scegliere l'inizio.
 - In qualsiasi momento si può **cambiare tipo da un giorno in poi** (segmento, vedi glossario): per esempio giorni 1–4 Itinerario, dal giorno 5 Roadtrip. Il cambio si annulla rimettendo il tipo precedente.
 

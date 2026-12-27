@@ -361,9 +361,9 @@
   "@tripDateChoose": {
     "description": "Shown in place of a date that is not chosen yet."
   },
-  "tripDatesMissing": "Choose the first and the last day",
+  "tripDatesMissing": "Choose the first day",
   "@tripDatesMissing": {
-    "description": "Error when the dates option is selected but the dates are missing."
+    "description": "Error when the dates option is selected but the first day is missing."
   },
   "tripDayCount": "{count, plural, =1{1 day} other{{count} days}}",
   "@tripDayCount": {
