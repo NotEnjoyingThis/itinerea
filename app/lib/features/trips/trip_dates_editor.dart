@@ -10,24 +10,22 @@ import '../../l10n/generated/app_localizations.dart';
 import 'trip_plan.dart';
 
 /// When a trip happens: its first and last day, or only how many days it
-/// lasts while the dates are not decided (F1.1).
+/// lasts while the dates are not decided (F1.1). It keeps the length the user
+/// chose last, with the dates or with the number of days.
 class TripDates {
-  /// Creates the dates of a trip.
-  const TripDates({
-    this.hasDates = true,
-    this.start,
-    this.end,
-    this.dayCount = 3,
-  });
+  /// The dates of a new trip: nothing is chosen yet.
+  const TripDates() : this._();
 
   /// The dates of a trip that already exists.
-  factory TripDates.of({required LocalDate? start, required int dayCount}) =>
-      TripDates(
-        hasDates: start != null,
-        start: start,
-        end: start?.addDays(dayCount - 1),
-        dayCount: dayCount,
-      );
+  const TripDates.of({required LocalDate? start, required int dayCount})
+    : this._(hasDates: start != null, start: start, days: dayCount);
+
+  const TripDates._({
+    this.hasDates = true,
+    this.start,
+    this._lonelyEnd,
+    this._days,
+  });
 
   /// True if the user wants to give dates; false for a number of days only.
   final bool hasDates;
@@ -35,48 +33,54 @@ class TripDates {
   /// First day, when chosen.
   final LocalDate? start;
 
-  /// Last day, when chosen.
-  final LocalDate? end;
+  // The last day, when it is chosen before the first one.
+  final LocalDate? _lonelyEnd;
 
-  /// Number of days, used when [hasDates] is false.
-  final int dayCount;
+  // The length chosen last; null while it is only the one proposed.
+  final int? _days;
+
+  /// Last day, when chosen: with a first day it follows from the [length].
+  LocalDate? get end => start?.addDays(length - 1) ?? _lonelyEnd;
 
   /// True if dates are wanted but not both chosen yet.
-  bool get isIncomplete => hasDates && (start == null || end == null);
+  bool get isIncomplete => hasDates && start == null;
 
   /// First day of the trip, or null for a trip without dates.
   LocalDate? get startDate => hasDates ? start : null;
 
   /// Length of the trip in days. Only meaningful when not [isIncomplete].
-  int get length => hasDates && start != null && end != null
-      ? TripDays.countBetween(start!, end!)
-      : dayCount;
+  int get length => _days ?? 3;
 
-  /// The same dates with [date] as the first day: the last one moves by as
-  /// many days, and the trip lasts as long as before. With only a last day
-  /// chosen, it stays if the trip can end there, otherwise the trip is of
-  /// one day.
+  /// The same trip, with dates or with a number of days only.
+  TripDates withDates(bool hasDates) => TripDates._(
+    hasDates: hasDates,
+    start: start,
+    lonelyEnd: _lonelyEnd,
+    days: _days,
+  );
+
+  /// The same dates with [date] as the first day: the trip lasts as long as
+  /// before. An end chosen first stays, if the trip can end there. Without a
+  /// length chosen the trip is of one day.
   TripDates startingOn(LocalDate date) {
-    final (start, end) = (this.start, this.end);
-    if (start != null && end != null) {
-      return _with(start: date, end: date.addDays(start.daysUntil(end)));
-    }
-    final days = end == null ? 0 : date.daysUntil(end);
-    final canEnd = days >= 0 && days < TripDraft.maxDays;
-    return _with(start: date, end: canEnd ? end ?? date : date);
+    final end = _lonelyEnd;
+    final untilEnd = end == null ? 0 : TripDays.countBetween(date, end);
+    final canEnd = untilEnd >= 1 && untilEnd <= TripDraft.maxDays;
+    return TripDates._(start: date, days: canEnd ? untilEnd : _days ?? 1);
   }
 
-  TripDates _with({
-    bool? hasDates,
-    LocalDate? start,
-    LocalDate? end,
-    int? dayCount,
-  }) => TripDates(
-    hasDates: hasDates ?? this.hasDates,
-    start: start ?? this.start,
-    end: end ?? this.end,
-    dayCount: dayCount ?? this.dayCount,
-  );
+  /// The same dates with [date] as the last day.
+  TripDates endingOn(LocalDate date) => switch (start) {
+    final start? => TripDates._(
+      start: start,
+      days: TripDays.countBetween(start, date),
+    ),
+    null => TripDates._(lonelyEnd: date, days: _days),
+  };
+
+  /// The same trip with [days] days, chosen as a number.
+  TripDates lasting(int days) =>
+      TripDates._(hasDates: false, start: start, days: days);
 }
 
 /// Lets the user choose the dates of a trip, or only its number of days.
@@ -123,7 +127,7 @@ class TripDatesEditor extends ConsumerWidget {
     );
     if (picked == null) return;
     final date = LocalDate.of(picked);
-    onChanged(start ? value.startingOn(date) : value._with(end: date));
+    onChanged(start ? value.startingOn(date) : value.endingOn(date));
   }
 
   @override
@@ -153,7 +157,7 @@ class TripDatesEditor extends ConsumerWidget {
                 label: Text(text),
                 selected: value.hasDates == hasDates,
                 showCheckmark: false,
-                onSelected: (_) => onChanged(value._with(hasDates: hasDates)),
+                onSelected: (_) => onChanged(value.withDates(hasDates)),
               ),
           ],
         ),
@@ -198,14 +202,14 @@ class TripDatesEditor extends ConsumerWidget {
               IconButton.outlined(
                 key: const Key('fewerDays'),
                 tooltip: l10n.tripFewerDays,
-                onPressed: value.dayCount > 1
-                    ? () => onChanged(value._with(dayCount: value.dayCount - 1))
+                onPressed: value.length > 1
+                    ? () => onChanged(value.lasting(value.length - 1))
                     : null,
                 icon: const Icon(Icons.remove_rounded),
               ),
               Expanded(
                 child: Text(
-                  l10n.tripDayCount(value.dayCount),
+                  l10n.tripDayCount(value.length),
                   key: const Key('tripLength'),
                   textAlign: TextAlign.center,
                   style: theme.textTheme.titleSmall,
@@ -214,8 +218,8 @@ class TripDatesEditor extends ConsumerWidget {
               IconButton.outlined(
                 key: const Key('moreDays'),
                 tooltip: l10n.tripMoreDays,
-                onPressed: value.dayCount < TripDraft.maxDays
-                    ? () => onChanged(value._with(dayCount: value.dayCount + 1))
+                onPressed: value.length < TripDraft.maxDays
+                    ? () => onChanged(value.lasting(value.length + 1))
                     : null,
                 icon: const Icon(Icons.add_rounded),
               ),
