@@ -316,9 +316,9 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
       dayId: widget.dayId,
     ));
     // Not from the home: reading it would start to calculate the day.
-    if (!asPlan && container.read(routes.exists)) {
-      container.read(routes.notifier).leaveToUser(widget.leg);
-    }
+    final takeBack = !asPlan && container.read(routes.exists)
+        ? container.read(routes.notifier).leaveToUser(widget.leg)
+        : null;
     await _drafts.close();
     Plan? plan;
     String? problem;
@@ -350,6 +350,7 @@ class _EditRouteScreenState extends ConsumerState<EditRouteScreen> {
       reportMistake(error, stack);
       problem = l10n.changeError;
     }
+    if (problem != null) takeBack?.call();
     container.invalidate(dayLegsProvider(widget.dayId));
     if (!mounted) return;
     if (problem == null) return closePage(page, plan);

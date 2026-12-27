@@ -749,6 +749,32 @@ void main() {
         expect(route.editedByUser, isTrue);
       });
     }
+
+    // A bug: "Save" took it away also when it saved nothing.
+    testWidgets('is asked again with "Retry" if the route of the user could '
+        'not be saved', (tester) async {
+      await createTrip();
+      await saveRoute(40, calculated: DateTime.utc(2026, 1, 2, 10));
+      await recalculate(tester);
+      await _tap(tester, 'legEditRoute');
+      await _bend(tester);
+      routing.answer(50);
+      await _settle(tester);
+      await breakDisk(database);
+      await _tap(tester, 'editRouteSave');
+      expect(_screen, findsOneWidget);
+      await repairDisk(database);
+      await _tap(tester, 'closeEditRoute');
+      await _tap(tester, 'editRouteLeave');
+      expect(_screen, findsNothing);
+      final asked = routing.calls.length;
+
+      await _tap(tester, 'dayRoutesRetry');
+      expect(routing.calls, hasLength(asked + 1));
+      routing.answer(41);
+      await _settle(tester);
+      expect((await leg()).route!.durationMin, 41);
+    });
   });
 
   testWidgets('the answer of a "Recalculate" that comes with the menu of a '

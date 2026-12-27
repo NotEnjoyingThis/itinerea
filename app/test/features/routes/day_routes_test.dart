@@ -262,6 +262,182 @@ void main() {
       expect((leg.plan, leg.route?.durationMin), (Plan.a, 12));
       expect(leg.alternatives.single.route?.durationMin, 40);
     });
+
+    // A bug: a route saved in a plan took the requests of all of them away.
+    for (final stopped in [true, false]) {
+      test('"Recalculate" of a plan, ${stopped ? 'stopped' : 'under way'}, '
+          'does not end with a route the user saves in another', () async {
+        await createDay([_uffizi, _duomo]);
+        await addPlan(LegMode.walk, minutes: 40);
+        final first = (await storedLegs()).single;
+        await (await legs()).saveRoute(
+          tripId: trip,
+          dayId: day,
+          leg: first,
+          route: edited(first, 30),
+        );
+        await open();
+        routes().recalculate((await storedLegs()).single, LegMode.walk);
+        await pumpEventQueue();
+        const failure = ServiceFailure(ServiceFailureKind.noConnection);
+        if (stopped) routing.fail(failure);
+        await change();
+
+        final other = (await storedLegs()).single;
+        expect(other.plan, Plan.b);
+        routes().leaveToUser(other);
+        await (await legs()).saveEditedRoute(
+          tripId: trip,
+          dayId: day,
+          leg: other,
+          profile: null,
+          route: edited(other, 50),
+        );
+        await reread();
+        if (!stopped) routing.fail(failure);
+        await pumpEventQueue();
+        expect(routing.calls, hasLength(1));
+
+        await change();
+        routes().retry();
+        await pumpEventQueue();
+        expect(routing.calls, hasLength(2));
+        routing.answer(12);
+        await pumpEventQueue();
+        final leg = (await storedLegs()).single;
+        expect((leg.plan, leg.route?.durationMin), (Plan.a, 12));
+        expect(leg.alternatives.single.route?.durationMin, 50);
+      });
+    }
+  });
+
+  group('"Recalculate" of a route edited by hand, while it waits,', () {
+    /// A leg on foot with a route of 40 minutes, asked for again.
+    Future<void> recalculate() async {
+      await createDay([_uffizi, _duomo]);
+      final leg = (await storedLegs()).single;
+      await (await legs()).saveRoute(
+        tripId: trip,
+        dayId: day,
+        leg: leg,
+        route: leg.routeOf(
+          const RouteCalculation(geometry: '', durationMin: 40, distanceM: 900),
+          mode: LegMode.walk,
+          provider: 'valhalla-fossgis',
+          now: DateTime.now(),
+          waypoints: const [_pitti],
+        ),
+      );
+      await open();
+      routes().recalculate((await storedLegs()).single, LegMode.walk);
+      await pumpEventQueue();
+      expect(routing.calls, hasLength(1));
+    }
+
+    Future<void> chooseBike() async {
+      await (await legs()).setMode(
+        tripId: trip,
+        dayId: day,
+        leg: (await storedLegs()).single,
+        mode: LegMode.bike,
+      );
+      await reread();
+    }
+
+    const stop = ServiceFailure(ServiceFailureKind.noConnection);
+
+    // A bug: it was forgotten, and "Retry" asked for nothing.
+    test('follows the means chosen meanwhile', () async {
+      await recalculate();
+      routing.fail(stop);
+      await pumpEventQueue();
+      await chooseBike();
+      expect(routing.calls, hasLength(1));
+
+      routes().retry();
+      await pumpEventQueue();
+      expect(routing.calls.last.mode, LegMode.bike);
+      routing.answer(5);
+      await pumpEventQueue();
+      expect((await storedLegs()).single.route?.durationMin, 5);
+    });
+
+    test('follows the preferences chosen meanwhile', () async {
+      await recalculate();
+      routing.fail(stop);
+      await pumpEventQueue();
+      await (await legs()).setMode(
+        tripId: trip,
+        dayId: day,
+        leg: (await storedLegs()).single,
+        mode: LegMode.car,
+      );
+      await (await legs()).setRouteProfile(
+        tripId: trip,
+        dayId: day,
+        leg: (await storedLegs()).single,
+        profile: const RouteProfile(avoidHighways: true),
+      );
+      await reread();
+
+      routes().retry();
+      await pumpEventQueue();
+      expect(routing.calls.last.profile.avoidHighways, isTrue);
+      routing.answer(6);
+      await pumpEventQueue();
+      expect((await storedLegs()).single.route?.durationMin, 6);
+    });
+
+    test('follows the means chosen before its answer', () async {
+      await recalculate();
+      await chooseBike();
+      routing.answer(12);
+      await pumpEventQueue();
+      expect((await storedLegs()).single.route?.durationMin, 40);
+
+      expect(routing.calls.last.mode, LegMode.bike);
+      routing.answer(5);
+      await pumpEventQueue();
+      expect((await storedLegs()).single.route?.durationMin, 5);
+      expect(routing.calls, hasLength(2));
+    });
+
+    test('follows a stop put in another place meanwhile', () async {
+      await recalculate();
+      routing.fail(stop);
+      await pumpEventQueue();
+      final repository = await stops();
+      final to = (await repository.stopsOfDay(day)).last;
+      final plan = await repository.addPlan(
+        tripId: trip,
+        slotId: to.slotId,
+        name: 'Bargello',
+        place: const PlaceSnapshot(name: 'Bargello', coordinates: _bargello),
+      );
+      await repository.setActivePlan(to.slotId, plan);
+      container.invalidate(dayStopsProvider(day));
+      await reread();
+
+      routes().retry();
+      await pumpEventQueue();
+      expect(routing.calls.last.to.lat, _bargello.lat);
+      routing.answer(7);
+      await pumpEventQueue();
+      expect((await storedLegs()).single.route?.durationMin, 7);
+    });
+
+    test('ends with an error of its own, shown on the leg', () async {
+      await recalculate();
+      routing.fail(const RouteFailure(RouteFailureKind.noRoute));
+      await pumpEventQueue();
+      expect(await statusOf(0), LegRouteStatus.noRoute);
+
+      await chooseBike();
+      routes().retry();
+      await pumpEventQueue();
+      expect(routing.calls, hasLength(1));
+      expect((await storedLegs()).single.route?.durationMin, 40);
+    });
   });
 
   test('asks only for the legs with a route to calculate', () async {

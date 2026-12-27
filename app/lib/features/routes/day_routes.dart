@@ -63,6 +63,10 @@ class DayRoutesState {
 /// A day of a trip.
 typedef OpenDay = ({EntityId tripId, EntityId dayId});
 
+/// A leg in one of its plans (F1.6), which is the saved leg `legId`: the
+/// letter of a plan that is gone can go to another one.
+typedef _AskedLeg = ({EntityId from, EntityId to, EntityId? legId});
+
 /// The routes of the legs of a day while it is open (F1.5): whoever shows
 /// the day watches it, and the calculation stops when nobody does.
 final dayRoutesProvider = NotifierProvider.autoDispose
@@ -90,10 +94,11 @@ class DayRoutes extends Notifier<DayRoutesState> {
   /// Requests stopped by the connection or a busy service, for "Retry".
   final Set<RouteRequest> _stopped = {};
 
-  /// Requests the user asked for, with the saved leg they are for, that is
-  /// one plan (F1.6): they go first, with a route that fits or one edited by
-  /// hand too. They wait here until they have an answer.
-  final Set<(RouteRequest, EntityId?)> _asked = {};
+  /// The legs whose route the user asked for: they go first, with a route
+  /// that fits or one edited by hand too. They wait here until they have an
+  /// answer, whatever changes in them meanwhile, or until the user saves a
+  /// route ([leaveToUser]).
+  final Set<_AskedLeg> _asked = {};
 
   bool _running = false;
   bool _hidden = false;
@@ -134,7 +139,7 @@ class DayRoutes extends Notifier<DayRoutesState> {
     final request = leg.routeRequest(mode);
     if (request == null) return;
     _tried.remove(request);
-    _asked.add((request, leg.legId));
+    _asked.add(_keyOf(leg));
     state = DayRoutesState(
       statuses: {...state.statuses}..remove(request),
       stoppedBy: state.stoppedBy,
@@ -142,21 +147,31 @@ class DayRoutes extends Notifier<DayRoutesState> {
     retry();
   }
 
+  static _AskedLeg _keyOf(DayLeg leg) =>
+      (from: leg.from.slotId, to: leg.to.slotId, legId: leg.legId);
+
   /// Leaves the route of [leg] to the user, who is saving one (S07): an
   /// earlier failure no longer counts, and "Recalculate" does not replace it,
-  /// neither with an answer still to come nor by asking again.
-  void leaveToUser(DayLeg leg) {
+  /// neither with an answer still to come nor by asking again. The other
+  /// plans of the leg keep theirs.
+  ///
+  /// Returns what takes it back, if that route could not be saved.
+  void Function() leaveToUser(DayLeg leg) {
     bool ofLeg(RouteRequest request) =>
         request.fromSlotId == leg.from.slotId &&
         request.toSlotId == leg.to.slotId;
     for (final requests in [_tried, _stopped]) {
       requests.removeWhere(ofLeg);
     }
-    _asked.removeWhere((one) => ofLeg(one.$1));
+    final key = _keyOf(leg);
+    final asked = _asked.remove(key);
     state = DayRoutesState(
       statuses: {...state.statuses}..removeWhere((one, _) => ofLeg(one)),
       stoppedBy: state.stoppedBy,
     );
+    return () {
+      if (asked) _asked.add(key);
+    };
   }
 
   void _hide() => _hidden = true;
@@ -202,15 +217,14 @@ class DayRoutes extends Notifier<DayRoutesState> {
         if (_wanted(leg, leg.modeIn(segment)) case final request?)
           (leg, request),
     ];
-    bool asked((DayLeg, RouteRequest) one) =>
-        _asked.contains((one.$2, one.$1.legId));
+    bool asked((DayLeg, RouteRequest) one) => _asked.contains(_keyOf(one.$1));
     return [...wanted.where(asked), ...wanted.where((one) => !asked(one))];
   }
 
   RouteRequest? _wanted(DayLeg leg, LegMode? mode) {
     final request = leg.routeRequest(mode);
     if (request == null || _tried.contains(request)) return null;
-    if (_asked.contains((request, leg.legId))) return request;
+    if (_asked.contains(_keyOf(leg))) return request;
     final edited = leg.route?.editedByUser ?? false;
     return edited || leg.routeFit(mode) == RouteFit.fits ? null : request;
   }
@@ -230,7 +244,7 @@ class DayRoutes extends Notifier<DayRoutesState> {
   Future<void> _calculate((DayLeg, RouteRequest) next) async {
     final (leg, request) = next;
     _tried.add(request);
-    final asked = _asked.remove((request, leg.legId));
+    final key = _keyOf(leg);
     final routing = ref.read(routingProvider);
     final LegRouteStatus failure;
     try {
@@ -242,7 +256,7 @@ class DayRoutes extends Notifier<DayRoutesState> {
       );
       if (_closed) return;
       final repository = await ref.read(legRepositoryProvider.future);
-      await repository.saveRoute(
+      final saved = await repository.saveRoute(
         tripId: day.tripId,
         dayId: day.dayId,
         leg: leg,
@@ -254,9 +268,10 @@ class DayRoutes extends Notifier<DayRoutesState> {
           profile: request.profile,
         ),
         // Not one the user saved meanwhile ([leaveToUser]).
-        replaceEdited: asked && _tried.contains(request),
+        replaceEdited: _asked.contains(key),
       );
       if (_closed) return;
+      if (saved) _asked.remove(key);
       // Saved, the route fits until the leg changes: if it comes back to
       // this request (an old means, old preferences), it is calculated
       // again. Refused because the leg changed meanwhile: a try with the
@@ -272,11 +287,6 @@ class DayRoutes extends Notifier<DayRoutesState> {
         failure = LegRouteStatus.failed;
       } else {
         if (_closed) return;
-        // Still asked, unless the user saved a route meanwhile
-        // ([leaveToUser]).
-        if (asked && _tried.contains(request)) {
-          _asked.add((request, leg.legId));
-        }
         _stopped.add(request);
         state = DayRoutesState(statuses: state.statuses, stoppedBy: error.kind);
         return;
@@ -285,6 +295,7 @@ class DayRoutes extends Notifier<DayRoutesState> {
       // The route could not be saved: as a failed service, "Retry".
       failure = LegRouteStatus.failed;
     }
+    _asked.remove(key);
     if (_closed || !_tried.contains(request)) return;
     state = DayRoutesState(
       statuses: {...state.statuses, request: failure},
