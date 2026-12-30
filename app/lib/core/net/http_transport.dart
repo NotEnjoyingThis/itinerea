@@ -10,7 +10,8 @@ import 'app_info.dart';
 /// Why an external service gave no usable answer. The interface turns each
 /// kind into a plain sentence, never a technical code (PRD 7.7).
 enum ServiceFailureKind {
-  /// No network, or the service could not be reached in time.
+  /// No network, a connection lost halfway, or the service could not be
+  /// reached in time.
   noConnection,
 
   /// The service asks to slow down (HTTP 429 or 503).
@@ -130,12 +131,13 @@ class IoHttpTransport implements HttpTransport {
     if (uri.scheme != 'https' && uri.scheme != 'http') {
       throw ArgumentError.value(uri, 'uri', 'Not a web address');
     }
+    HttpClientResponse? response;
     try {
       final request = await _client.getUrl(uri).timeout(timeout);
       // JSON unless the caller asks for something else, such as a tile.
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       headers.forEach(request.headers.set);
-      final response = await request.close().timeout(timeout);
+      response = await request.close().timeout(timeout);
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in response.timeout(timeout)) {
         bytes.add(chunk);
@@ -154,7 +156,13 @@ class IoHttpTransport implements HttpTransport {
     } on TimeoutException {
       throw const ServiceFailure(ServiceFailureKind.noConnection, 'timeout');
     } on HttpException catch (error) {
-      throw ServiceFailure(ServiceFailureKind.badResponse, error.message);
+      throw ServiceFailure(
+        // Once the answer has begun, it is the connection that was lost.
+        response == null
+            ? ServiceFailureKind.badResponse
+            : ServiceFailureKind.noConnection,
+        error.message,
+      );
     }
   }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -14,6 +15,7 @@ import 'package:itinerea/core/models/place.dart';
 import 'package:itinerea/core/net/http_transport.dart';
 import 'package:itinerea/core/providers/map_places.dart';
 import 'package:itinerea/core/providers/openfreemap_map.dart';
+import 'package:itinerea/features/map/trip_map.dart' show isCancelledMapLoad;
 import 'package:latlong2/latlong.dart';
 import 'package:vector_map_tiles/vector_map_tiles.dart';
 import 'package:vector_tile_renderer/vector_tile_renderer.dart'
@@ -193,6 +195,36 @@ void main() {
       },
     );
 
+    test('a copy cut short, as by a full disk, is not used: read again at '
+        'once', () async {
+      await openMap().style(dark: false);
+      for (final file in Directory(
+        '${folder.path}/style',
+      ).listSync().whereType<File>()) {
+        file.writeAsBytesSync(const []);
+        file.setLastModifiedSync(now);
+      }
+      transport.requests.clear();
+
+      expect((await openMap().style(dark: false)).sprites, isNotNull);
+      expect(transport.requests, hasLength(4));
+    });
+
+    test('a full disk: the map opens all the same, and the copy from before '
+        'stays for when there is no network', () async {
+      await openMap().style(dark: false);
+      // A folder in the place of each file being written.
+      for (final file in Directory('${folder.path}/style').listSync()) {
+        Directory('${file.path}.new').createSync();
+      }
+      now = now.add(const Duration(days: 2));
+      expect((await openMap().style(dark: false)).sprites, isNotNull);
+
+      transport.goOffline();
+      final style = await openMap().style(dark: false);
+      expect(style.theme.id, 'openfreemap-liberty');
+    });
+
     test('a broken answer and no copy: no map', () async {
       transport.handler = (_) => const TransportResponse(200, '<html>');
 
@@ -278,6 +310,24 @@ void main() {
         'https://tiles.openfreemap.org/planet',
         ofmFlorenceTile('20261221_000000_pt'),
       ]);
+    });
+
+    test('the new TileJSON cannot be written, as on a full disk: the tile '
+        'comes all the same', () async {
+      now = now.add(const Duration(hours: 2));
+      tilesVersion = '20261221_000000_pt';
+      tiles = (uri) => uri.path.contains(ofmTilesVersion)
+          ? const TransportResponse(404, '')
+          : TransportResponse.bytes(200, ofmTile);
+      // A folder in the place of the file.
+      final kept = Directory('${folder.path}/style')
+          .listSync()
+          .singleWhere((file) => file.path.endsWith('planet'));
+      final path = kept.path;
+      kept.deleteSync();
+      Directory(path).createSync();
+
+      expect(await provider.provide(florence), ofmTile);
     });
 
     test('404 from a TileJSON dated in the future: read again too', () async {
@@ -605,6 +655,687 @@ void main() {
         ),
         isFalse,
       );
+    });
+  });
+
+  // The check after "Offline" (PRD 5.4, the exception): on the clock of the
+  // test.
+  group('"Offline" goes on its own when the network is back', () {
+    final florence = TileIdentity(14, 8704, 5972);
+    final beside = TileIdentity(14, 8705, 5972);
+    const planet = 'https://tiles.openfreemap.org/planet';
+    final label = Object();
+    late OpenFreeMap map;
+    late VectorTileProvider provider;
+
+    TransportResponse online(Uri uri) =>
+        ofmAnswer(uri, tile: tiles, tilesVersion: tilesVersion);
+
+    Never lost() => throw const ServiceFailure(ServiceFailureKind.noConnection);
+
+    /// The map with its style read, then without network.
+    Future<void> openOffline(WidgetTester tester) async {
+      final start = tester.binding.clock.now();
+      map = OpenFreeMap(
+        transport: transport,
+        styleFolder: Directory('${folder.path}/style'),
+        tileFolder: Directory('${folder.path}/tiles'),
+        now: () => now.add(tester.binding.clock.now().difference(start)),
+      );
+      final style = await tester.runAsync(() => map.style(dark: false));
+      provider = style!.providers.get('openmaptiles');
+      transport.goOffline();
+    }
+
+    Future<void> lose(TileIdentity tile) =>
+        expectLater(provider.provide(tile), throwsA(isA<ProviderException>()));
+
+    /// "Offline" with every tile there: only the TileJSON did not come.
+    Future<void> loseTheRest(WidgetTester tester) async {
+      now = now.add(const Duration(days: 2));
+      await tester.runAsync(() => map.style(dark: false));
+      expect(map.offline.value, isTrue);
+    }
+
+    /// At which of the next [seconds] something was asked for.
+    Future<List<int>> asked(WidgetTester tester, {required int seconds}) async {
+      final at = <int>[];
+      for (var second = 1; second <= seconds; second++) {
+        final before = transport.requests.length;
+        await tester.pump(const Duration(seconds: 1));
+        if (transport.requests.length > before) at.add(second);
+      }
+      return at;
+    }
+
+    testWidgets('a check after 15 seconds, then 30, then every 60, for a '
+        'tile that is missing', (tester) async {
+      await openOffline(tester);
+      await lose(florence);
+      transport.requests.clear();
+
+      map.watchOffline(label, onScreen: true);
+
+      expect(await asked(tester, seconds: 240), [15, 45, 105, 165, 225]);
+      expect(transport.requests.map((uri) => '$uri').toSet(), {
+        ofmFlorenceTile(),
+      });
+      expect(map.offline.value, isTrue);
+      map.dispose();
+    });
+
+    testWidgets('the missing tile comes: "Offline" goes, the layer is made '
+        'again and does not ask for that tile twice', (tester) async {
+      await openOffline(tester);
+      await lose(beside);
+      await lose(florence);
+      transport
+        ..requests.clear()
+        ..handler = online;
+      map.watchOffline(label, onScreen: true);
+
+      await tester.pump(const Duration(seconds: 15));
+
+      expect(map.offline.value, isFalse);
+      expect(map.remade.value, 1);
+      expect(await provider.provide(florence), ofmTile);
+      expect(transport.requests, hasLength(1));
+      expect(await asked(tester, seconds: 120), isEmpty, reason: 'done');
+      map.dispose();
+    });
+
+    testWidgets('no tile missing: the TileJSON is asked for, and the layer '
+        'stays as it is', (tester) async {
+      await openOffline(tester);
+      await loseTheRest(tester);
+      transport
+        ..requests.clear()
+        ..handler = online;
+      map.watchOffline(label, onScreen: true);
+
+      await tester.pump(const Duration(seconds: 15));
+
+      expect(transport.requests.map((uri) => '$uri'), [planet]);
+      expect(map.offline.value, isFalse);
+      expect(map.remade.value, 0);
+      map.dispose();
+    });
+
+    testWidgets('a weak network, where the TileJSON passes and the tiles do '
+        'not: "Offline" stays, with 11 checks at most in 10 minutes, and the '
+        'layer is never made again', (tester) async {
+      await openOffline(tester);
+      await lose(florence);
+      final said = <bool>[];
+      map.offline.addListener(() => said.add(map.offline.value));
+      // The weekly version of the tiles is gone: the first check finds it
+      // out, and reads an old TileJSON again.
+      now = now.add(const Duration(hours: 2));
+      tilesVersion = '20261221_000000_pt';
+      tiles = (uri) => uri.path.contains(ofmTilesVersion)
+          ? const TransportResponse(404, '')
+          : lost();
+      transport
+        ..requests.clear()
+        ..handler = online;
+      map.watchOffline(label, onScreen: true);
+
+      final first = await asked(tester, seconds: 15);
+      // The TileJSON is written on the disk before the tile is asked again.
+      for (var i = 0; i < 500 && transport.requests.length < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(transport.requests.map((uri) => '$uri'), [
+        ofmFlorenceTile(),
+        planet,
+        ofmFlorenceTile(tilesVersion),
+      ]);
+      // As when the theme changes: the style and the TileJSON pass too.
+      await tester.runAsync(() => map.style(dark: true));
+      final then = await asked(tester, seconds: 585);
+
+      expect(first.length + then.length, inInclusiveRange(9, 11));
+      expect(map.offline.value, isTrue);
+      expect(said, isEmpty, reason: 'never gone, not even for a moment');
+      expect(map.remade.value, 0);
+      map.dispose();
+    });
+
+    testWidgets('a network that comes and goes: the wait goes on from where '
+        'it was, and is 15 seconds again only after 5 minutes without '
+        '"Offline"', (tester) async {
+      await openOffline(tester);
+      await lose(florence);
+      map.watchOffline(label, onScreen: true);
+      expect(await asked(tester, seconds: 45), [15, 45]);
+
+      Future<void> back() async {
+        transport.handler = online;
+        await provider.provide(
+          TileIdentity(14, 8600 + transport.requests.length, 5972),
+        );
+        expect(map.offline.value, isFalse);
+      }
+
+      await back();
+      await tester.pump(const Duration(minutes: 4, seconds: 59));
+      transport.goOffline();
+      await lose(beside);
+      map.watchOffline(label, onScreen: true);
+      expect(await asked(tester, seconds: 120), [60, 120]);
+
+      await back();
+      await tester.pump(const Duration(minutes: 5));
+      transport.goOffline();
+      await lose(TileIdentity(14, 8706, 5972));
+      map.watchOffline(label, onScreen: true);
+      expect(await asked(tester, seconds: 45), [15, 45]);
+      map.dispose();
+    });
+
+    testWidgets('no check while the label is not on screen; back on screen, '
+        'the wait is not made longer', (tester) async {
+      await openOffline(tester);
+      await lose(florence);
+      map.watchOffline(label, onScreen: true);
+      await tester.pump(const Duration(seconds: 10));
+
+      map.watchOffline(label, onScreen: false);
+      expect(await asked(tester, seconds: 2), isEmpty);
+      map.watchOffline(label, onScreen: true);
+      expect(await asked(tester, seconds: 3), [3]);
+
+      map.watchOffline(label, onScreen: false);
+      expect(await asked(tester, seconds: 600), isEmpty);
+      map.watchOffline(label, onScreen: true);
+      expect(await asked(tester, seconds: 60), [1, 60]);
+      map.dispose();
+    });
+
+    testWidgets('back in the foreground: a check at once, and the wait goes '
+        'on from where it was', (tester) async {
+      await openOffline(tester);
+      await lose(florence);
+      map.watchOffline(label, onScreen: true);
+      expect(await asked(tester, seconds: 50), [15, 45]);
+      map.watchOffline(label, onScreen: false);
+      transport.requests.clear();
+
+      map.watchOffline(label, onScreen: true, atOnce: true);
+      await tester.pump(Duration.zero);
+
+      expect(transport.requests, hasLength(1));
+      expect(await asked(tester, seconds: 60), [60]);
+      map.dispose();
+    });
+
+    testWidgets('one check at a time, also with two maps open and back in '
+        'the foreground meanwhile', (tester) async {
+      await openOffline(tester);
+      await lose(florence);
+      final answer = Completer<TransportResponse>();
+      transport
+        ..requests.clear()
+        ..handler = (_) => answer.future;
+      final other = Object();
+      map
+        ..watchOffline(label, onScreen: true)
+        ..watchOffline(other, onScreen: true);
+
+      expect(await asked(tester, seconds: 100), [15]);
+      map.watchOffline(other, onScreen: true, atOnce: true);
+      expect(await asked(tester, seconds: 100), isEmpty);
+
+      map.watchOffline(other, onScreen: false);
+      answer.completeError(
+        const ServiceFailure(ServiceFailureKind.noConnection),
+      );
+      expect(await asked(tester, seconds: 30), [30], reason: 'from the answer');
+      map.dispose();
+    });
+
+    testWidgets('a tile the service cannot give does not keep "Offline" '
+        'forever: the next check asks for something else', (tester) async {
+      await openOffline(tester);
+      await lose(beside);
+      await lose(florence);
+      tiles = (_) => const TransportResponse(500, '');
+      transport
+        ..requests.clear()
+        ..handler = online;
+      map.watchOffline(label, onScreen: true);
+
+      await tester.pump(const Duration(seconds: 15));
+      expect(map.offline.value, isTrue, reason: 'no tile has come');
+      await tester.pump(const Duration(seconds: 30));
+      expect(map.offline.value, isTrue);
+      await tester.pump(const Duration(seconds: 60));
+
+      expect(transport.requests.map((uri) => '$uri'), [
+        ofmFlorenceTile(),
+        ofmFlorenceTile().replaceFirst('8704', '8705'),
+        planet,
+      ]);
+      expect(map.offline.value, isFalse);
+      expect(map.remade.value, 1, reason: 'the map may still lack some');
+      map.dispose();
+    });
+
+    testWidgets('while the service asks to slow down no tile is asked for, '
+        'nor taken for one that came', (tester) async {
+      await openOffline(tester);
+      await lose(florence);
+      tiles = (_) => const TransportResponse(503, '');
+      transport.handler = online;
+      await lose(beside);
+      map.watchOffline(label, onScreen: true);
+      tiles = (_) => TransportResponse.bytes(200, ofmTile);
+
+      expect(await asked(tester, seconds: 44), isEmpty);
+      expect(map.offline.value, isTrue);
+      expect(await asked(tester, seconds: 1), [1]);
+      expect('${transport.requests.last}', ofmFlorenceTile());
+      expect(map.offline.value, isFalse);
+      map.dispose();
+    });
+
+    testWidgets('nor anything else while it does, not even back in the '
+        'foreground: the tiles would find the pause, and leave holes', (
+      tester,
+    ) async {
+      await openOffline(tester);
+      await lose(florence);
+      tiles = (_) => const TransportResponse(503, '');
+      transport
+        ..requests.clear()
+        ..handler = online;
+      map.watchOffline(label, onScreen: true);
+      expect(await asked(tester, seconds: 20), [15]);
+      tiles = (_) => TransportResponse.bytes(200, ofmTile);
+
+      map
+        ..watchOffline(label, onScreen: false)
+        ..watchOffline(label, onScreen: true, atOnce: true);
+      expect(await asked(tester, seconds: 20), isEmpty);
+      expect(map.offline.value, isTrue);
+      expect(map.remade.value, 0);
+
+      expect(await asked(tester, seconds: 60), hasLength(1));
+      expect(map.offline.value, isFalse);
+      expect(map.remade.value, 1);
+      map.dispose();
+    });
+
+    testWidgets('the TileJSON says to slow down: "Offline" stays, and no tile '
+        'is asked for 30 seconds', (tester) async {
+      await openOffline(tester);
+      await loseTheRest(tester);
+      transport
+        ..requests.clear()
+        ..handler = (_) => const TransportResponse(503, '');
+      map.watchOffline(label, onScreen: true);
+      expect(await asked(tester, seconds: 15), [15]);
+      expect(map.offline.value, isTrue);
+      expect(map.remade.value, 0);
+
+      transport.handler = online;
+      await lose(florence);
+      expect(transport.requests, hasLength(1), reason: 'paused');
+      expect(await asked(tester, seconds: 30), [30]);
+      expect(map.offline.value, isFalse);
+      map.dispose();
+    });
+
+    testWidgets('two tiles on their way: the layer waits for both, and stays '
+        'as it is when one does not come', (tester) async {
+      await openOffline(tester);
+      await lose(TileIdentity(14, 8706, 5972));
+      final answers = {
+        8704: Completer<TransportResponse>(),
+        8705: Completer<TransportResponse>(),
+      };
+      transport.handler = (uri) =>
+          answers[int.parse(uri.pathSegments.reversed.elementAt(1))]!.future;
+      final (first, second) = (
+        provider.provide(florence),
+        expectLater(provider.provide(beside), throwsA(anything)),
+      );
+
+      answers[8704]!.complete(TransportResponse.bytes(200, ofmTile));
+      await first;
+      expect(map.offline.value, isFalse);
+      expect(map.remade.value, 0);
+
+      answers[8705]!.completeError(
+        const ServiceFailure(ServiceFailureKind.noConnection),
+      );
+      await second;
+      expect(map.offline.value, isTrue);
+      expect(map.remade.value, 0);
+
+      transport.handler = online;
+      await provider.provide(beside);
+      expect(map.remade.value, 1);
+      map.dispose();
+    });
+
+    for (final busyFirst in [true, false]) {
+      testWidgets('one tile comes and another is told to slow down, the '
+          '${busyFirst ? 'second' : 'first'} one before: the layer is made '
+          'again only after the pause', (tester) async {
+        await openOffline(tester);
+        await lose(TileIdentity(14, 8706, 5972));
+        final answers = {
+          8704: Completer<TransportResponse>(),
+          8705: Completer<TransportResponse>(),
+        };
+        transport.handler = (uri) =>
+            answers[int.parse(uri.pathSegments.reversed.elementAt(1))]!.future;
+        final (comes, busy) = (provider.provide(florence), lose(beside));
+        Future<void> arrive() async {
+          answers[8704]!.complete(TransportResponse.bytes(200, ofmTile));
+          await comes;
+        }
+
+        Future<void> slowDown() async {
+          answers[8705]!.complete(const TransportResponse(503, ''));
+          await busy;
+        }
+
+        await (busyFirst ? slowDown() : arrive());
+        await (busyFirst ? arrive() : slowDown());
+
+        expect(map.offline.value, isFalse);
+        await tester.pump(const Duration(seconds: 29));
+        expect(map.remade.value, 0, reason: 'the tiles would find the pause');
+        await tester.pump(const Duration(seconds: 1));
+        expect(map.remade.value, 1);
+        map.dispose();
+      });
+    }
+
+    testWidgets('the clock of the device put back: the wait does not get '
+        'longer', (tester) async {
+      await openOffline(tester);
+      await lose(florence);
+      map.watchOffline(label, onScreen: true);
+      await tester.pump(const Duration(seconds: 5));
+
+      now = now.subtract(const Duration(hours: 1));
+      map
+        ..watchOffline(label, onScreen: false)
+        ..watchOffline(label, onScreen: true);
+
+      expect(await asked(tester, seconds: 15), [15]);
+      map.dispose();
+    });
+
+    testWidgets('back in the foreground with the network there: it does not '
+        'count for the next time without it', (tester) async {
+      await openOffline(tester);
+      await lose(florence);
+      transport.handler = online;
+      map.watchOffline(label, onScreen: true);
+      await tester.pump(const Duration(seconds: 15));
+      expect(map.offline.value, isFalse);
+
+      // The label is still there: no frame has been drawn since.
+      map.watchOffline(label, onScreen: true, atOnce: true);
+      await tester.pump(const Duration(minutes: 6));
+      transport.goOffline();
+      await lose(beside);
+
+      expect(await asked(tester, seconds: 20), [15]);
+      map.dispose();
+    });
+  });
+
+  group('with the package, when the network is back', () {
+    late OpenFreeMap map;
+    late Style style;
+    late VectorTileProvider provider;
+    late FutureOr<TransportResponse> Function(Uri uri) online;
+    // The layer is made again.
+    late Completer<void> again;
+    late MapController controller;
+
+    List<TileImage> inView(WidgetTester tester) => [
+      for (final tile in tester.widgetList<Tile>(find.byType(Tile)))
+        tile.tileImage,
+    ];
+
+    Future<void> until(
+      WidgetTester tester,
+      String what,
+      bool Function(List<TileImage> tiles) done,
+    ) async {
+      final waited = Stopwatch()..start();
+      while (!done(inView(tester))) {
+        if (waited.elapsed > const Duration(seconds: 30)) {
+          final tiles = inView(tester);
+          fail(
+            '$what: of ${tiles.length} tiles in view '
+            '${tiles.where((tile) => tile.imageInfo != null).length} have '
+            'come and ${tiles.where((tile) => tile.loadError).length} have '
+            'failed',
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    }
+
+    /// The map, with another one on another page over it if [covered], or if
+    /// that page is [closing]: both are seen then.
+    Future<void> show(
+      WidgetTester tester, {
+      bool covered = false,
+      bool closing = false,
+    }) {
+      Widget page(String name, MapController? controller) => FlutterMap(
+        key: ValueKey(name),
+        mapController: controller,
+        options: const MapOptions(
+          initialCenter: LatLng(43.7696, 11.2558),
+          initialZoom: 14,
+        ),
+        children: [map.layer(style)],
+      );
+      return tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            children: [
+              // First, as in the app: the page over the other asks first.
+              if (covered || closing) page('over', null),
+              TickerMode(
+                key: const ValueKey('page'),
+                enabled: !covered,
+                child: page('map', controller),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    /// Runs [test] on a map whose tiles have all failed for lack of network,
+    /// then waits for all of them to come.
+    Future<void> comesBack(
+      WidgetTester tester,
+      Future<void> Function() test, {
+      bool covered = false,
+    }) => tester.runAsync(() {
+      Future<void> run() async {
+        map = openMap();
+        style = await map.style(dark: false);
+        provider = style.providers.get('openmaptiles');
+        controller = MapController();
+        again = Completer<void>();
+        map.remade.addListener(again.complete);
+        PaintingBinding.instance.imageCache
+          ..clear()
+          ..clearLiveImages();
+        // flutter_map prints a line for each tile that failed.
+        final print = debugPrint;
+        debugPrint = (message, {wrapWidth}) {
+          if (!message!.contains('noConnection')) {
+            print(message, wrapWidth: wrapWidth);
+          }
+        };
+        addTearDown(() => debugPrint = print);
+
+        online = transport.handler;
+        transport.goOffline();
+        await show(tester, covered: covered);
+        await until(
+          tester,
+          'no network',
+          (tiles) => tiles.isNotEmpty && tiles.every((tile) => tile.loadError),
+        );
+        expect(map.offline.value, isTrue);
+
+        transport.handler = online;
+        await test();
+
+        expect(map.offline.value, isFalse);
+        await until(
+          tester,
+          'network back',
+          (tiles) =>
+              tiles.isNotEmpty &&
+              tiles.every((tile) => tile.imageInfo != null) &&
+              PaintingBinding.instance.imageCache.pendingImageCount == 0,
+        );
+        expect(map.remade.value, 1);
+
+        await tester.pumpWidget(const SizedBox());
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        debugPrint = print;
+      }
+
+      // Made out of the zone: an error of a future made in it does not come
+      // out, and the test would wait for its timeout.
+      final done = Completer<void>();
+      runZoned(
+        () => unawaited(run().then(done.complete, onError: done.completeError)),
+        zoneSpecification: ZoneSpecification(
+          // As in the app: the package stops the tiles of the old layer.
+          handleUncaughtError: (_, parent, zone, error, stack) {
+            if (!isCancelledMapLoad(error)) {
+              parent.handleUncaughtError(zone, error, stack);
+            }
+          },
+        ),
+      );
+      return done.future;
+    });
+
+    /// Moves the map by three tiles, where none was asked for yet: the map
+    /// itself asks for the first ones that come.
+    Future<void> move() {
+      controller.move(const LatLng(43.7696, 11.3217), 14);
+      return again.future;
+    }
+
+    testWidgets('the tiles that were missing come, without touching the '
+        'map', (tester) async {
+      await comesBack(tester, () async {
+        await provider.provide(TileIdentity(14, 8704, 5972));
+      });
+    });
+
+    // A bug: the new layer waited for the images the old one was drawing,
+    // which the package never completes.
+    testWidgets('so do those the package is still drawing when the layer is '
+        'made again', (tester) async {
+      await comesBack(tester, () async {
+        await move();
+        await tester.pump();
+        await tester.pump();
+      });
+    });
+
+    // A bug: the two new layers waited for the same images, which the package
+    // never completes once the map that asked first is gone.
+    testWidgets('so do those of a map under another page, closed while its '
+        'tiles come', (tester) async {
+      await comesBack(tester, covered: true, () async {
+        await provider.provide(TileIdentity(14, 8704, 5972));
+        for (var i = 0; i < 1000 && inView(tester).isNotEmpty; i++) {
+          await tester.pump();
+        }
+        for (var i = 0; i < 1000 && inView(tester).isEmpty; i++) {
+          await tester.pump();
+        }
+        expect(inView(tester), isNotEmpty);
+
+        await show(tester);
+      });
+    });
+
+    testWidgets('and those still coming when that page has just closed', (
+      tester,
+    ) async {
+      await comesBack(tester, covered: true, () async {
+        await provider.provide(TileIdentity(14, 8704, 5972));
+        final slow = Completer<void>();
+        transport.handler = (uri) async {
+          await slow.future;
+          return online(uri);
+        };
+        for (var i = 0; i < 1000 && inView(tester).isNotEmpty; i++) {
+          await tester.pump();
+        }
+        // The new layer of the page over it.
+        for (var frame = 0; frame < 8; frame++) {
+          await tester.pump();
+        }
+        final over = inView(tester).length;
+        expect(over, isPositive);
+
+        // The page takes longer to go than the new layer to be there.
+        await show(tester, closing: true);
+        for (var frame = 0; frame < 8; frame++) {
+          await tester.pump();
+        }
+        expect(inView(tester), hasLength(2 * over));
+        await show(tester);
+        slow.complete();
+      });
+    });
+
+    testWidgets('one still on its way does not keep the map blank', (
+      tester,
+    ) async {
+      await comesBack(tester, () async {
+        // The first tile comes at once, the others only later.
+        final slow = Completer<void>();
+        var first = true;
+        transport.handler = (uri) async {
+          if (!first) await slow.future;
+          first = false;
+          return online(uri);
+        };
+        await move();
+        final asked = transport.requests.length;
+        for (var i = 0; i < 1000 && transport.requests.length == asked; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+        expect(transport.requests.length, greaterThan(asked));
+
+        await tester.pump();
+        expect(inView(tester), isEmpty, reason: 'the old layer is gone');
+        for (var frame = 0; frame < 6; frame++) {
+          await tester.pump();
+        }
+
+        expect(inView(tester), isNotEmpty);
+        slow.complete();
+      });
     });
   });
 

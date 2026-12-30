@@ -217,6 +217,7 @@ void main() {
     double textScale = 1,
     Locale locale = const Locale('en'),
     RoutingProvider? service,
+    Future<BaseMap> Function(bool dark)? baseMap,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -227,6 +228,7 @@ void main() {
       database: database,
       systemBrightness: brightness,
       systemLocale: locale,
+      baseMap: baseMap,
       overrides: [routingProvider.overrideWithValue(service ?? routing)],
     );
     await tapKey(tester, 'trip-${trip.value}');
@@ -255,10 +257,11 @@ void main() {
     WidgetTester tester, {
     List<Coordinates> waypoints = const [],
     Size size = _desktop,
+    Future<BaseMap> Function(bool dark)? baseMap,
   }) async {
     await createTrip();
     await saveRoute(40, waypoints: waypoints);
-    await openTrip(tester, size: size);
+    await openTrip(tester, size: size, baseMap: baseMap);
     await openEditor(tester);
   }
 
@@ -282,6 +285,74 @@ void main() {
       expect(find.textContaining('calculated on'), findsNothing);
     },
   );
+
+  testWidgets('the whole route shows again when the window changes size, '
+      'unless the user has moved the map', (tester) async {
+    await openSaved(tester, size: const Size(800, 1000));
+    void expectWhole() {
+      final map = tester.getRect(find.byType(FlutterMap));
+      for (final point in [_florence, _siena]) {
+        expect(map.deflate(16).contains(_onScreen(tester, point)), isTrue);
+      }
+    }
+
+    expectWhole();
+    final before = _camera(tester).zoom;
+    tester.view.physicalSize = const Size(1000, 420);
+    await _settle(tester);
+    expectWhole();
+    expect(_camera(tester).zoom, lessThan(before - 1));
+
+    await _tap(tester, 'mapZoomIn');
+    final left = _camera(tester);
+    tester.view.physicalSize = const Size(800, 1000);
+    await _settle(tester);
+    expect(_camera(tester).zoom, left.zoom);
+    expect(_camera(tester).center, left.center);
+
+    await _tap(tester, 'mapFrame');
+    tester.view.physicalSize = const Size(1000, 420);
+    await _settle(tester);
+    expectWhole();
+  });
+
+  // A bug: the tiles stayed those of the view from before.
+  testWidgets('with the tiles of the new view', (tester) async {
+    await openSaved(
+      tester,
+      size: const Size(800, 1000),
+      baseMap: (_) async => tiledBaseMap(),
+    );
+    expectTiled(tester);
+
+    for (final size in const [Size(1000, 420), Size(800, 1000)]) {
+      tester.view.physicalSize = size;
+      await _settle(tester);
+      expectTiled(tester);
+    }
+  });
+
+  testWidgets('offline over the map of the trip: one check whether the network '
+      'is back, not two; then "Offline" goes from both', (tester) async {
+    final transport = FakeTransport.offline();
+    final label = find.byKey(const Key('mapOffline'), skipOffstage: false);
+    await createTrip();
+    await saveRoute(40);
+    await openTrip(tester, baseMap: (_) => offlineBaseMap(transport));
+    await openEditor(tester);
+    expect(label, findsNWidgets(2));
+
+    transport.requests.clear();
+    await tester.pump(const Duration(seconds: 15));
+    await _settle(tester);
+    expect(transport.requests, hasLength(1));
+
+    transport.handler = (_) => jsonAnswer(const {});
+    await tester.pump(const Duration(seconds: 30));
+    await _settle(tester);
+    expect(transport.requests, hasLength(2));
+    expect(label, findsNothing);
+  });
 
   testWidgets('takes no touch while it saves, then closes', (tester) async {
     await openSaved(tester, waypoints: [_greve]);
@@ -755,6 +826,22 @@ void main() {
       await _tap(tester, 'editRouteRemoveWaypoint');
       expect(_latLon(_waypoints(tester)), _latLon([_radda]));
       expect(routing.calls, hasLength(1));
+    });
+
+    testWidgets('with Tab, screen readers hear which one it is', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await openSaved(tester, waypoints: [_greve, _radda]);
+
+      final heard = await heardWithTab(tester, times: 20);
+
+      for (final label in ['Waypoint 1 of 2', 'Waypoint 2 of 2']) {
+        expect(heard, contains(label), reason: '$heard');
+        expect(find.bySemanticsLabel(label), findsOneWidget);
+      }
+      expect(heard, isNot(contains('')), reason: '$heard');
+      semantics.dispose();
     });
 
     testWidgets('with the keyboard, Enter opens its menu', (tester) async {

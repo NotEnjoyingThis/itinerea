@@ -119,7 +119,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
 
   Future<void> _closeDetails() => _showDetails();
 
-  /// Opens the card of [place] on the map, or closes it with null.
+  /// Opens the card of [place] on the map; with null closes what is open.
   Future<void> _showPlace(MapPlace? place) async {
     await _showDetails(place: place);
     // A message at the bottom would hide the buttons of the card.

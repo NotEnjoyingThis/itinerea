@@ -35,6 +35,7 @@ import 'package:itinerea/features/trips/trip_repository.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/fake_transport.dart';
 import '../../support/test_app.dart';
 
 const _phone = Size(390, 844);
@@ -150,6 +151,12 @@ void main() {
 
   MapCamera camera(WidgetTester tester) =>
       tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!.camera;
+
+  /// Changes the size of the window, or turns the phone.
+  Future<void> resize(WidgetTester tester, Size size) async {
+    tester.view.physicalSize = size;
+    await tester.pumpAndSettle();
+  }
 
   EntityId openStop(WidgetTester tester) =>
       tester.widget<StopDetailPanel>(find.byType(StopDetailPanel)).slotId;
@@ -374,6 +381,61 @@ void main() {
     }
   });
 
+  group('a click on the empty map closes the details beside it', () {
+    final free = find.byKey(const Key('mapZoomIn'));
+
+    /// A point of the map with nothing on it, by its right edge.
+    Offset empty(WidgetTester tester) =>
+        tester.getCenter(free) - const Offset(0, 120);
+
+    Future<void> click(WidgetTester tester) async {
+      await tester.tapAt(empty(tester), kind: PointerDeviceKind.mouse);
+      // Longer than the pause of a double click.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+    }
+
+    for (final (what, open, details) in <(String, String Function(), Finder)>[
+      (
+        'a stop',
+        () => 'stop-${slots['Lunch']!.value}',
+        find.byType(StopDetailPanel),
+      ),
+      (
+        'a leg',
+        () => 'leg-${slots['Duomo']!.value}-${slots['Vasari Corridor']!.value}',
+        find.byType(LegPanel),
+      ),
+    ]) {
+      testWidgets('of $what; dragging the map does not', (tester) async {
+        await createTrip();
+        await openTrip(tester);
+        await tapKey(tester, open());
+        expect(details, findsOneWidget);
+
+        await tester.dragFrom(
+          empty(tester),
+          const Offset(-80, 40),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        expect(details, findsOneWidget);
+
+        await click(tester);
+        expect(details, findsNothing);
+      });
+    }
+
+    testWidgets('with none open it does nothing', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      final before = camera(tester);
+      await click(tester);
+      expect(camera(tester).center, before.center);
+      expect(find.byType(TripMap), findsOneWidget);
+    });
+  });
+
   group('the day and the trip', () {
     testWidgets('another day keeps the same map, framed on its stops', (
       tester,
@@ -537,6 +599,234 @@ void main() {
     });
   });
 
+  group('the map frames the same again when its size changes', () {
+    /// Where the stop called [name] is on the map, from its top left.
+    Offset at(WidgetTester tester, Coordinates point) =>
+        camera(tester).latLngToScreenOffset(LatLng(point.lat, point.lon));
+
+    void expectSame(WidgetTester tester, MapCamera before) {
+      expect(camera(tester).zoom, closeTo(before.zoom, 1e-6));
+      expect(
+        camera(tester).center.latitude,
+        closeTo(before.center.latitude, 1e-6),
+      );
+      expect(
+        camera(tester).center.longitude,
+        closeTo(before.center.longitude, 1e-6),
+      );
+    }
+
+    const florence = Coordinates(lat: 43.7696, lon: 11.2558);
+    const gimignano = Coordinates(lat: 43.4677, lon: 11.0430);
+
+    /// Day 3 goes to three cities.
+    Future<void> createCities() async {
+      await createTrip();
+      final stops = StopRepository(await EntityStore.open(database));
+      for (final (name, at) in [
+        ('Florence', florence),
+        ('Siena', _siena),
+        ('San Gimignano', gimignano),
+      ]) {
+        await stops.addStop(
+          tripId: trip,
+          dayId: dayIds[2],
+          name: name,
+          place: PlaceSnapshot(name: name, coordinates: at),
+        );
+      }
+    }
+
+    testWidgets('a phone turned on its side: every stop of the day', (
+      tester,
+    ) async {
+      await createCities();
+      await openTrip(tester, size: const Size(411, 914), showMap: true);
+      await tapKey(tester, 'day-3');
+      final upright = camera(tester).zoom;
+
+      await resize(tester, const Size(914, 411));
+
+      expect(camera(tester).zoom, lessThan(upright - 1));
+      final map = Offset.zero & tester.getSize(find.byType(TripMap));
+      for (final point in [florence, _siena, gimignano]) {
+        expect(map.deflate(16).contains(at(tester, point)), isTrue);
+      }
+      final turned = camera(tester);
+      await tapKey(tester, 'mapFrame');
+      expectSame(tester, turned);
+    });
+
+    // A bug: the tiles stayed those of the view from before, too large or
+    // too small and with the sides empty, until the map was moved.
+    testWidgets('with the tiles of the new view', (tester) async {
+      await createCities();
+      await openTrip(
+        tester,
+        size: const Size(411, 914),
+        showMap: true,
+        baseMap: (_) async => tiledBaseMap(),
+      );
+      await tapKey(tester, 'day-3');
+      expectTiled(tester);
+
+      for (final size in const [Size(914, 411), Size(411, 914)]) {
+        await resize(tester, size);
+        expectTiled(tester);
+      }
+    });
+
+    for (final (how, move) in <(String, Future<void> Function(WidgetTester))>[
+      (
+        'dragged',
+        (tester) =>
+            tester.drag(find.byType(FlutterMap), const Offset(-120, 90)),
+      ),
+      ('zoomed with "+"', (tester) => tapKey(tester, 'mapZoomIn')),
+    ]) {
+      testWidgets('a map $how by the user stays where it is, until "Fit the '
+          'day"', (tester) async {
+        await createTrip();
+        await openTrip(tester);
+        await move(tester);
+        await tester.pumpAndSettle();
+        final left = camera(tester);
+
+        await resize(tester, _tablet);
+        expectSame(tester, left);
+
+        await tapKey(tester, 'mapFrame');
+        await resize(tester, const Size(1920, 900));
+        final framed = camera(tester);
+        await tapKey(tester, 'mapFrame');
+        expectSame(tester, framed);
+      });
+    }
+
+    testWidgets('the whole trip', (tester) async {
+      await createTrip();
+      await openTrip(tester, size: _tablet);
+      await tester.tap(tripView);
+      await tester.pumpAndSettle();
+      final before = camera(tester);
+
+      await resize(tester, const Size(1920, 900));
+
+      final framed = camera(tester);
+      expect(framed.zoom, isNot(closeTo(before.zoom, 0.01)));
+      await tapKey(tester, 'mapFrame');
+      expectSame(tester, framed);
+    });
+
+    testWidgets('while the map moves to a stop from far away: as close as '
+        'without the change', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      for (var i = 0; i < 6; i++) {
+        await tapKey(tester, 'mapZoomOut');
+      }
+      expect(camera(tester).zoom, lessThan(11));
+
+      await tester.tap(find.byKey(Key('stop-${slots['Duomo']!.value}')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      await resize(tester, const Size(1920, 900));
+
+      expect(camera(tester).zoom, closeTo(14, 1e-6));
+    });
+
+    testWidgets('the stop open, beside its details, and also once they are '
+        'closed', (tester) async {
+      await createTrip();
+      await openTrip(tester, size: const Size(1920, 900));
+      await tester.tap(marker('Duomo'));
+      await tester.pumpAndSettle();
+      final zoom = camera(tester).zoom;
+
+      await resize(tester, _desktop);
+      double middle(double from) =>
+          (from + tester.getSize(find.byType(TripMap)).width) / 2;
+      expect(camera(tester).zoom, zoom);
+      expect(at(tester, _duomo).dx, closeTo(middle(440), 40));
+
+      await tapKey(tester, 'closeStopDetail');
+      expect(find.byType(StopDetailPanel), findsNothing);
+      await resize(tester, const Size(1920, 900));
+      expect(camera(tester).zoom, zoom);
+      expect(at(tester, _duomo).dx, closeTo(middle(0), 40));
+      // Framed with the Uffizi, it would be higher up.
+      expect(at(tester, _duomo).dy, closeTo(450, 60));
+    });
+
+    testWidgets('the leg open in the list', (tester) async {
+      await createTrip();
+      await openTrip(tester, size: _tablet);
+      await tapKey(
+        tester,
+        'leg-${slots['Duomo']!.value}-${slots['Vasari Corridor']!.value}',
+      );
+      await resize(tester, _desktop);
+
+      final map = tester.getSize(find.byType(TripMap));
+      for (final point in [_duomo, _uffizi]) {
+        expect(at(tester, point).dx, inInclusiveRange(440, map.width));
+        expect(at(tester, point).dy, inInclusiveRange(0, map.height));
+      }
+      // As when the leg opens on a window of this size.
+      final resized = camera(tester).zoom;
+      await tapKey(tester, 'closeLegDetail');
+      await tapKey(tester, 'mapFrame');
+      await tapKey(
+        tester,
+        'leg-${slots['Duomo']!.value}-${slots['Vasari Corridor']!.value}',
+      );
+      expect(resized, closeTo(camera(tester).zoom, 1e-6));
+    });
+
+    testWidgets('at once, without the animation', (tester) async {
+      await createTrip();
+      await openTrip(tester);
+      tester.view.physicalSize = const Size(1000, 500);
+      await tester.pump();
+      await tester.pump();
+      final soon = camera(tester);
+      await tester.pumpAndSettle();
+      expectSame(tester, soon);
+      expect(tester.binding.transientCallbackCount, 0);
+    });
+
+    testWidgets('the keyboard on screen does not count: nothing moves when it '
+        'comes and goes; turned meanwhile, the map is framed after', (
+      tester,
+    ) async {
+      await createTrip();
+      await openTrip(tester, size: _tablet);
+      final before = camera(tester);
+      final height = tester.getSize(find.byType(TripMap)).height;
+
+      Future<void> keyboard(double inset) async {
+        tester.view.viewInsets = FakeViewPadding(bottom: inset);
+        await tester.pumpAndSettle();
+      }
+
+      await keyboard(150);
+      await keyboard(300);
+      expect(tester.getSize(find.byType(TripMap)).height, height - 300);
+      expectSame(tester, before);
+      await keyboard(150);
+      await keyboard(0);
+      expectSame(tester, before);
+
+      await keyboard(300);
+      await resize(tester, const Size(800, 900));
+      expectSame(tester, before);
+      await keyboard(0);
+      final after = camera(tester);
+      await tapKey(tester, 'mapFrame');
+      expectSame(tester, after);
+    });
+  });
+
   group('a trip without a stop on the map opens on its destination (F1.7)', () {
     const dublin = Coordinates(lat: 53.34933, lon: -6.26056);
     const tuscany = Coordinates(lat: 43.45890, lon: 11.13896);
@@ -683,6 +973,27 @@ void main() {
         });
       }
     }
+
+    testWidgets('a window made wider, then narrower, frames the whole area '
+        'again', (tester) async {
+      await createEmptyTrip([
+        const PlaceSnapshot(
+          name: 'Toscana',
+          coordinates: Coordinates(lat: 43.459, lon: 11.139),
+          extentKm: 136,
+        ),
+      ]);
+      await openTrip(tester, size: const Size(960, 1009));
+      expect(camera(tester).zoom, closeTo(7.50, 0.01));
+
+      await resize(tester, const Size(1920, 1009));
+      final wide = camera(tester).zoom;
+      expect(wide, greaterThan(8.3));
+      await tapKey(tester, 'mapFrame');
+      expect(camera(tester).zoom, closeTo(wide, 1e-6));
+      await resize(tester, const Size(960, 1009));
+      expect(camera(tester).zoom, closeTo(7.50, 0.01));
+    });
 
     testWidgets('the first destination with a position counts', (tester) async {
       await createEmptyTrip([
@@ -991,6 +1302,120 @@ void main() {
         find.text('Offline: only the areas already seen are shown'),
         findsOneWidget,
       );
+    });
+
+    final label = find.byKey(const Key('mapOffline'));
+    TransportResponse online(Uri uri) => jsonAnswer(const {});
+
+    testWidgets('back online, "Offline" goes on its own, without touching the '
+        'map', (tester) async {
+      final transport = FakeTransport.offline();
+      await createTrip();
+      await openTrip(tester, baseMap: (_) => offlineBaseMap(transport));
+
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pumpAndSettle();
+      expect(transport.requests, hasLength(1));
+      expect(label, findsOneWidget);
+
+      transport.handler = online;
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(label, findsNothing);
+      await tester.pump(const Duration(minutes: 10));
+      expect(transport.requests, hasLength(2));
+    });
+
+    for (final (where, hide, show)
+        in <
+          (
+            String,
+            Future<void> Function(WidgetTester),
+            Future<void> Function(WidgetTester),
+          )
+        >[
+          (
+            'behind "Days"',
+            (tester) => tapKey(tester, 'tripTabDays'),
+            (tester) => tapKey(tester, 'tripTabMap'),
+          ),
+          (
+            'under another page',
+            (tester) async {
+              await tapKey(tester, 'tripMenu');
+              await tapKey(tester, 'tripDestinations');
+            },
+            (tester) async {
+              await tester.pageBack();
+              await tester.pumpAndSettle();
+            },
+          ),
+          (
+            'in the background',
+            (tester) => background(tester, on: true),
+            (tester) => background(tester, on: false),
+          ),
+        ]) {
+      testWidgets('$where the map does not check whether the network is back; '
+          'once seen again, it does', (tester) async {
+        final transport = FakeTransport.offline();
+        await createTrip();
+        await openTrip(
+          tester,
+          size: _phone,
+          showMap: true,
+          baseMap: (_) => offlineBaseMap(transport),
+        );
+
+        await hide(tester);
+        await tester.pump(const Duration(minutes: 10));
+        expect(transport.requests, isEmpty);
+
+        transport.handler = online;
+        await show(tester);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(transport.requests, hasLength(1));
+        expect(label, findsNothing);
+      });
+    }
+
+    testWidgets('back in the foreground after a few seconds the map checks at '
+        'once', (tester) async {
+      final transport = FakeTransport.offline();
+      await createTrip();
+      await openTrip(tester, baseMap: (_) => offlineBaseMap(transport));
+
+      await background(tester, on: true);
+      await tester.pump(const Duration(seconds: 2));
+      transport.handler = online;
+      await background(tester, on: false);
+      await tester.pump(Duration.zero);
+      await tester.pumpAndSettle();
+
+      expect(transport.requests, hasLength(1));
+      expect(label, findsNothing);
+      // The places are read again.
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('back in the foreground behind "Days" the map does not check '
+        'either', (tester) async {
+      final transport = FakeTransport.offline();
+      await createTrip();
+      await openTrip(
+        tester,
+        size: _phone,
+        showMap: true,
+        baseMap: (_) => offlineBaseMap(transport),
+      );
+      await tapKey(tester, 'tripTabDays');
+
+      await background(tester, on: true);
+      await background(tester, on: false);
+      await tester.pump(const Duration(minutes: 1));
+
+      expect(transport.requests, isEmpty);
     });
 
     testWidgets('without its style the map says why, and the stops stay', (

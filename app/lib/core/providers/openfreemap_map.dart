@@ -4,9 +4,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show Widget;
+import 'package:flutter/widgets.dart';
 import 'package:vector_map_tiles/vector_map_tiles.dart' as vmt;
 import 'package:vector_tile_renderer/vector_tile_renderer.dart' as vtr;
 
@@ -64,13 +65,40 @@ class OpenFreeMap implements MapTileProvider {
   /// may still be writing their files.
   static const int latestTiles = 32;
 
+  /// How long to wait before each check whether the network is back; the last
+  /// one from then on (PRD 5.4, the exception for "Offline").
+  static const List<Duration> offlineWaits = [
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+    Duration(seconds: 60),
+  ];
+
+  /// How long the network must last for the waits to start over.
+  static const Duration steadyNetwork = Duration(minutes: 5);
+
   /// The source of the tiles that hold the places, in both styles.
   static const String _placesSource = 'openmaptiles';
 
   final HttpTransport _transport;
   final DateTime Function() _now;
   final ValueNotifier<bool> _offline = ValueNotifier(false);
+  final ValueNotifier<int> _remade = ValueNotifier(0);
   DateTime? _pausedUntil;
+
+  // The last tiles that did not come for lack of network, by the name of
+  // their file, and whether the layer lacks some.
+  final Map<String, (_SourceTiles, vmt.TileIdentity)> _missing = {};
+  bool _incomplete = false;
+  Timer? _resume;
+
+  // The labels "Offline" on screen, and the check they wait for: when it is
+  // due, how many were made, and since when the network has been back.
+  final Set<Object> _labels = {};
+  Timer? _wait;
+  DateTime? _dueAt;
+  bool _checking = false;
+  int _checks = 0;
+  DateTime? _backAt;
 
   // The sources of the last style read, by name.
   final Map<String, _SourceTiles> _sources = {};
@@ -87,8 +115,14 @@ class OpenFreeMap implements MapTileProvider {
   /// Folder of the tiles, managed by the package.
   final Directory tileFolder;
 
-  /// True when the last request found no network, false after an answer.
+  /// True when the last request found no network, false after an answer. While
+  /// a tile is missing for lack of network, only a tile that comes counts as
+  /// an answer: on a weak network the small files pass and the tiles do not.
   ValueListenable<bool> get offline => _offline;
+
+  /// How many times the [layer] has been made again, to ask for the tiles
+  /// that had not come for lack of network.
+  ValueListenable<int> get remade => _remade;
 
   @override
   String get id => 'openfreemap';
@@ -109,17 +143,121 @@ class OpenFreeMap implements MapTileProvider {
       'OpenFreeMap © OpenMapTiles Data from OpenStreetMap';
 
   /// The layer drawing the tiles of [style], kept in [tileFolder] up to
-  /// [tileCacheMaxBytes], for [tileCacheTtl].
-  Widget layer(vmt.Style style) => vmt.VectorTileLayer(
-    // Caches of its own for each style.
-    key: ValueKey('${style.theme.id}-${style.theme.version}'),
-    theme: style.theme,
-    sprites: style.sprites,
-    tileProviders: style.providers,
-    cacheFolder: () async => _packageType(tileFolder),
-    fileCacheTtl: tileCacheTtl,
-    fileCacheMaximumSizeInBytes: tileCacheMaxBytes,
+  /// [tileCacheMaxBytes], for [tileCacheTtl]. The package asks for a tile
+  /// that failed only once it has been out of view: when the network is back
+  /// the layer is made again, if some did not come.
+  Widget layer(vmt.Style style) => _RemadeLayer(
+    remade: _remade,
+    layer: (remade) => vmt.VectorTileLayer(
+      // Caches of its own for each style.
+      key: ValueKey('${style.theme.id}-${style.theme.version}-$remade'),
+      theme: style.theme,
+      sprites: style.sprites,
+      tileProviders: style.providers,
+      cacheFolder: () async => _packageType(tileFolder),
+      fileCacheTtl: tileCacheTtl,
+      fileCacheMaximumSizeInBytes: tileCacheMaxBytes,
+    ),
   );
+
+  /// Checks whether the network is back while [label], the "Offline" of a
+  /// map, is [onScreen]: after each of [offlineWaits], or [atOnce] when the
+  /// app comes back to the foreground. One check at a time, whatever the
+  /// labels.
+  void watchOffline(
+    Object label, {
+    required bool onScreen,
+    bool atOnce = false,
+  }) {
+    onScreen ? _labels.add(label) : _labels.remove(label);
+    if (atOnce && _offline.value && !_checking) _dueAt = _now();
+    _planCheck();
+  }
+
+  void _planCheck() {
+    _wait?.cancel();
+    if (!_offline.value || _labels.isEmpty || _checking) return;
+    final wait = offlineWaits[min(_checks, offlineWaits.length - 1)];
+    final now = _now();
+    final left = (_dueAt ??= now.add(wait)).difference(now);
+    // Never longer than the wait, if the clock was put back meanwhile.
+    _wait = Timer(left > wait ? wait : left, _check);
+  }
+
+  /// Asks for a tile that is missing: it serves the map too, and says whether
+  /// the tiles pass. For the TileJSON, a small file, when none is. For
+  /// nothing while the service has asked to slow down.
+  Future<void> _check() async {
+    _checking = true;
+    _checks++;
+    _dueAt = null;
+    final missing = _missing.entries.lastOrNull;
+    try {
+      if (_paused) return;
+      if (missing == null) {
+        final tileJson = _sources.values.firstOrNull?.tileJson;
+        await _get(tileJson ?? styleUrl(dark: false), json: true);
+      } else {
+        final (source, tile) = missing.value;
+        await source.provide(tile);
+      }
+    } on _NoNetwork {
+      // Still offline, as the label says.
+    } on ServiceFailure {
+      // The same, for the TileJSON.
+    } on vmt.ProviderException {
+      // The service cannot give this tile: the next check asks for another.
+      _missing.remove(missing?.key);
+    } finally {
+      _checking = false;
+      _planCheck();
+    }
+  }
+
+  /// The network is back.
+  void _online() {
+    if (_offline.value) {
+      _backAt = _now();
+      _dueAt = null;
+      _missing.clear();
+      _offline.value = false;
+      _planCheck();
+    }
+    _completeLayer();
+  }
+
+  /// There is no network; [tile] of [source] did not come for this.
+  void _lost([_SourceTiles? source, vmt.TileIdentity? tile]) {
+    if (source != null && tile != null) {
+      final file = source._fileOf(tile);
+      _missing
+        ..remove(file)
+        ..[file] = (source, tile);
+      if (_missing.length > latestTiles) _missing.remove(_missing.keys.first);
+      _incomplete = true;
+    }
+    if (_offline.value) return;
+    if (_backAt case final backAt?) {
+      final lasted = ageOf(backAt, now: _now());
+      if (lasted != null && lasted >= steadyNetwork) _checks = 0;
+    }
+    _offline.value = true;
+    _planCheck();
+  }
+
+  /// Makes the layer again if it lacks some tiles and the network is back:
+  /// once, when no other tile is on its way. While the service asks to slow
+  /// down the tiles would not come: at the end of the pause.
+  void _completeLayer() {
+    _resume?.cancel();
+    if (!_incomplete || _offline.value || _arriving.isNotEmpty) return;
+    if (_paused) {
+      _resume = Timer(_pausedUntil!.difference(_now()), _completeLayer);
+      return;
+    }
+    _incomplete = false;
+    _remade.value++;
+  }
 
   /// The style for the light or the [dark] theme, ready for the package.
   ///
@@ -218,9 +356,13 @@ class OpenFreeMap implements MapTileProvider {
     final file = _fileOf(url);
     _Copy? kept;
     if (file.existsSync()) {
-      kept = _Copy(await file.readAsBytes(), file.lastModifiedSync());
-      final age = ageOf(kept.readAt, now: _now());
-      if (age != null && age < styleMaxAge) return kept;
+      final copy = _Copy(await file.readAsBytes(), file.lastModifiedSync());
+      // One cut short, as by a full disk, counts as none.
+      if (usable(copy.bytes)) {
+        kept = copy;
+        final age = ageOf(copy.readAt, now: _now());
+        if (age != null && age < styleMaxAge) return copy;
+      }
     }
     try {
       return await _download(url, usable);
@@ -238,9 +380,17 @@ class OpenFreeMap implements MapTileProvider {
     }
     final now = _now();
     final file = _fileOf(url);
-    await file.parent.create(recursive: true);
-    await file.writeAsBytes(answer.bytes, flush: true);
-    await file.setLastModified(now);
+    try {
+      await file.parent.create(recursive: true);
+      // Beside it, then in its place: the copy from before is never cut
+      // short.
+      final written = File('${file.path}.new');
+      await written.writeAsBytes(answer.bytes, flush: true);
+      await written.setLastModified(now);
+      await written.rename(file.path);
+    } on FileSystemException {
+      // As with a full disk: good for now, and read again the next time.
+    }
     return _Copy(answer.bytes, now);
   }
 
@@ -260,6 +410,7 @@ class OpenFreeMap implements MapTileProvider {
         return bytes;
       } finally {
         unawaited(_arriving.remove(file));
+        _completeLayer();
       }
     }
 
@@ -308,13 +459,7 @@ class OpenFreeMap implements MapTileProvider {
   /// The bytes of the tile at [url]; null when the service has none (404).
   /// Any other answer throws, so that the package keeps nothing.
   Future<Uint8List?> _tile(String url) async {
-    final pausedUntil = _pausedUntil;
-    final now = _now();
-    if (pausedUntil != null && now.isBefore(pausedUntil)) {
-      // The clock was put back meanwhile: the pause starts again from now.
-      if (pausedUntil.difference(now) > busyPause) {
-        _pausedUntil = now.add(busyPause);
-      }
+    if (_paused) {
       throw vmt.ProviderException(
         message: 'paused after the service asked to slow down',
         retryable: vmt.Retryable.none,
@@ -324,18 +469,12 @@ class OpenFreeMap implements MapTileProvider {
     try {
       answer = await _get(Uri.parse(url), json: false);
     } on ServiceFailure catch (failure) {
-      throw vmt.ProviderException(
-        message: '$failure',
-        retryable: vmt.Retryable.retry,
-      );
+      throw _tileFailure(failure);
     }
     final status = answer.status;
     if (status == HttpStatus.ok && _isTile(answer.bytes)) return answer.bytes;
     if (status == HttpStatus.notFound) return null;
-    if (status == HttpStatus.tooManyRequests ||
-        status == HttpStatus.serviceUnavailable) {
-      _pausedUntil = _now().add(busyPause);
-    }
+    if (_missing.isEmpty && !_paused) _online();
     throw vmt.ProviderException(
       message: 'HTTP $status',
       // Never 404 or 204 here: the package would draw an empty tile.
@@ -344,19 +483,36 @@ class OpenFreeMap implements MapTileProvider {
     );
   }
 
-  /// Sends a request, noting whether the network was there.
+  /// Whether the service asked to slow down less than [busyPause] ago.
+  bool get _paused {
+    final pausedUntil = _pausedUntil;
+    final now = _now();
+    if (pausedUntil == null || !now.isBefore(pausedUntil)) return false;
+    // The clock was put back meanwhile: the pause starts again from now.
+    if (pausedUntil.difference(now) > busyPause) {
+      _pausedUntil = now.add(busyPause);
+    }
+    return true;
+  }
+
+  /// Sends a request, noting whether the network was there. An answer for a
+  /// tile says so only once the tile has come: see [_SourceTiles.provide].
   Future<TransportResponse> _get(Uri url, {required bool json}) async {
     try {
       final answer = await _transport.get(
         url,
         headers: json ? const {} : const {HttpHeaders.acceptHeader: '*/*'},
       );
-      _offline.value = false;
+      if (answer.status == HttpStatus.tooManyRequests ||
+          answer.status == HttpStatus.serviceUnavailable) {
+        // The network is there, but the tiles would not come.
+        _pausedUntil = _now().add(busyPause);
+      } else if (json && _missing.isEmpty) {
+        _online();
+      }
       return answer;
     } on ServiceFailure catch (failure) {
-      if (failure.kind == ServiceFailureKind.noConnection) {
-        _offline.value = true;
-      }
+      if (failure.kind == ServiceFailureKind.noConnection) _lost();
       rethrow;
     }
   }
@@ -367,7 +523,12 @@ class OpenFreeMap implements MapTileProvider {
   );
 
   /// Releases what the map holds.
-  void dispose() => _offline.dispose();
+  void dispose() {
+    _wait?.cancel();
+    _resume?.cancel();
+    _offline.dispose();
+    _remade.dispose();
+  }
 }
 
 /// The tiles of one vector source of the style, through the transport of the
@@ -405,7 +566,16 @@ class _SourceTiles extends vmt.VectorTileProvider {
 
   @override
   Future<Uint8List> provide(vmt.TileIdentity tile) =>
-      _map._shared(_fileOf(tile), () => _download(tile));
+      _map._shared(_fileOf(tile), () async {
+        try {
+          final bytes = await _download(tile);
+          _map._online();
+          return bytes;
+        } on _NoNetwork {
+          _map._lost(this, tile);
+          rethrow;
+        }
+      });
 
   /// The bytes of [tile], from the map when it has them: on their way or just
   /// arrived, otherwise in the file kept by the package, otherwise from the
@@ -451,10 +621,7 @@ class _SourceTiles extends vmt.VectorTileProvider {
       );
       _readAt = copy.readAt;
     } on ServiceFailure catch (failure) {
-      throw vmt.ProviderException(
-        message: '$failure',
-        retryable: vmt.Retryable.retry,
-      );
+      throw _tileFailure(failure);
     }
   }
 
@@ -463,6 +630,84 @@ class _SourceTiles extends vmt.VectorTileProvider {
       .replaceAll('{x}', '${tile.x}')
       .replaceAll('{y}', '${tile.y}');
 }
+
+/// The layer for each number [remade] gives. Between two of them there are a
+/// few frames without any: the old layer lets go of its failed tiles only when
+/// it is gone, and the new one would find them failed already (R14). Under
+/// another page the new layer waits to be seen again: with the map of that
+/// page it would share images the package drops when the page closes.
+class _RemadeLayer extends StatefulWidget {
+  const _RemadeLayer({required this.remade, required this.layer});
+
+  final ValueListenable<int> remade;
+  final Widget Function(int remade) layer;
+
+  @override
+  State<_RemadeLayer> createState() => _RemadeLayerState();
+}
+
+class _RemadeLayerState extends State<_RemadeLayer> {
+  /// The most frames without a layer: a tenth of a second at 60 Hz.
+  static const int _longestGap = 6;
+
+  late int _shown = widget.remade.value;
+  int _gap = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final uncovered = TickerMode.valuesOf(context).enabled;
+    return ValueListenableBuilder(
+      valueListenable: widget.remade,
+      builder: (_, remade, _) {
+        if (remade == _shown) return widget.layer(remade);
+        if (uncovered) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _show(remade));
+        }
+        return const SizedBox.shrink();
+      },
+    );
+  }
+
+  /// Shows the new layer, or waits for another frame while the package is
+  /// still busy with the tiles of the old one: it never completes the images
+  /// it was drawing, and the new layer would wait for them; nor would it find
+  /// their files written to the end (R14).
+  void _show(int remade) {
+    if (!mounted) return;
+    final images = PaintingBinding.instance.imageCache;
+    final busy = images.pendingImageCount > 0;
+    if (busy && ++_gap < _longestGap) {
+      setState(() {});
+      return;
+    }
+    // Busy with a tile on its way, which may take long. The live images are
+    // those of a page still closing over this one, dropped when it is gone.
+    if (busy) {
+      images
+        ..clear()
+        ..clearLiveImages();
+    }
+    setState(() {
+      _shown = remade;
+      _gap = 0;
+    });
+  }
+}
+
+/// A tile that did not come for lack of network.
+class _NoNetwork extends vmt.ProviderException {
+  _NoNetwork(String message)
+    : super(message: message, retryable: vmt.Retryable.retry);
+}
+
+/// [failure] as the package expects it from a tile.
+vmt.ProviderException _tileFailure(ServiceFailure failure) =>
+    failure.kind == ServiceFailureKind.noConnection
+    ? _NoNetwork('$failure')
+    : vmt.ProviderException(
+        message: '$failure',
+        retryable: vmt.Retryable.retry,
+      );
 
 /// The places of the layers of the map (F1.7), from the tiles that draw it:
 /// those of the area the user looks at, on the device or on their way. No

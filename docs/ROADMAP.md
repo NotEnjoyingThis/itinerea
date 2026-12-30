@@ -1,11 +1,11 @@
 # Itinerea — Avanzamento
 
 > Questo documento dice **a che punto siamo**. Che cosa va costruito e perché sta in [`PRD.md`](PRD.md); le decisioni prese e i punti aperti stanno in [`DECISIONS.md`](DECISIONS.md).
-> Si aggiorna alla fine di ogni milestone e di ogni passo di quella in corso. Ultimo aggiornamento: **27/12/2026**.
+> Si aggiorna alla fine di ogni milestone e di ogni passo di quella in corso. Ultimo aggiornamento: **30/12/2026**.
 
 ## Dove siamo
 
-**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca. Il nono, la chiusura, è in corso: prima le correzioni (parte A), poi le prove a mano (parte B) ([M4 passo per passo](#m4-passo-per-passo)).
+**M0, M1, M2 e M3 sono concluse. È in corso M4 (mappa e percorsi):** la mappa accanto alla lista e i percorsi in auto e in moto. Dei suoi 9 passi sono conclusi i primi 8, fino alle destinazioni con la ricerca. Il nono, la chiusura, è in corso: prima le correzioni (parte A), poi le prove a mano (parte B) e le correzioni nate da quelle ([M4 passo per passo](#m4-passo-per-passo)).
 
 Con M3 l'app pianifica un viaggio senza mappa: viaggi e giorni, tappe trovate con la ricerca dei luoghi, orari automatici con avvisi, orari fissi, piani A–D delle tappe e la card "Oggi".
 
@@ -43,7 +43,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | 1 | Misura della mappa sul telefono (PRD 16.3, Prova 1 bis) | **Concluso** il 18/12/2026 (PR n. 36) |
 | 2 | Tratte nel giorno (F1.4) | **Concluso** il 17/12/2026 (PR n. 28) |
 | 3 | Percorsi con Valhalla, pannello della tratta, preferenze (F1.4, F1.5) | **Concluso** il 18/12/2026 (PR n. 32 e 33) |
-| 4 | Mappa nel viaggio (F1.7); su desktop, tappa trascinata su un altro giorno (FL9) | **Concluso** il 18/12/2026 (PR n. 34 e 35), con la prova a mano dell'utente superata lo stesso giorno |
+| 4 | Mappa nel viaggio (F1.7); su desktop, tappa trascinata su un altro giorno (FL9) | **Concluso** il 18/12/2026 (PR n. 34 e 35), con la prova a mano superata lo stesso giorno |
 | 5 | Modifica del percorso (S07, F1.5) e piani A–D delle tratte (F1.6) | **Concluso** il 22/12/2026 (PR n. 37 e 38) |
 | 6 | Livelli della mappa e "Aggiungi al giorno…" (F1.7) | **Concluso** il 23/12/2026 (PR n. 39) |
 | 7 | "Apri nel navigatore" (F1.12), con "Naviga" nella card "Oggi" (FL5) e "Naviga fin qui" nel dettaglio di una tappa (S04); telefono, sito e link che si aprono fuori dall'app, anche nella scheda di un luogo sulla mappa (F1.7) | **Concluso** il 23/12/2026 (PR n. 44, e n. 45 con la correzione per OpenStreetMap), con 10 delle 13 prove a mano riuscite sull'emulatore Android; le altre 3 si completano nel passo 9 |
@@ -70,9 +70,19 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 
 **Spostate in M6** (decisione dell'utente, 26/12/2026), insieme alla gestione degli orologi per la sincronizzazione: le date sbagliate che tornano a sembrare vere e le tile salvate con una data nel futuro (punti aperti di [`DECISIONS.md`](DECISIONS.md)). In M6 anche **"Nuovo viaggio" lasciato a metà:** oggi, se l'app si chiude, ciò che si è scritto si perde; la bozza può stare in `MetaRows`, come quella dei percorsi.
 
+**Correzioni nate dalle prove a mano** (piano approvato dall'utente il 29/12/2026). Una PR alla volta, prima di chiudere M4:
+
+| PR | Contenuto | Stato |
+|---|---|---|
+| 1 | La mappa: "Offline" che restava con la rete tornata; inquadratura che non seguiva la dimensione della finestra o il telefono ruotato; Tab che non faceva dire "Livelli" e i segnaposti; messaggi dei livelli coperti dal loro menu; clic sulla mappa vuota che chiude il dettaglio (F1.7, F1.5, PRD 5.4) | **Fatta** il 30/12/2026 (PR n. 60) |
+| 2 | Destinazioni e nomi: "Lucca" che dava solo la provincia, nomi in inglese sulla mappa, la destinazione segnata sulla mappa (F1.1, F1.7) | Da fare |
+| 3 | Percorsi senza connessione e orari (F1.5, F1.2) | Da fare |
+| 3b | La mappa scura ricavata da Liberty (F1.7) | Da fare |
+| 4 | Documenti che chiudono M4, con gli esiti delle prove a mano | Da fare |
+
 **Parte B, prove a mano e chiusura:**
 
-- prova a mano dell'utente su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri e le 3 prove rimaste di "Apri nel navigatore" (punti aperti di [`DECISIONS.md`](DECISIONS.md), con le istruzioni per installare l'app sul telefono senza perdere i viaggi);
+- prova a mano su Windows e sul telefono, anche offline, comprese le funzioni mai provate a mano su dispositivi veri e le 3 prove rimaste di "Apri nel navigatore" (punti aperti di [`DECISIONS.md`](DECISIONS.md), con le istruzioni per installare l'app sul telefono senza perdere i viaggi);
 - nella stessa prova su Windows, **un campo in errore con il mouse, nel tema chiaro e in quello scuro:** nel dettaglio di una tappa scrivere `http://` come sito e premere Invio. Bordo, etichetta, icona e testo dell'errore si devono leggere con il puntatore fuori e sopra il campo, e con il cursore dentro;
 - **lo screen reader di Windows sulla card "Oggi":** con l'Assistente vocale acceso e fermo sulla card, aspettare che cambi il minuto. Non deve rileggerla da solo. Nei test l'app non manda annunci, ma come si comporta l'Assistente vocale non si può provare lì;
 - **spegnere Windows** dal menu Start (1) con il cursore in un campo e un testo appena scritto, (2) con una modifica al percorso non salvata. Poi le stesse due con il **tasto di accensione** e Itinerea in primo piano: lì il testo del campo si può perdere, la modifica al percorso no (dalla PR 3);

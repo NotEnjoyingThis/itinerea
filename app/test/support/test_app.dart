@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'dart:async';
+import 'dart:io' show Directory;
+import 'dart:ui' show Tristate;
 
 import 'package:drift/drift.dart'
     show QueryExecutor, QueryInterceptor, TransactionExecutor;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +19,7 @@ import 'package:itinerea/core/database/database_providers.dart';
 import 'package:itinerea/core/models/time.dart';
 import 'package:itinerea/core/net/http_transport.dart';
 import 'package:itinerea/core/providers/map_places.dart';
+import 'package:itinerea/core/providers/openfreemap_map.dart';
 import 'package:itinerea/core/providers/service_providers.dart';
 import 'package:itinerea/core/time/timezones.dart';
 import 'package:itinerea/features/map/trip_map.dart';
@@ -140,6 +144,85 @@ BaseMap plainBaseMap({bool offline = false}) => BaseMap(
   attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
 );
 
+/// A base map that opens offline, with the check of the app whether the
+/// network is back, answered by [transport]: no tiles, never the disk.
+Future<BaseMap> offlineBaseMap(FakeTransport transport) async {
+  final map = OpenFreeMap(
+    transport: transport,
+    styleFolder: Directory('none'),
+    tileFolder: Directory('none'),
+    now: TestWidgetsFlutterBinding.instance.clock.now,
+  );
+  final answer = transport.handler;
+  transport.goOffline();
+  await expectLater(map.style(dark: false), throwsA(isA<ServiceFailure>()));
+  transport
+    ..handler = answer
+    ..requests.clear();
+  return BaseMap(
+    layer: const SizedBox.shrink(),
+    offline: map.offline,
+    attribution: map.attribution,
+    watchOffline: map.watchOffline,
+  );
+}
+
+/// A base map drawn with the tiles of the map package, all transparent: see
+/// [expectTiled].
+BaseMap tiledBaseMap() => BaseMap(
+  layer: TileLayer(
+    tileProvider: _TransparentTiles(),
+    tileBuilder: (_, _, tile) => _TileOnMap(tile),
+  ),
+  offline: ValueNotifier(false),
+  attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+);
+
+class _TransparentTiles extends TileProvider {
+  @override
+  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) =>
+      MemoryImage(TileProvider.transparentImage);
+}
+
+class _TileOnMap extends StatelessWidget {
+  const _TileOnMap(this.tile);
+
+  final TileImage tile;
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
+/// The map on screen, with a [tiledBaseMap], has asked for every tile of what
+/// it shows, at the zoom it is at.
+void expectTiled(WidgetTester tester) {
+  final map = find.byType(FlutterMap);
+  final camera = tester.widget<FlutterMap>(map).mapController!.camera;
+  final zoom = camera.zoom.round();
+  final onMap = find.descendant(of: map, matching: find.byType(_TileOnMap));
+  final asked = {
+    for (final TileImage(:coordinates, :loadStarted)
+        in tester.widgetList<_TileOnMap>(onMap).map((shown) => shown.tile))
+      if (loadStarted != null) coordinates,
+  };
+  Offset tileAt(Offset corner) =>
+      camera.projectAtZoom(
+        camera.screenOffsetToLatLng(corner),
+        zoom.toDouble(),
+      ) /
+      256;
+  final first = tileAt(Offset.zero);
+  final last = tileAt(camera.nonRotatedSize.bottomRight(Offset.zero));
+  expect(
+    asked,
+    containsAll([
+      for (var x = first.dx.floor(); x <= last.dx.floor(); x++)
+        for (var y = first.dy.floor(); y <= last.dy.floor(); y++)
+          TileCoordinates(x, y, zoom),
+    ]),
+  );
+}
+
 /// Opens the settings screen from the home screen.
 Future<void> openSettings(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('openSettings')));
@@ -224,6 +307,34 @@ class SlowDisk extends QueryInterceptor {
     await _alone(executor);
     return super.runDelete(executor, statement, args);
   }
+}
+
+/// What a screen reader says of what has the focus of the keyboard at each
+/// of [times] presses of Tab: its label or its tooltip; empty when silent.
+Future<List<String>> heardWithTab(
+  WidgetTester tester, {
+  required int times,
+}) async {
+  final heard = <String>[];
+  for (var i = 0; i < times; i++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump(const Duration(milliseconds: 300));
+    final focused = find.semantics
+        .byPredicate(
+          (node) =>
+              !node.isMergedIntoParent &&
+              node.getSemanticsData().flagsCollection.isFocused ==
+                  Tristate.isTrue,
+        )
+        .evaluate()
+        .map((node) => node.getSemanticsData());
+    heard.add(
+      focused
+          .map((data) => data.label.isEmpty ? data.tooltip : data.label)
+          .join(' + '),
+    );
+  }
+  return heard;
 }
 
 /// How many times a screen reader reads [text] by itself.

@@ -20,14 +20,16 @@ IconData layerIcon(PoiLayer layer) => switch (layer) {
 };
 
 /// "Layers", with how many are on (F1.7). It opens their list, which stays
-/// open while the user turns them on and off, and says where the places come
-/// from and what is missing.
+/// open while the user turns them on and off, and says what the layers find
+/// in the area, where the places come from and what is missing.
 class LayersButton extends StatefulWidget {
   /// Creates the button; [onToggle] turns a layer on or off.
   const LayersButton({
     required this.menu,
     required this.on,
     required this.onToggle,
+    required this.onOpen,
+    this.notice,
     super.key,
   });
 
@@ -40,6 +42,13 @@ class LayersButton extends StatefulWidget {
   /// Called with the layer the user taps in the list.
   final ValueChanged<PoiLayer> onToggle;
 
+  /// Called when the list opens (true) and closes.
+  final ValueChanged<bool> onOpen;
+
+  /// What the layers say about the area, for the open list: it covers the
+  /// place of the message on the map. Under the layers, which do not move.
+  final Widget? notice;
+
   @override
   State<LayersButton> createState() => _LayersButtonState();
 }
@@ -51,7 +60,9 @@ class _LayersButtonState extends State<LayersButton> {
   bool _open = false;
 
   void _opened(bool open) {
-    if (mounted) setState(() => _open = open);
+    if (!mounted) return;
+    setState(() => _open = open);
+    widget.onOpen(open);
   }
 
   void _toggleMenu() {
@@ -96,6 +107,7 @@ class _LayersButtonState extends State<LayersButton> {
               onChanged: (_) => widget.onToggle(layer),
               child: Text(l10n.mapLayer(layer.name)),
             ),
+          ?widget.notice,
           const Divider(),
           Padding(
             padding: const EdgeInsets.all(12),
@@ -107,31 +119,33 @@ class _LayersButtonState extends State<LayersButton> {
             ),
           ),
         ],
-        child: Semantics(
-          container: true,
-          button: true,
-          expanded: _open,
-          label: l10n.mapLayersLabel(widget.on.length),
-          onTap: _toggleMenu,
-          excludeSemantics: true,
-          child: TextButton.icon(
-            key: const Key('mapLayers'),
-            onPressed: _toggleMenu,
-            icon: const Icon(Icons.layers_outlined),
-            // The number beside the name: over the icon, large text would
-            // cover both.
-            label: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 6,
-              children: [
-                Flexible(child: Text(l10n.mapLayers)),
-                if (widget.on.isNotEmpty)
-                  Badge.count(
-                    count: widget.on.length,
-                    backgroundColor: theme.colorScheme.primary,
-                    textColor: theme.colorScheme.onPrimary,
-                  ),
-              ],
+        // One with the button, which takes the focus: screen readers hear
+        // the label also with Tab.
+        child: MergeSemantics(
+          child: Semantics(
+            expanded: _open,
+            label: l10n.mapLayersLabel(widget.on.length),
+            child: TextButton.icon(
+              key: const Key('mapLayers'),
+              onPressed: _toggleMenu,
+              icon: const Icon(Icons.layers_outlined),
+              // The number beside the name: over the icon, large text would
+              // cover both.
+              label: ExcludeSemantics(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Flexible(child: Text(l10n.mapLayers)),
+                    if (widget.on.isNotEmpty)
+                      Badge.count(
+                        count: widget.on.length,
+                        backgroundColor: theme.colorScheme.primary,
+                        textColor: theme.colorScheme.onPrimary,
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -140,8 +154,8 @@ class _LayersButtonState extends State<LayersButton> {
   }
 }
 
-/// What the layers say about the area on the map, under their button (F1.7):
-/// an empty map always says why.
+/// What the layers say about the area on the map, under their button or in
+/// their open list (F1.7): an empty map always says why.
 class LayersNoticeLabel extends StatelessWidget {
   /// Creates the label of [notice].
   const LayersNoticeLabel(
