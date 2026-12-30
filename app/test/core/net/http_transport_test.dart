@@ -137,6 +137,22 @@ void main() {
       },
     );
 
+    test('a connection lost halfway through the answer counts as no '
+        'connection', () async {
+      server.listen((request) async {
+        request.response.contentLength = 1000;
+        final socket = await request.response.detachSocket();
+        socket.add(List.filled(10, 32));
+        await socket.flush();
+        socket.destroy();
+      });
+
+      await expectLater(
+        transport.get(address()),
+        _failure(ServiceFailureKind.noConnection),
+      );
+    });
+
     test('a server that is not there counts as no connection', () async {
       final closed = address();
       await server.close(force: true);

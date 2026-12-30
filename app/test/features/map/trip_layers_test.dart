@@ -25,6 +25,7 @@ import 'package:itinerea/core/providers/place_details_lookup.dart';
 import 'package:itinerea/features/day/add_stop_sheet.dart';
 import 'package:itinerea/features/day/stop_detail_panel.dart';
 import 'package:itinerea/features/day/stop_repository.dart';
+import 'package:itinerea/features/map/map_layers.dart';
 import 'package:itinerea/features/map/place_card.dart';
 import 'package:itinerea/features/map/trip_map.dart';
 import 'package:itinerea/features/trips/trip_plan.dart';
@@ -402,6 +403,43 @@ void main() {
     });
   });
 
+  testWidgets('with Tab, screen readers hear the button of the layers and '
+      'every marker, once each', (tester) async {
+    final semantics = tester.ensureSemantics();
+    places.all = [_toilet, ..._hotels(2)];
+    await createTrip();
+    await openMap(tester, size: _desktop);
+    await toggleLayers(tester, [PoiLayer.toilets, PoiLayer.hotels]);
+
+    final heard = await heardWithTab(tester, times: 30);
+
+    for (final label in [
+      'Layers of the map: 2 on',
+      'Public toilet, Access not verified',
+      '2 places here: Hotels and B&Bs',
+      'Stop 1: Duomo',
+    ]) {
+      expect(heard, contains(label), reason: '$heard');
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(label)),
+        isSemantics(isButton: true, isFocusable: true, hasTapAction: true),
+        reason: label,
+      );
+    }
+    final layers = find.bySemanticsLabel('Layers of the map: 2 on');
+    for (final open in [false, true, false]) {
+      expect(
+        tester.getSemantics(layers),
+        isSemantics(hasExpandedState: true, isExpanded: open),
+      );
+      // As a screen reader does.
+      tester.semantics.tap(find.semantics.byLabel('Layers of the map: 2 on'));
+      await tester.pumpAndSettle();
+    }
+    expect(heard, isNot(contains('')), reason: '$heard');
+    semantics.dispose();
+  });
+
   group('the messages', () {
     testWidgets('below zoom 14 it says to zoom in and reads nothing; one tap '
         'gets there', (tester) async {
@@ -512,6 +550,55 @@ void main() {
       expect(find.text('Some places were not loaded'), findsNothing);
     });
 
+    testWidgets('"Fit the day" frames the same with the message alone and with '
+        '"Offline" above it', (tester) async {
+      final offline = ValueNotifier(false);
+      addTearDown(offline.dispose);
+      await createTrip(siena: true);
+      await openMap(
+        tester,
+        baseMap: (_) async => BaseMap(
+          layer: const SizedBox.shrink(),
+          offline: offline,
+          attribution: '',
+        ),
+      );
+      await toggleLayers(tester, [PoiLayer.hotels]);
+      await tapKey(tester, 'mapFrame');
+      final online = map(tester).camera;
+
+      offline.value = true;
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'mapFrame');
+
+      expect(find.byKey(const Key('mapOffline')), findsOneWidget);
+      expect(find.text('Zoom in to see the places'), findsOneWidget);
+      expect(map(tester).camera.zoom, closeTo(online.zoom, 1e-6));
+    });
+
+    testWidgets('back online, the places are read again on their own', (
+      tester,
+    ) async {
+      final network = FakeTransport.offline();
+      await createTrip();
+      await openMap(tester, baseMap: (_) => offlineBaseMap(network));
+      places
+        ..all = []
+        ..complete = false;
+      await toggleLayers(tester, [PoiLayer.hotels]);
+      expect(places.readings, hasLength(1));
+      expect(marker(_hotel), findsNothing);
+
+      places
+        ..all = [_hotel]
+        ..complete = true;
+      network.handler = (_) => jsonAnswer(const {});
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pumpAndSettle();
+      expect(places.readings, hasLength(2));
+      expect(marker(_hotel), findsOneWidget);
+    });
+
     testWidgets('the places are read when the base map comes', (tester) async {
       final base = Completer<BaseMap>();
       await createTrip();
@@ -527,6 +614,162 @@ void main() {
       await tester.pumpAndSettle();
       expect(places.readings, hasLength(2));
       expect(marker(_hotel), findsOneWidget);
+    });
+  });
+
+  group('with the list of the layers open, the messages are in it', () {
+    double bottomOfLayers(WidgetTester tester) => tester
+        .getRect(find.byKey(Key('mapLayer-${PoiLayer.values.last.name}')).first)
+        .bottom;
+
+    /// [text] is only in the open list, under the layers.
+    void expectInList(WidgetTester tester, String text) {
+      expect(find.byType(CheckboxMenuButton), findsNWidgets(6));
+      expect(find.text(text), findsOneWidget);
+      expect(
+        tester.getRect(find.text(text)).top,
+        greaterThanOrEqualTo(bottomOfLayers(tester)),
+      );
+      expect(
+        tester.getRect(find.text(text)).bottom,
+        lessThan(
+          tester.getRect(find.textContaining('Places from OpenStreetMap.')).top,
+        ),
+      );
+    }
+
+    /// [text] is only on the map, right under the button.
+    void expectOnMap(WidgetTester tester, String text) {
+      expect(find.byType(CheckboxMenuButton), findsNothing);
+      expect(find.text(text), findsOneWidget);
+      expect(
+        tester.getRect(find.text(text)).top -
+            tester.getRect(find.byKey(const Key('mapLayers'))).bottom,
+        inInclusiveRange(0, 40),
+      );
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }
+
+    for (final (text, siena, complete, slow) in [
+      ('Zoom in to see the places', true, true, false),
+      ('No places in this area', false, true, false),
+      ('Some places were not loaded', false, false, false),
+      ('Looking for places…', false, true, true),
+    ]) {
+      testWidgets('"$text": once, and the layers do not move for it', (
+        tester,
+      ) async {
+        places
+          ..all = []
+          ..complete = complete;
+        final pause = slow ? places.pause = Completer<void>() : null;
+        await createTrip(siena: siena);
+        await openMap(tester);
+        await tapKey(tester, 'mapLayers');
+        final before = bottomOfLayers(tester);
+
+        await tapLayers(tester, [PoiLayer.hotels]);
+        await tester.pump(MapLayers.slowAfter);
+        expectInList(tester, text);
+        expect(bottomOfLayers(tester), before);
+
+        await close(tester);
+        expectOnMap(tester, text);
+        await tapKey(tester, 'mapLayers');
+        expectInList(tester, text);
+        pause?.complete();
+        await tester.pumpAndSettle();
+      });
+    }
+
+    testWidgets('offline too it says that some places are missing; on the '
+        'map, "Offline" says it all', (tester) async {
+      await createTrip();
+      places.complete = false;
+      await openMap(tester, baseMap: (_) async => plainBaseMap(offline: true));
+      await tapKey(tester, 'mapLayers');
+      await tapLayers(tester, [PoiLayer.hotels]);
+      expectInList(tester, 'Some places were not loaded');
+
+      await close(tester);
+      expect(find.text('Some places were not loaded'), findsNothing);
+      expect(find.byKey(const Key('mapOffline')), findsOneWidget);
+    });
+
+    for (final keyboard in [false, true]) {
+      /// Uses the button [key] of the message, and leaves the list open.
+      Future<void> use(WidgetTester tester, String key) async {
+        if (!keyboard) return tapKey(tester, key);
+        final button = find.byKey(Key(key));
+        bool reached() => Focus.of(
+          tester.element(
+            find.descendant(of: button, matching: find.byType(Text)),
+          ),
+        ).hasPrimaryFocus;
+        for (var i = 0; i < 12 && !reached(); i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+        }
+        expect(reached(), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+      }
+
+      final how = keyboard ? 'with the keyboard' : 'with a tap';
+
+      testWidgets('"Zoom in to see the places" works from there $how, and the '
+          'list stays open', (tester) async {
+        await createTrip(siena: true);
+        await openMap(tester);
+        await tapKey(tester, 'mapLayers');
+        await tapLayers(tester, [PoiLayer.hotels]);
+
+        await use(tester, 'mapLayersZoomIn');
+        await standStill(tester);
+
+        expect(map(tester).camera.zoom, 14);
+        expectInList(tester, 'No places in this area');
+        // The keyboard is still in the list.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(CheckboxMenuButton), findsNothing);
+      });
+
+      testWidgets('"Try again" works from there $how, and the list stays '
+          'open', (tester) async {
+        await createTrip();
+        places.complete = false;
+        await openMap(tester);
+        await tapKey(tester, 'mapLayers');
+        await tapLayers(tester, [PoiLayer.hotels]);
+        expect(places.readings, hasLength(1));
+        places.complete = true;
+
+        await use(tester, 'mapLayersRetry');
+
+        expect(places.readings, hasLength(2));
+        expect(find.byType(CheckboxMenuButton), findsNWidgets(6));
+        expect(find.text('Some places were not loaded'), findsNothing);
+      });
+    }
+
+    testWidgets('the window changes size with the list open: no error, and '
+        'the message is still there', (tester) async {
+      places.all = [];
+      await createTrip();
+      await openMap(tester, size: _desktop);
+      await tapKey(tester, 'mapLayers');
+      await tapLayers(tester, [PoiLayer.hotels]);
+
+      tester.view.physicalSize = const Size(1000, 800);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('No places in this area'), findsOneWidget);
     });
   });
 
@@ -636,6 +879,36 @@ void main() {
       expect(find.text('Which place?'), findsNothing);
       expect(map(tester).camera.zoom, greaterThan(14));
       expect(marker(places.all.last), findsOneWidget);
+    });
+
+    testWidgets('more than 8 as far apart as a marker holds: a tap zooms in '
+        'also on a low map', (tester) async {
+      places.all = [
+        for (final (i, south) in [
+          0,
+          -48,
+          -36,
+          -24,
+          -12,
+          12,
+          24,
+          36,
+          48,
+        ].indexed)
+          MapPlace(
+            kind: PlaceKind.hotel,
+            coordinates: _at(80, south.toDouble()),
+            osmId: 'N${100 + i}',
+          ),
+      ];
+      await createTrip();
+      await openMap(tester, size: const Size(914, 340));
+      await toggleLayers(tester, [PoiLayer.hotels]);
+
+      await tester.tap(grouped(places.all.first));
+      await standStill(tester);
+      expect(find.text('Which place?'), findsNothing);
+      expect(map(tester).camera.zoom, greaterThan(14));
     });
 
     testWidgets('more than 8 that not even the closest map parts: the list', (
@@ -938,6 +1211,37 @@ void main() {
         map(tester).camera.center.longitude,
         closeTo(before.center.longitude, 1e-9),
       );
+    });
+
+    testWidgets('that move is not of the user: the day is framed again when '
+        'the map changes size', (tester) async {
+      places.all = [
+        MapPlace(
+          kind: PlaceKind.hotel,
+          coordinates: _at(-40, 190),
+          osmId: 'N2',
+          name: 'Hotel Spagna',
+        ),
+      ];
+      await createTrip();
+      await openMap(tester);
+      await toggleLayers(tester, [PoiLayer.hotels]);
+      final before = map(tester).camera.center;
+      await open(tester, places.all.single);
+      await waitForDetails(tester);
+      expect(map(tester).camera.center, isNot(before));
+      await tapKey(tester, 'placeCardClose');
+
+      tester.view.physicalSize = Size(_phone.width, _phone.height + 200);
+      await tester.pumpAndSettle();
+
+      final framed = map(tester).camera;
+      await tapKey(tester, 'mapFrame');
+      expect(
+        map(tester).camera.center.latitude,
+        closeTo(framed.center.latitude, 1e-6),
+      );
+      expect(map(tester).camera.zoom, closeTo(framed.zoom, 1e-6));
     });
 
     testWidgets('on a desktop, where it covers nothing, the map stays', (

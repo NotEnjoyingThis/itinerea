@@ -1295,15 +1295,29 @@ void main() {
       Future<DayStop> duomo() async =>
           (await (await stops()).stopsOfDay(trip.days[0].id)).last;
 
+      /// Over "+", on the right: there is nothing there.
+      Future<void> clickMap(WidgetTester tester) async {
+        await tester.tapAt(
+          tester.getCenter(find.byKey(const Key('mapZoomIn'))) -
+              const Offset(0, 120),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
+      // On the tablet the details cover the whole map.
+      Size sizeFor(Future<void> Function(WidgetTester) close) =>
+          close == clickMap ? _desktop : _tablet;
+
       for (final (how, close)
           in <(String, Future<void> Function(WidgetTester))>[
             ('the cross', (tester) => tapKey(tester, 'closeStopDetail')),
             ('Esc', (tester) => tester.sendKeyEvent(LogicalKeyboardKey.escape)),
             ('another stop', (tester) => tester.tap(find.text('Uffizi'))),
             ('another day', (tester) => tapKey(tester, 'day-2')),
+            ('a click on the map', clickMap),
           ]) {
         testWidgets('when $how closes them', (tester) async {
-          await write(tester, 'Tickets at 10');
+          await write(tester, 'Tickets at 10', size: sizeFor(close));
           expect((await duomo()).note, isEmpty);
 
           await close(tester);
@@ -1314,17 +1328,26 @@ void main() {
         });
       }
 
-      testWidgets('but not a text that is not valid: the app asks', (
-        tester,
-      ) async {
-        await write(tester, '  ', field: 'stopName');
+      for (final (how, close)
+          in <(String, Future<void> Function(WidgetTester))>[
+            ('the cross', (tester) => tapKey(tester, 'closeStopDetail')),
+            ('a click on the map', clickMap),
+          ]) {
+        testWidgets(
+          'but not a text that is not valid: with $how the app asks',
+          (tester) async {
+            await write(tester, '  ', field: 'stopName', size: sizeFor(close));
 
-        await tapKey(tester, 'closeStopDetail');
-        await tapKey(tester, 'editRouteLeave');
+            await close(tester);
+            await tester.pumpAndSettle();
+            expect(find.byType(StopDetailPanel), findsOneWidget);
+            await tapKey(tester, 'editRouteLeave');
 
-        expect(find.byType(StopDetailPanel), findsNothing);
-        expect((await duomo()).name, 'Duomo');
-      });
+            expect(find.byType(StopDetailPanel), findsNothing);
+            expect((await duomo()).name, 'Duomo');
+          },
+        );
+      }
 
       for (final (device, size) in [
         ('a phone', _phone),
