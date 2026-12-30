@@ -254,23 +254,35 @@ mixin _AppMap<T extends ConsumerStatefulWidget>
   }
 
   /// What the base map of the theme, [dark] or not, says about itself:
-  /// offline, or not available and why.
-  Widget _baseNotice(AsyncValue<BaseMap> base, {required bool dark}) =>
-      switch (base) {
-        AsyncData(:final value) => ValueListenableBuilder(
-          valueListenable: value.offline,
-          builder: (context, offline, _) => offline
-              ? _OfflineLabel(watch: value.watchOffline)
-              : const SizedBox.shrink(),
-        ),
-        AsyncError(:final error) => _Unavailable(
-          offline:
-              error is ServiceFailure &&
-              error.kind == ServiceFailureKind.noConnection,
-          onRetry: () => ref.invalidate(baseMapProvider(dark)),
-        ),
-        _ => const SizedBox.shrink(),
-      };
+  /// offline, or not available and why. It keeps [gap] above it.
+  Widget _baseNotice(
+    AsyncValue<BaseMap> base, {
+    required bool dark,
+    double gap = 0,
+  }) => switch (base) {
+    AsyncData(:final value) => ValueListenableBuilder(
+      valueListenable: value.offline,
+      builder: (context, offline, _) => offline
+          ? Padding(
+              padding: EdgeInsets.only(top: gap),
+              child: _OfflineLabel(
+                key: const Key('mapOffline'),
+                watch: value.watchOffline,
+              ),
+            )
+          : const SizedBox.shrink(),
+    ),
+    AsyncError(:final error) => Padding(
+      padding: EdgeInsets.only(top: gap),
+      child: _Unavailable(
+        offline:
+            error is ServiceFailure &&
+            error.kind == ServiceFailureKind.noConnection,
+        onRetry: () => ref.invalidate(baseMapProvider(dark)),
+      ),
+    ),
+    _ => const SizedBox.shrink(),
+  };
 }
 
 /// The highest zoom of the maps of the app.
@@ -288,8 +300,9 @@ MapCamera _cameraOf(Size size) => MapCamera(
 );
 
 /// How the camera of a map of [size] frames [points]: [clear] of the
-/// controls when there is room, otherwise within [tight], and no closer
-/// than [maxZoom]. Points all at the same place show at [singleZoom].
+/// controls across and down, each where there is room, otherwise within
+/// [tight], and no closer than [maxZoom]. Points all at the same place show
+/// at [singleZoom].
 CameraFit _fitPoints(
   List<Coordinates> points,
   Size size, {
@@ -301,12 +314,18 @@ CameraFit _fitPoints(
   final single = points.every(
     (point) => point.lat == points.first.lat && point.lon == points.first.lon,
   );
-  final roomy =
-      size.width - clear.horizontal >= 120 &&
-      size.height - clear.vertical >= 120;
+  final across = size.width - clear.horizontal >= 120 ? clear : tight;
+  // On a phone on its side the controls leave little: the room of a marker
+  // is enough for every stop to stay out from under them.
+  final down = size.height - clear.vertical >= 48 ? clear : tight;
   return CameraFit.coordinates(
     coordinates: [for (final point in points) point.latLng],
-    padding: roomy ? clear : tight,
+    padding: EdgeInsets.fromLTRB(
+      across.left,
+      down.top,
+      across.right,
+      down.bottom,
+    ),
     maxZoom: single ? singleZoom : maxZoom,
     minZoom: single ? singleZoom : 0,
   );
@@ -464,6 +483,8 @@ class _TripMapState extends ConsumerState<TripMap>
   bool _moved = false;
 
   final _topControls = GlobalKey();
+  final _notice = GlobalKey();
+  final _offlineRoom = GlobalKey();
   final _bottomLabels = GlobalKey();
   final _card = GlobalKey();
 
@@ -600,11 +621,15 @@ class _TripMapState extends ConsumerState<TripMap>
       width - widget.coveredLeft >= 240 ? widget.coveredLeft : 0;
 
   /// Measures [_reach], once the controls are laid out: with large text
-  /// they grow.
+  /// they grow. The room of "Offline" counts also while it does not show:
+  /// what the map frames is the same when it comes and goes.
   void _measureControls() {
     final (top, bottom) = (_rectOf(_topControls), _rectOf(_bottomLabels));
+    double heightOf(GlobalKey key) => _rectOf(key)?.height ?? 0;
     _reach = (
-      top: top?.bottom ?? 0,
+      top:
+          (top?.bottom ?? 0) +
+          max(0, heightOf(_offlineRoom) - heightOf(_notice)),
       bottom: bottom == null || bottom.isEmpty ? 0 : _size.height - bottom.top,
     );
   }
@@ -887,7 +912,7 @@ class _TripMapState extends ConsumerState<TripMap>
       final notice?
           when !(offline && _layers.notice == LayersNotice.incomplete) =>
         Padding(
-          padding: EdgeInsets.only(top: offline ? 8 : 0),
+          padding: const EdgeInsets.only(top: 8),
           child: _Floating(child: notice),
         ),
       _ => const SizedBox.shrink(),
@@ -1129,10 +1154,20 @@ class _TripMapState extends ConsumerState<TripMap>
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      _baseNotice(base, dark: dark),
+                      KeyedSubtree(
+                        key: _notice,
+                        child: _baseNotice(base, dark: dark, gap: 8),
+                      ),
                       if (base.value case final base? when !_layersOpen)
                         _noticeOnMap(base.offline),
+                      // Never seen: only measured.
+                      Offstage(
+                        child: Padding(
+                          key: _offlineRoom,
+                          padding: const EdgeInsets.only(top: 8),
+                          child: const _OfflineLabel(),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -2264,7 +2299,7 @@ class _Credits extends StatelessWidget {
 /// its own when the network is back: it says when it is on screen, as only
 /// then the network is checked.
 class _OfflineLabel extends StatefulWidget {
-  const _OfflineLabel({required this.watch});
+  const _OfflineLabel({this.watch, super.key});
 
   /// See [BaseMap.watchOffline].
   final void Function(Object label, {required bool onScreen, bool atOnce})?
@@ -2309,7 +2344,6 @@ class _OfflineLabelState extends State<_OfflineLabel> {
     final color = ItinereaColors.of(context).offline;
     final theme = Theme.of(context);
     return Material(
-      key: const Key('mapOffline'),
       color: theme.colorScheme.surface,
       shape: StadiumBorder(side: BorderSide(color: color)),
       child: Padding(

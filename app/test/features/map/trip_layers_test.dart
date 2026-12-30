@@ -550,6 +550,32 @@ void main() {
       expect(find.text('Some places were not loaded'), findsNothing);
     });
 
+    testWidgets('"Fit the day" frames the same with the message alone and with '
+        '"Offline" above it', (tester) async {
+      final offline = ValueNotifier(false);
+      addTearDown(offline.dispose);
+      await createTrip(siena: true);
+      await openMap(
+        tester,
+        baseMap: (_) async => BaseMap(
+          layer: const SizedBox.shrink(),
+          offline: offline,
+          attribution: '',
+        ),
+      );
+      await toggleLayers(tester, [PoiLayer.hotels]);
+      await tapKey(tester, 'mapFrame');
+      final online = map(tester).camera;
+
+      offline.value = true;
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'mapFrame');
+
+      expect(find.byKey(const Key('mapOffline')), findsOneWidget);
+      expect(find.text('Zoom in to see the places'), findsOneWidget);
+      expect(map(tester).camera.zoom, closeTo(online.zoom, 1e-6));
+    });
+
     testWidgets('back online, the places are read again on their own', (
       tester,
     ) async {

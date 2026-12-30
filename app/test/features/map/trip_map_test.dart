@@ -619,13 +619,14 @@ void main() {
     const florence = Coordinates(lat: 43.7696, lon: 11.2558);
     const gimignano = Coordinates(lat: 43.4677, lon: 11.0430);
 
-    /// Day 3 goes to three cities.
+    /// Day 3 goes to four towns: the third is inside the area of the others.
     Future<void> createCities() async {
       await createTrip();
       final stops = StopRepository(await EntityStore.open(database));
       for (final (name, at) in [
         ('Florence', florence),
         ('Siena', _siena),
+        ('Greve', const Coordinates(lat: 43.5838, lon: 11.3166)),
         ('San Gimignano', gimignano),
       ]) {
         await stops.addStop(
@@ -825,6 +826,107 @@ void main() {
       await tapKey(tester, 'mapFrame');
       expectSame(tester, after);
     });
+
+    // A bug: with "Offline" on the map the same size was framed from further
+    // away, on tiles never downloaded: a part of the map went empty.
+    group('and with "Offline" as without it', () {
+      const upright = Size(411, 914);
+      const onItsSide = Size(914, 411);
+      const lower = Size(914, 363);
+      final label = find.byKey(const Key('mapOffline'));
+      final markers = find.byWidgetPredicate(
+        (widget) => switch (widget.key) {
+          ValueKey<String>(:final value) =>
+            value.startsWith('mapStop-') || value.startsWith('mapGroup-'),
+          _ => false,
+        },
+      );
+
+      /// Opens the map on the four towns, online; the network goes when
+      /// the value returned becomes true.
+      Future<ValueNotifier<bool>> openCities(
+        WidgetTester tester,
+        Size size, {
+        double textScale = 1,
+      }) async {
+        final offline = ValueNotifier(false);
+        addTearDown(offline.dispose);
+        await createCities();
+        await openTrip(
+          tester,
+          size: size,
+          showMap: size.width < 600,
+          textScale: textScale,
+          baseMap: (_) async => BaseMap(
+            layer: const SizedBox.shrink(),
+            offline: offline,
+            attribution: plainBaseMap().attribution,
+          ),
+        );
+        await tapKey(tester, 'day-3');
+        return offline;
+      }
+
+      for (final (device, size, textScale) in [
+        ('a phone', upright, 1.0),
+        ('a phone on its side', onItsSide, 1.0),
+        ('a phone on its side, less the bars of the system', lower, 1.0),
+        ('a phone, with system text at 200%', upright, 2.0),
+        ('a narrow window', const Size(640, 560), 1.0),
+      ]) {
+        testWidgets('on $device: it comes over the view there is, covers no '
+            'stop, and "Fit the day" changes nothing', (tester) async {
+          final offline = await openCities(tester, size, textScale: textScale);
+          final framed = camera(tester);
+          await tapKey(tester, 'mapFrame');
+          expectSame(tester, framed);
+
+          offline.value = true;
+          await tester.pumpAndSettle();
+          expectSame(tester, framed);
+          expect(markers, findsAtLeast(2));
+          for (final marker in markers.evaluate()) {
+            final stop = tester.getRect(find.byWidget(marker.widget));
+            for (final over in [label, find.byKey(const Key('mapView'))]) {
+              expect(
+                stop.overlaps(tester.getRect(over)),
+                isFalse,
+                reason: '${marker.widget.key} $over',
+              );
+            }
+          }
+
+          await tapKey(tester, 'mapFrame');
+          expectSame(tester, framed);
+
+          offline.value = false;
+          await tester.pumpAndSettle();
+          expect(label, findsNothing);
+          expectSame(tester, framed);
+        });
+      }
+
+      for (final (how, size, other) in [
+        ('upright', upright, onItsSide),
+        ('on its side', onItsSide, upright),
+      ]) {
+        testWidgets('a phone $how turned twice without network: the view it '
+            'had', (tester) async {
+          final offline = await openCities(tester, size);
+          final framed = camera(tester);
+
+          offline.value = true;
+          await resize(tester, other);
+          // Upright, the list of the day comes first.
+          if (other == upright) await tapKey(tester, 'tripTabMap');
+          expect(camera(tester).zoom, isNot(closeTo(framed.zoom, 0.5)));
+          await resize(tester, size);
+
+          expect(label, findsOneWidget);
+          expectSame(tester, framed);
+        });
+      }
+    });
   });
 
   group('a trip without a stop on the map opens on its destination (F1.7)', () {
@@ -988,7 +1090,7 @@ void main() {
 
       await resize(tester, const Size(1920, 1009));
       final wide = camera(tester).zoom;
-      expect(wide, greaterThan(8.3));
+      expect(wide, greaterThan(8.2));
       await tapKey(tester, 'mapFrame');
       expect(camera(tester).zoom, closeTo(wide, 1e-6));
       await resize(tester, const Size(960, 1009));
