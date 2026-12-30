@@ -299,33 +299,20 @@ MapCamera _cameraOf(Size size) => MapCamera(
   nonRotatedSize: size,
 );
 
-/// How the camera of a map of [size] frames [points]: [clear] of the
-/// controls across and down, each where there is room, otherwise within
-/// [tight], and no closer than [maxZoom]. Points all at the same place show
-/// at [singleZoom].
+/// How the camera frames [points] within [padding], and no closer than
+/// [maxZoom]. Points all at the same place show at [singleZoom].
 CameraFit _fitPoints(
-  List<Coordinates> points,
-  Size size, {
-  required EdgeInsets clear,
-  EdgeInsets tight = const EdgeInsets.all(16),
+  List<Coordinates> points, {
+  required EdgeInsets padding,
   double singleZoom = 14,
   double maxZoom = 16,
 }) {
   final single = points.every(
     (point) => point.lat == points.first.lat && point.lon == points.first.lon,
   );
-  final across = size.width - clear.horizontal >= 120 ? clear : tight;
-  // On a phone on its side the controls leave little: the room of a marker
-  // is enough for every stop to stay out from under them.
-  final down = size.height - clear.vertical >= 48 ? clear : tight;
   return CameraFit.coordinates(
     coordinates: [for (final point in points) point.latLng],
-    padding: EdgeInsets.fromLTRB(
-      across.left,
-      down.top,
-      across.right,
-      down.bottom,
-    ),
+    padding: padding,
     maxZoom: single ? singleZoom : maxZoom,
     minZoom: single ? singleZoom : 0,
   );
@@ -591,12 +578,9 @@ class _TripMapState extends ConsumerState<TripMap>
             leg: leg,
           );
     if (points.isEmpty) return null;
-    final covered = _coveredIn(_size.width);
     return _fitPoints(
       points,
-      _size,
-      clear: _clear,
-      tight: EdgeInsets.fromLTRB(covered + 16, 16, 16, 16),
+      padding: _room(),
       // A stop alone keeps the zoom, unless the map is far away.
       singleZoom: destination != null
           ? 12
@@ -606,14 +590,27 @@ class _TripMapState extends ConsumerState<TripMap>
     );
   }
 
-  /// Room for the controls around what the map frames: the view and the
-  /// labels at the top, the legends at the bottom, the zoom on the right.
-  EdgeInsets get _clear => EdgeInsets.fromLTRB(
-    _coveredIn(_size.width) + 40,
-    _reach.top + 24,
-    84,
-    max(_reach.bottom, 24) + 24,
-  );
+  /// The room around what the map frames: for the view and the labels at the
+  /// top, the legends at the bottom, the zoom on the right. Across, if less
+  /// than 120 px would be left, only a little; so down with less than [least]:
+  /// that of a marker, as a phone on its side has little more.
+  EdgeInsets _room({double least = 48}) {
+    final covered = _coveredIn(_size.width);
+    final clear = EdgeInsets.fromLTRB(
+      covered + 40,
+      _reach.top + 24,
+      84,
+      max(_reach.bottom, 24) + 24,
+    );
+    final across = _size.width - clear.horizontal >= 120;
+    final down = _size.height - clear.vertical >= least;
+    return EdgeInsets.fromLTRB(
+      across ? clear.left : covered + 16,
+      down ? clear.top : 16,
+      across ? clear.right : 16,
+      down ? clear.bottom : 16,
+    );
+  }
 
   /// The width the details cover on the left of a map [width] wide; none
   /// when they cover nearly all of it: the map and its controls ignore them.
@@ -814,8 +811,8 @@ class _TripMapState extends ConsumerState<TripMap>
       final camera = _controller.camera;
       final closer = _fitPoints(
         [for (final place in places) place.coordinates],
-        _size,
-        clear: _clear,
+        // More than the places of a marker take, so that it zooms in.
+        padding: _room(least: 120),
         maxZoom: _maxZoom,
       ).fit(camera);
       if (closer.zoom > camera.zoom &&
@@ -1468,13 +1465,18 @@ class _EditRouteMapState extends ConsumerState<EditRouteMap>
     _middles = sectionMiddles(_line, widget.step.waypoints);
   }
 
-  CameraFit _fit() => _fitPoints(
-    [..._stations, ..._line],
-    _size,
+  CameraFit _fit() {
     // Clear of the labels at the top, of "Add point here" at the bottom and
-    // of the zoom on the right.
-    clear: const EdgeInsets.fromLTRB(40, 60, 84, 96),
-  );
+    // of the zoom on the right, when there is room.
+    const clear = EdgeInsets.fromLTRB(40, 60, 84, 96);
+    final roomy =
+        _size.width - clear.horizontal >= 120 &&
+        _size.height - clear.vertical >= 120;
+    return _fitPoints([
+      ..._stations,
+      ..._line,
+    ], padding: roomy ? clear : const EdgeInsets.all(16));
+  }
 
   void _addAt(Coordinates point) =>
       widget.onAdd(waypointIndex(_line, widget.step.waypoints, point), point);

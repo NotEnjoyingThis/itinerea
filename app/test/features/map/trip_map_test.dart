@@ -619,16 +619,21 @@ void main() {
     const florence = Coordinates(lat: 43.7696, lon: 11.2558);
     const gimignano = Coordinates(lat: 43.4677, lon: 11.0430);
 
-    /// Day 3 goes to four towns: the third is inside the area of the others.
-    Future<void> createCities() async {
+    const towns = [
+      ('Florence', florence),
+      ('Siena', _siena),
+      ('Greve', Coordinates(lat: 43.5838, lon: 11.3166)),
+      ('San Gimignano', gimignano),
+    ];
+
+    /// Day 3 goes to [places], by default to four towns of which the third is
+    /// inside the area of the others.
+    Future<void> createCities([
+      List<(String, Coordinates)> places = towns,
+    ]) async {
       await createTrip();
       final stops = StopRepository(await EntityStore.open(database));
-      for (final (name, at) in [
-        ('Florence', florence),
-        ('Siena', _siena),
-        ('Greve', const Coordinates(lat: 43.5838, lon: 11.3166)),
-        ('San Gimignano', gimignano),
-      ]) {
+      for (final (name, at) in places) {
         await stops.addStop(
           tripId: trip,
           dayId: dayIds[2],
@@ -886,8 +891,15 @@ void main() {
           expectSame(tester, framed);
           expect(markers, findsAtLeast(2));
           for (final marker in markers.evaluate()) {
-            final stop = tester.getRect(find.byWidget(marker.widget));
-            for (final over in [label, find.byKey(const Key('mapView'))]) {
+            final stop = tester
+                .getRect(find.byWidget(marker.widget))
+                .deflate(1);
+            for (final over in [
+              label,
+              find.byKey(const Key('mapView')),
+              find.byKey(const Key('mapLayers')),
+              find.byType(HonestyLabel).last,
+            ]) {
               expect(
                 stop.overlaps(tester.getRect(over)),
                 isFalse,
@@ -905,6 +917,31 @@ void main() {
           expectSame(tester, framed);
         });
       }
+
+      // Too low for the controls above and below, not for those on the right.
+      testWidgets('on a map too low for all of the controls, the stops keep '
+          'clear of the zoom', (tester) async {
+        await createCities(const [
+          ('Pisa', Coordinates(lat: 43.7159, lon: 10.4019)),
+          ('Arezzo', Coordinates(lat: 43.4632, lon: 11.8796)),
+        ]);
+        await openTrip(tester, size: const Size(914, 300));
+        await tapKey(tester, 'day-3');
+        final zoom = tester
+            .getRect(find.byKey(const Key('mapZoomIn')))
+            .expandToInclude(tester.getRect(find.byKey(const Key('mapFrame'))));
+        expect(markers, findsNWidgets(2));
+        for (final marker in markers.evaluate()) {
+          expect(
+            tester
+                .getRect(find.byWidget(marker.widget))
+                .deflate(1)
+                .overlaps(zoom),
+            isFalse,
+            reason: '${marker.widget.key}',
+          );
+        }
+      });
 
       for (final (how, size, other) in [
         ('upright', upright, onItsSide),
@@ -1518,6 +1555,23 @@ void main() {
       await tester.pump(const Duration(minutes: 1));
 
       expect(transport.requests, isEmpty);
+    });
+
+    testWidgets('without its style the map keeps the stops clear of what it '
+        'says', (tester) async {
+      await createTrip();
+      await openTrip(
+        tester,
+        size: _phone,
+        showMap: true,
+        baseMap: (_) async =>
+            throw const ServiceFailure(ServiceFailureKind.noConnection),
+      );
+      await tapKey(tester, 'mapFrame');
+      final said = tester.getRect(find.byKey(const Key('mapUnavailable')));
+      for (final stop in [marker('Duomo'), grouped('Uffizi')]) {
+        expect(tester.getRect(stop).deflate(1).overlaps(said), isFalse);
+      }
     });
 
     testWidgets('without its style the map says why, and the stops stay', (

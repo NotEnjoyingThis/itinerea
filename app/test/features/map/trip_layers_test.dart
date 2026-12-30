@@ -881,6 +881,36 @@ void main() {
       expect(marker(places.all.last), findsOneWidget);
     });
 
+    testWidgets('more than 8 as far apart as a marker holds: a tap zooms in '
+        'also on a low map', (tester) async {
+      places.all = [
+        for (final (i, south) in [
+          0,
+          -48,
+          -36,
+          -24,
+          -12,
+          12,
+          24,
+          36,
+          48,
+        ].indexed)
+          MapPlace(
+            kind: PlaceKind.hotel,
+            coordinates: _at(80, south.toDouble()),
+            osmId: 'N${100 + i}',
+          ),
+      ];
+      await createTrip();
+      await openMap(tester, size: const Size(914, 340));
+      await toggleLayers(tester, [PoiLayer.hotels]);
+
+      await tester.tap(grouped(places.all.first));
+      await standStill(tester);
+      expect(find.text('Which place?'), findsNothing);
+      expect(map(tester).camera.zoom, greaterThan(14));
+    });
+
     testWidgets('more than 8 that not even the closest map parts: the list', (
       tester,
     ) async {

@@ -316,6 +316,46 @@ void main() {
     expectWhole();
   });
 
+  testWidgets('on a low map the route takes the height there is', (
+    tester,
+  ) async {
+    await openSaved(tester, size: const Size(500, 450));
+    final height = tester.getSize(find.byType(FlutterMap)).height;
+    expect(height, lessThan(276));
+    expect(
+      _onScreen(tester, _siena).dy - _onScreen(tester, _florence).dy,
+      greaterThan(height - 40),
+    );
+  });
+
+  testWidgets('"Offline" comes and goes without moving the map', (
+    tester,
+  ) async {
+    final offline = ValueNotifier(false);
+    addTearDown(offline.dispose);
+    await openSaved(
+      tester,
+      size: const Size(411, 914),
+      baseMap: (_) async => BaseMap(
+        layer: const SizedBox.shrink(),
+        offline: offline,
+        attribution: '',
+      ),
+    );
+    final before = _camera(tester);
+    for (final (value, labels) in [
+      (true, findsOneWidget),
+      (false, findsNothing),
+    ]) {
+      offline.value = value;
+      await _settle(tester);
+      expect(find.byKey(const Key('mapOffline')), labels);
+      await _tap(tester, 'mapFrame');
+      expect(_camera(tester).zoom, closeTo(before.zoom, 1e-6));
+      expect(_camera(tester).center, before.center);
+    }
+  });
+
   // A bug: the tiles stayed those of the view from before.
   testWidgets('with the tiles of the new view', (tester) async {
     await openSaved(
