@@ -102,24 +102,43 @@ class PhotonPlaceSearch implements PlaceSearchProvider {
   }
 
   /// Reads the GeoJSON answer of Photon. Features without a name or a valid
-  /// position are left out, and so are repeated places. Texts are cut to a
-  /// sensible length: the answer comes from outside.
+  /// position are left out, and so are repeated places. A town goes before
+  /// the province of its name that it is in, as in the search of the
+  /// destinations; for the rest the order is that of the service. Texts are
+  /// cut to a sensible length: the answer comes from outside.
   static List<PlaceSuggestion> parse(Object? json) {
     if (json case {'features': final List<Object?> features}) {
       final seen = <String>{};
-      return [
-        for (final feature in features)
-          if (_suggestion(feature) case final suggestion?)
-            if (suggestion.place.osmId == null ||
-                seen.add(suggestion.place.osmId!))
-              suggestion,
-      ];
+      final places = <PlaceSuggestion>[];
+      for (final feature in features) {
+        final found = _suggestion(feature);
+        if (found == null) continue;
+        final PlaceSnapshot(:name, :address, :osmId) = found.place;
+        if (osmId != null && !seen.add(osmId)) continue;
+        final province = !_isTownOf(feature, name)
+            ? -1
+            : places.indexWhere(
+                (other) =>
+                    other.area == WideArea.county &&
+                    other.place.name == name &&
+                    other.place.address == address,
+              );
+        places.insert(province < 0 ? places.length : province, found);
+      }
+      return places;
     }
     throw const ServiceFailure(
       ServiceFailureKind.badResponse,
       'not a FeatureCollection',
     );
   }
+
+  /// Whether [feature] is a town in the province called [province].
+  static bool _isTownOf(Object? feature, String province) => switch (feature) {
+    {'properties': {'type': 'city', 'county': final String county}} =>
+      county.trim() == province,
+    _ => false,
+  };
 
   static PlaceSuggestion? _suggestion(Object? feature) {
     if (feature case {
@@ -163,6 +182,14 @@ class PhotonPlaceSearch implements PlaceSearchProvider {
               : null,
         ),
         category: key == null || value == null ? null : '$key:$value',
+        area: switch (properties['type']) {
+          'country' => WideArea.country,
+          'state' => WideArea.state,
+          'county' => WideArea.county,
+          // The service has no type of its own for an island.
+          'other' when key == 'place' && value == 'island' => WideArea.island,
+          _ => null,
+        },
       );
     }
     return null;

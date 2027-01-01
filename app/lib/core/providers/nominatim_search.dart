@@ -69,18 +69,47 @@ class NominatimDestinationSearch implements DestinationSearchProvider {
   /// Reads the answer of a search. Places without a name or a valid position
   /// are left out. Of those that read the same, name and address, only the
   /// first stays, the most important: Paris is a city, a district and an
-  /// arrondissement, and nobody could tell them apart. Texts are cut to a
-  /// sensible length: the answer comes from outside.
+  /// arrondissement, and nobody could tell them apart. A town and its
+  /// province are two places, and the town goes first: who writes "Lucca"
+  /// means the town, and the service puts the province before it. Texts are
+  /// cut to a sensible length: the answer comes from outside.
   static List<PlaceSuggestion> parse(Object? json) {
     if (json is! List<Object?>) {
       throw const ServiceFailure(ServiceFailureKind.badResponse, 'not a list');
     }
-    final seen = <(String, String?)>{};
-    return [
-      for (final item in json)
-        if (_suggestion(item) case final found?)
-          if (seen.add((found.place.name, found.place.address))) found,
-    ].take(resultLimit).toList();
+    final seen = <(String, String, bool)>{};
+    final places = <PlaceSuggestion>[];
+    for (final item in json) {
+      final found = _suggestion(item);
+      if (found == null) continue;
+      final (name, where) = (found.place.name, _where(found.place));
+      if (!seen.add((name, where, found.area != null))) continue;
+      // Before the province of the same name it is in, if there is one.
+      final province = !_isTown(item)
+          ? -1
+          : places.indexWhere(
+              (other) =>
+                  other.area == WideArea.county &&
+                  other.place.name == name &&
+                  ', $where'.endsWith(', ${_where(other.place)}'),
+            );
+      places.insert(province < 0 ? places.length : province, found);
+    }
+    return places.take(resultLimit).toList();
+  }
+
+  static bool _isTown(Object? item) => switch (item) {
+    {'addresstype': 'city' || 'town' || 'village'} => true,
+    _ => false,
+  };
+
+  /// The address of [place] without its postcode, which only some of the
+  /// places of a town have: it comes just before the country.
+  static String _where(PlaceSnapshot place) {
+    final parts = (place.address ?? '').split(', ');
+    final last = parts.length - 2;
+    if (last >= 0 && parts[last].contains(RegExp(r'\d'))) parts.removeAt(last);
+    return parts.join(', ');
   }
 
   static PlaceSuggestion? _suggestion(Object? item) {
@@ -126,6 +155,16 @@ class NominatimDestinationSearch implements DestinationSearchProvider {
         {'category': final String key, 'type': final String value} => _clip(
           '$key:$value',
         ),
+        _ => null,
+      },
+      area: switch (item['addresstype']) {
+        'country' => WideArea.country,
+        'state' => WideArea.state,
+        // Without borders it is only what somebody calls a region, such as
+        // the Cinque Terre.
+        'region' when item['category'] == 'boundary' => WideArea.state,
+        'province' || 'state_district' || 'county' => WideArea.county,
+        'island' => WideArea.island,
         _ => null,
       },
     );

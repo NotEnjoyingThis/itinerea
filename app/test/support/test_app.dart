@@ -60,7 +60,7 @@ Future<void> pumpItinerea(
   DateTime Function()? clock,
   String deviceTimezone = 'Europe/Rome',
   bool scaffoldCatalog = false,
-  Future<BaseMap> Function(bool dark)? baseMap,
+  Future<BaseMap> Function(MapLook look)? baseMap,
   FakePlaces? places,
   List<Override> overrides = const [],
 }) async {
@@ -98,7 +98,7 @@ Future<void> pumpItinerea(
         ),
         scaffoldCatalogEnabledProvider.overrideWithValue(scaffoldCatalog),
         baseMapProvider.overrideWith(
-          (ref, dark) => baseMap?.call(dark) ?? Future.value(plainBaseMap()),
+          (ref, look) => baseMap?.call(look) ?? Future.value(plainBaseMap()),
         ),
         poiProvider.overrideWith((ref) async => places ?? FakePlaces()),
         ...overrides,
@@ -155,7 +155,10 @@ Future<BaseMap> offlineBaseMap(FakeTransport transport) async {
   );
   final answer = transport.handler;
   transport.goOffline();
-  await expectLater(map.style(dark: false), throwsA(isA<ServiceFailure>()));
+  await expectLater(
+    map.style(dark: false, language: 'it'),
+    throwsA(isA<ServiceFailure>()),
+  );
   transport
     ..handler = answer
     ..requests.clear();

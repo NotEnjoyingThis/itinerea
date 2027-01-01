@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -259,13 +259,30 @@ class OpenFreeMap implements MapTileProvider {
     _remade.value++;
   }
 
-  /// The style for the light or the [dark] theme, ready for the package.
+  /// The style for the light or the [dark] theme, ready for the package, with
+  /// the names in [language] where OpenStreetMap has them (PRD 14.4).
   ///
   /// Throws a [ServiceFailure] when the style was never kept and the service
   /// cannot be reached, or when what it sent cannot be used.
-  Future<vmt.Style> style({required bool dark}) async {
+  Future<vmt.Style> style({
+    required bool dark,
+    required String language,
+  }) async {
     final text = await _read(styleUrl(dark: dark), _isJsonObject);
-    final style = jsonDecode(utf8.decode(text.bytes));
+    final style = jsonDecode(
+      utf8.decode(text.bytes),
+      // The style asks for the English name, then the local one; and for the
+      // name in Latin letters, English too, beside one in another alphabet.
+      reviver: (_, value) => switch (value) {
+        ['get', 'name_en'] => ['get', 'name:$language'],
+        ['get', 'name:latin'] => [
+          'coalesce',
+          ['get', 'name:$language'],
+          value,
+        ],
+        _ => value,
+      },
+    );
     if (style case {
       'layers': final List<Object?> layers,
       'sources': final Map<String, Object?> sources,
@@ -275,15 +292,15 @@ class OpenFreeMap implements MapTileProvider {
         // the package keeps a failed relief image for the whole session and
         // leaves the area blank, and the maps for offline use (F2.8) have no
         // relief, so the map looks the same online and offline.
-        ..['layers'] = [
+        ..['layers'] = _placesFirst([
           for (final layer in layers)
             if (layer is Map && layer['type'] != 'raster') layer,
-        ]
+        ])
         // Each style needs an id of its own, or the package mixes up their
-        // caches (PRD 16.3, prova 1). The version follows the content: the
-        // images of the tiles are drawn again when the style changes.
+        // caches (PRD 16.3, prova 1). The version follows the content and the
+        // language: the images of the tiles are drawn again when they change.
         ..['id'] = 'openfreemap-${dark ? 'dark' : 'liberty'}'
-        ..['metadata'] = {'version': _versionOf(text.bytes)};
+        ..['metadata'] = {'version': '${_versionOf(text.bytes)}-$language'};
       final theme = vtr.ThemeReader().read(style as Map<String, dynamic>);
       final providers = <String, vmt.VectorTileProvider>{};
       for (final name in theme.tileSources) {
@@ -301,6 +318,37 @@ class OpenFreeMap implements MapTileProvider {
       }
     }
     throw const ServiceFailure(ServiceFailureKind.badResponse, 'style');
+  }
+
+  /// The [layers] of a style, with the names of the places before any other
+  /// label up to zoom 11, from the most important to the least. Where two
+  /// labels touch, the package keeps the one it draws first, while the style
+  /// is written for MapLibre, which starts from the last. From zoom 12 the
+  /// order stays that of the style, or names of streets would go missing.
+  static List<Map<Object?, Object?>> _placesFirst(
+    List<Map<Object?, Object?>> layers,
+  ) {
+    const last = 11;
+    bool isLabel(Map<Object?, Object?> layer) => switch (layer) {
+      {'type': 'symbol', 'layout': {'text-field': _?}} => true,
+      _ => false,
+    };
+    bool isPlace(Map<Object?, Object?> layer) =>
+        layer['source-layer'] == 'place';
+    num zoom(Object? value, num otherwise) => value is num ? value : otherwise;
+    final labels = layers.where(isLabel).toList();
+    return [
+      for (final layer in layers)
+        if (isLabel(layer))
+          {...layer, 'minzoom': max(zoom(layer['minzoom'], 0), last + 1)}
+        else
+          layer,
+      for (final layer in [
+        ...labels.reversed.where(isPlace),
+        ...labels.where((layer) => !isPlace(layer)),
+      ])
+        {...layer, 'maxzoom': min(zoom(layer['maxzoom'], last), last)},
+    ];
   }
 
   /// The tiles of the vector [source] of the style called [name], at the

@@ -16,8 +16,9 @@ class DestinationLookup {
   DestinationLookup(this._provider, this._cache, {DateTime Function()? now})
     : _now = now ?? DateTime.now;
 
-  /// Kind of the values in the cache.
-  static const String cacheKind = 'destinationSearch';
+  /// Kind of the values in the cache. Not "destinationSearch", as it was
+  /// while a town and its province were one place: those answers are wrong.
+  static const String cacheKind = 'destinationPlaces';
 
   /// After this time a text is searched again.
   static const Duration lifetime = Duration(days: 30);
@@ -67,8 +68,8 @@ class DestinationLookup {
       cacheKind,
       key,
       [
-        for (final PlaceSuggestion(:place, :category) in found)
-          {'place': place.toJson(), 'category': ?category},
+        for (final PlaceSuggestion(:place, :category, :area) in found)
+          {'place': place.toJson(), 'category': ?category, 'area': ?area?.name},
       ],
       fetchedAt: now,
       expiresAt: now.add(lifetime),
@@ -89,6 +90,7 @@ class DestinationLookup {
                 {'category': final String category} => category,
                 _ => null,
               },
+              area: WideArea.values.asNameMap()[item['area']],
             ),
             _ => throw const FormatException('Not a place'),
           },

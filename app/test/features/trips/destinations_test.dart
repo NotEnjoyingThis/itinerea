@@ -914,6 +914,74 @@ void main() {
     }
   });
 
+  group('a town and its province with the same name', () {
+    /// The lines under the names of the places found, in order.
+    List<String?> under(WidgetTester tester) => [
+      for (
+        var i = 0;
+        find.byKey(Key('placeSuggestion-$i')).evaluate().isNotEmpty;
+        i++
+      )
+        (tester.widget<ListTile>(find.byKey(Key('placeSuggestion-$i'))).subtitle
+                as Text?)
+            ?.data,
+    ];
+
+    testWidgets('the town is first, the province says what it is', (
+      tester,
+    ) async {
+      transport.handler = osmServices(destinations: nominatimAreas['Lucca']);
+      await openNewTrip(tester);
+      await search(tester, 'Lucca');
+
+      expect(under(tester), [
+        'Toscana, Italia',
+        'Province or county\nToscana, Italia',
+        startsWith('Indre-et-Loire, '),
+      ]);
+      await tapKey(tester, 'placeSuggestion-0');
+      await create(tester);
+
+      expect((await saved()).single.toJson(), {
+        'name': 'Lucca',
+        'coordinates': {'lat': 43.8428381, 'lon': 10.502876},
+        'address': 'Toscana, Italia',
+        'osmId': 'R42659',
+        'extentKm': 13,
+      });
+    });
+
+    testWidgets('each kind of wide area has its word, never saved', (
+      tester,
+    ) async {
+      final [_, island] = nominatimAreas['Sardegna']!;
+      transport.handler = osmServices(
+        destinations: [
+          nominatimAreas['Siena']!.first,
+          nominatimAreas['Toscana']!.single,
+          island,
+          nominatimFrancia,
+        ],
+      );
+      await openPage(tester, const [], locale: const Locale('it'));
+      await search(tester, 'zone');
+
+      expect(under(tester), [
+        'Provincia o contea\nToscana, Italia',
+        'Regione o stato\nItalia',
+        'Isola\nItalia',
+        'Nazione',
+      ]);
+      await tapKey(tester, 'placeSuggestion-3');
+      expect((await saved()).single.toJson().keys, [
+        'name',
+        'coordinates',
+        'extentKm',
+        'osmId',
+      ]);
+    });
+  });
+
   group('a region', () {
     testWidgets('is the area where stops are searched, never a stop', (
       tester,
