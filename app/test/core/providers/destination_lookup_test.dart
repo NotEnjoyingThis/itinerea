@@ -46,6 +46,31 @@ void main() {
     expect(again.single.category, 'boundary:administrative');
   });
 
+  test('what is a wide area is known also after a restart', () async {
+    transport.handler = osmServices(destinations: nominatimAreas['Lucca']);
+
+    for (final _ in ['asked', 'kept']) {
+      final found = await lookup().search('Lucca', language: 'it');
+      expect(found.map((place) => place.area), [null, WideArea.county, null]);
+    }
+    expect(transport.requests, hasLength(1));
+  });
+
+  test(
+    'an answer kept when towns and provinces were one is not used',
+    () async {
+      final wrong = {'name': 'Lucca', 'osmId': 'R42614'};
+      await CacheStore(db).write('destinationSearch', 'it|lucca', [
+        {'place': wrong},
+      ], fetchedAt: clock);
+      transport.handler = osmServices(destinations: nominatimAreas['Lucca']);
+
+      final found = await lookup().search('Lucca', language: 'it');
+
+      expect(found.first.place.osmId, 'R42659');
+    },
+  );
+
   for (final (what, damage) in [
     (
       'written',

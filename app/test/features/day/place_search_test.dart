@@ -320,6 +320,51 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a town is before its province, which says what it is and can '
+        'be chosen, also with the text at 200%', (tester) async {
+      transport.handler = osmServices(
+        search: {'features': photonAreas['Siena']},
+        lookup: const <Object?>[],
+      );
+      final trip = await createTrip();
+      await openTrip(
+        tester,
+        trip.trip,
+        size: const Size(320, 640),
+        textScale: 2,
+      );
+      await tapKey(tester, 'addStop');
+      await type(tester, 'Siena');
+
+      expect(
+        [
+          for (final index in [0, 1])
+            (tester
+                        .widget<ListTile>(
+                          find.byKey(Key('placeSuggestion-$index')),
+                        )
+                        .subtitle!
+                    as Text)
+                .data,
+        ],
+        ['Toscana, Italia', 'Province or county\nToscana, Italia'],
+      );
+      expect(tester.takeException(), isNull);
+      final province = find.byKey(const Key('placeSuggestion-1'));
+      await tester.ensureVisible(province);
+      await tester.pumpAndSettle();
+      await tester.tap(province);
+      await tester.pumpAndSettle();
+
+      // As every other place: what it is stays in the list.
+      expect((await stored(trip.day)).place!.toJson()..remove('details'), {
+        'name': 'Siena',
+        'coordinates': {'lat': 43.1672059, 'lon': 11.467561},
+        'address': 'Toscana, Italia',
+        'osmId': 'R42172',
+      });
+    });
+
     testWidgets('in Italian the sheet speaks Italian and asks local names', (
       tester,
     ) async {

@@ -217,7 +217,7 @@ void main() {
     double textScale = 1,
     Locale locale = const Locale('en'),
     RoutingProvider? service,
-    Future<BaseMap> Function(bool dark)? baseMap,
+    Future<BaseMap> Function(MapLook look)? baseMap,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -257,7 +257,7 @@ void main() {
     WidgetTester tester, {
     List<Coordinates> waypoints = const [],
     Size size = _desktop,
-    Future<BaseMap> Function(bool dark)? baseMap,
+    Future<BaseMap> Function(MapLook look)? baseMap,
   }) async {
     await createTrip();
     await saveRoute(40, waypoints: waypoints);

@@ -5,10 +5,12 @@
 // background: never the network.
 
 import 'dart:async';
-import 'dart:math' show max;
+import 'dart:io' show Directory;
+import 'dart:math' show cos, max, min;
 
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +24,9 @@ import 'package:itinerea/core/models/route.dart' hide Route;
 import 'package:itinerea/core/models/stop.dart';
 import 'package:itinerea/core/models/trip.dart';
 import 'package:itinerea/core/net/http_transport.dart';
+import 'package:itinerea/core/providers/openfreemap_map.dart';
+import 'package:itinerea/core/providers/service_providers.dart';
+import 'package:itinerea/core/settings/app_settings.dart';
 import 'package:itinerea/core/widgets/honesty_label.dart';
 import 'package:itinerea/features/day/day_view.dart';
 import 'package:itinerea/features/day/leg_repository.dart';
@@ -45,6 +50,24 @@ const _desktop = Size(1440, 900);
 const _uffizi = Coordinates(lat: 43.76783, lon: 11.25529);
 const _duomo = Coordinates(lat: 43.77311, lon: 11.25598);
 const _siena = Coordinates(lat: 43.31822, lon: 11.33064);
+
+/// Notes the style asked for, and has none to give.
+class _AskedMap extends OpenFreeMap {
+  _AskedMap()
+    : super(
+        transport: FakeTransport.offline(),
+        styleFolder: Directory('none'),
+        tileFolder: Directory('none'),
+      );
+
+  final asked = <MapLook>[];
+
+  @override
+  Future<Never> style({required bool dark, required String language}) async {
+    asked.add((dark: dark, language: language));
+    throw const ServiceFailure(ServiceFailureKind.noConnection);
+  }
+}
 
 void main() {
   late DataDatabase database;
@@ -120,7 +143,7 @@ void main() {
     bool showMap = false,
     Brightness brightness = Brightness.light,
     double textScale = 1,
-    Future<BaseMap> Function(bool dark)? baseMap,
+    Future<BaseMap> Function(MapLook look)? baseMap,
     List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = size;
@@ -1038,13 +1061,41 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    /// The part of the map its controls leave free, more or less.
-    Rect free(WidgetTester tester) => const EdgeInsets.fromLTRB(
+    /// The part of the map for the destination: beside the details, if any,
+    /// and at least 16 px inside.
+    Rect free(WidgetTester tester) => EdgeInsets.fromLTRB(
+      tester.widget<TripMap>(find.byType(TripMap)).coveredLeft + 16,
       16,
-      60,
-      60,
+      16,
       16,
     ).deflateRect(Offset.zero & tester.getSize(find.byType(TripMap)));
+
+    /// The area [km] around [centre], on the map.
+    Rect areaOf(WidgetTester tester, Coordinates centre, int km) {
+      final up = km / 111.2;
+      final across = up / cos(centre.lat * pi / 180);
+      Offset at(double lat, double lon) =>
+          camera(tester).latLngToScreenOffset(LatLng(lat, lon));
+      return Rect.fromPoints(
+        at(centre.lat + up, centre.lon - across),
+        at(centre.lat - up, centre.lon + across),
+      );
+    }
+
+    /// True if the map shows a whole area, as large as it can be.
+    void expectWhole(WidgetTester tester, Rect area) {
+      final room = free(tester);
+      expect(
+        room.inflate(0.5).expandToInclude(area),
+        room.inflate(0.5),
+        reason: '$area in $room',
+      );
+      expect(
+        min(room.width - area.width, room.height - area.height),
+        closeTo(0, 0.5),
+        reason: '$area in $room',
+      );
+    }
 
     /// True if the map shows a point, at the zoom of a point.
     void expectOn(WidgetTester tester, Coordinates at) {
@@ -1095,23 +1146,141 @@ void main() {
             lon: centre.lon,
           );
           expect(centre.distanceTo(north) / 1000, closeTo(km, km / 100));
-          final view = camera(tester);
-          final at = view.latLngToScreenOffset(LatLng(centre.lat, centre.lon));
-          final up =
-              at.dy -
-              view.latLngToScreenOffset(LatLng(north.lat, north.lon)).dy;
-          final area = Rect.fromCircle(center: at, radius: up);
-          final room = free(tester);
-          expect(room.contains(area.topLeft), isTrue, reason: '$area $room');
-          expect(
-            room.contains(area.bottomRight),
-            isTrue,
-            reason: '$area $room',
-          );
-          expect(area.width, greaterThan(room.shortestSide * 0.6));
+          expectWhole(tester, areaOf(tester, centre, km));
         });
       }
     }
+
+    testWidgets('beside the details of a stop with only a name: the whole area '
+        'too', (tester) async {
+      await createEmptyTrip([toTuscany]);
+      await openTrip(tester);
+      final whole = areaOf(tester, tuscany, 140);
+      expectWhole(tester, whole);
+
+      await tapKey(tester, 'stop-${slots['Lunch']!.value}');
+
+      expect(
+        tester.widget<TripMap>(find.byType(TripMap)).coveredLeft,
+        greaterThan(200),
+      );
+      final beside = areaOf(tester, tuscany, 140);
+      expect(beside.left, greaterThan(whole.left));
+      expectWhole(tester, beside);
+    });
+
+    group('its marker', () {
+      final pin = find.byKey(const Key('mapDestination'));
+
+      /// The name on the marker, with what the screen readers say.
+      void expectMarked(WidgetTester tester, String name, Coordinates at) {
+        final text = find.descendant(of: pin, matching: find.text(name));
+        expect(text, findsOneWidget);
+        expect(find.bySemanticsLabel('Destination: $name'), findsOneWidget);
+        expect(
+          (tester.getCenter(pin) -
+                  tester.getTopLeft(find.byType(TripMap)) -
+                  camera(tester).latLngToScreenOffset(LatLng(at.lat, at.lon)))
+              .distance,
+          lessThan(1),
+        );
+      }
+
+      for (final (what, destination, at) in [
+        ('a point', toDublin, dublin),
+        ('an area', toTuscany, tuscany),
+      ]) {
+        testWidgets('has the name at the centre of $what', (tester) async {
+          await createEmptyTrip([destination]);
+          await openTrip(tester);
+          expectMarked(tester, destination.name, at);
+          await tester.tap(tripView);
+          await tester.pumpAndSettle();
+          expectMarked(tester, destination.name, at);
+        });
+      }
+
+      testWidgets('of several destinations only the first with a position has '
+          'it', (tester) async {
+        await createEmptyTrip([
+          const PlaceSnapshot(name: 'Home of Aiko'),
+          toDublin,
+          toTuscany,
+        ]);
+        await openTrip(tester);
+        expect(pin, findsOneWidget);
+        expectMarked(tester, 'Dublin', dublin);
+
+        await setDestinations(tester, [toTuscany, toDublin]);
+        expect(pin, findsOneWidget);
+        expectMarked(tester, 'Tuscany', tuscany);
+      });
+
+      testWidgets('goes with the first stop with a position, and comes back '
+          'without it', (tester) async {
+        await createEmptyTrip([toDublin]);
+        await openTrip(tester);
+        expect(pin, findsOneWidget, reason: 'the stop has only a name');
+
+        await addStop(tester, day, _siena);
+        expect(pin, findsNothing);
+        await tapKey(tester, 'day-2');
+        expect(pin, findsNothing, reason: 'nor on an empty day');
+        await tapKey(tester, 'day-1');
+        await deleteLastStop(tester);
+        expect(pin, findsOneWidget);
+      });
+
+      testWidgets('is not there without a position', (tester) async {
+        await createEmptyTrip([const PlaceSnapshot(name: 'Home of Aiko')]);
+        await openTrip(tester);
+        expect(pin, findsNothing);
+      });
+
+      testWidgets('lets the taps through: one closes the details of a stop', (
+        tester,
+      ) async {
+        await createEmptyTrip([toDublin]);
+        await openTrip(tester);
+        await tapKey(tester, 'stop-${slots['Lunch']!.value}');
+        double covered() =>
+            tester.widget<TripMap>(find.byType(TripMap)).coveredLeft;
+        expect(covered(), greaterThan(0));
+
+        await tester.tapAt(tester.getCenter(pin));
+        // As long as the map waits for a second tap.
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+        expect(covered(), 0);
+      });
+
+      for (final scale in [1.0, 2.0]) {
+        testWidgets('a long name takes two lines and is cut, on a phone with '
+            'the text at ${(scale * 100).round()}%', (tester) async {
+          const name =
+              'Parco nazionale delle Foreste Casentinesi, Monte Falterona e '
+              'Campigna, tra la Toscana e la Romagna';
+          await createEmptyTrip([
+            const PlaceSnapshot(name: name, coordinates: dublin),
+          ]);
+          await openTrip(tester, size: _phone, showMap: true, textScale: scale);
+
+          expectMarked(tester, name, dublin);
+          final text = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.descendant(of: pin, matching: find.text(name)),
+              matching: find.byType(RichText),
+            ),
+          );
+          expect(text.didExceedMaxLines, isTrue);
+          final panel = tester.getRect(pin);
+          final map = tester.getRect(find.byType(TripMap));
+          expect(map.deflate(16).expandToInclude(panel), map.deflate(16));
+          expect(panel.height, greaterThan(40 * scale));
+          expect(tester.takeException(), isNull);
+        });
+      }
+    });
 
     testWidgets('a window made wider, then narrower, frames the whole area '
         'again', (tester) async {
@@ -1123,7 +1292,7 @@ void main() {
         ),
       ]);
       await openTrip(tester, size: const Size(960, 1009));
-      expect(camera(tester).zoom, closeTo(7.50, 0.01));
+      expect(camera(tester).zoom, closeTo(7.78, 0.01));
 
       await resize(tester, const Size(1920, 1009));
       final wide = camera(tester).zoom;
@@ -1131,7 +1300,7 @@ void main() {
       await tapKey(tester, 'mapFrame');
       expect(camera(tester).zoom, closeTo(wide, 1e-6));
       await resize(tester, const Size(960, 1009));
-      expect(camera(tester).zoom, closeTo(7.50, 0.01));
+      expect(camera(tester).zoom, closeTo(7.78, 0.01));
     });
 
     testWidgets('the first destination with a position counts', (tester) async {
@@ -1365,6 +1534,45 @@ void main() {
       );
       await openTrip(tester);
       expect(onWorld(tester), isTrue);
+    });
+  });
+
+  group('the look of the base map', () {
+    testWidgets('has the theme and the language of the app, also when they '
+        'change', (tester) async {
+      final looks = <MapLook>[];
+      await createTrip();
+      await openTrip(
+        tester,
+        baseMap: (look) async {
+          looks.add(look);
+          return plainBaseMap();
+        },
+      );
+      expect(looks, [(dark: false, language: 'en')]);
+
+      ProviderScope.containerOf(tester.element(find.byType(TripMap)))
+        ..read(localeProvider.notifier).select(const Locale('it'))
+        ..read(themeModeProvider.notifier).select(ThemeMode.dark);
+      await tester.pumpAndSettle();
+      expect(looks.last, (dark: true, language: 'it'));
+    });
+
+    test('is the one asked to the service', () async {
+      final map = _AskedMap();
+      final container = ProviderContainer.test(
+        overrides: [openFreeMapProvider.overrideWith((ref) => map)],
+      );
+      for (final look in [
+        (dark: false, language: 'it'),
+        (dark: true, language: 'en'),
+      ]) {
+        await expectLater(
+          container.read(baseMapProvider(look).future),
+          throwsA(isA<ServiceFailure>()),
+        );
+        expect(map.asked.last, look);
+      }
     });
   });
 

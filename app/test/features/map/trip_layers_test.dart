@@ -199,7 +199,7 @@ void main() {
     WidgetTester tester, {
     Size size = _phone,
     double textScale = 1,
-    Future<BaseMap> Function(bool dark)? baseMap,
+    Future<BaseMap> Function(MapLook look)? baseMap,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;

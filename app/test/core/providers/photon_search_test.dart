@@ -228,6 +228,112 @@ void main() {
       expect(places.single.place.osmId, 'R42');
     });
 
+    List<(String?, WideArea?)> read(List<Object?> features) => [
+      for (final PlaceSuggestion(:place, :area) in parse(features))
+        (place.osmId, area),
+    ];
+
+    test('a town goes before the province of its name, the rest stays', () {
+      // The service gives the province first, then a station and a village in
+      // Burkina Faso.
+      expect(read(photonAreas['Siena']!), [
+        ('R42398', null),
+        ('R42172', WideArea.county),
+        ('N11539665527', null),
+        ('N902956008', null),
+      ]);
+      // Already in order, then a motorway exit.
+      expect(read(photonAreas['Pisa']!), [
+        ('R42527', null),
+        ('R42338', WideArea.county),
+        ('N29380929', null),
+      ]);
+    });
+
+    test('only the town of that province goes before it', () {
+      final [province, town as Map<String, Object?>, station, village] =
+          photonAreas['Siena']!;
+      final properties = town['properties']! as Map<String, Object?>;
+      for (final (what, other) in [
+        ('a station', station),
+        ('a village in another country', village),
+        for (final (what, change) in [
+          ('a town of its name in another country', {'country': 'Mali'}),
+          ('a town of its name in another region', {'state': 'Umbria'}),
+          ('a town of its name in another province', {'county': 'Pisa'}),
+          ('a town of which it does not say the province', {'county': null}),
+          ('another town of the province', {'name': 'Pienza'}),
+          ('a district of its name', {'type': 'district'}),
+        ])
+          (
+            what,
+            {
+              ...town,
+              'properties': {...properties, 'osm_id': 1, ...change},
+            },
+          ),
+      ]) {
+        expect(read([province, other]).first, (
+          'R42172',
+          WideArea.county,
+        ), reason: what);
+      }
+    });
+
+    test('the town goes just before its province, wherever that is', () {
+      final [province, town as Map<String, Object?>, station, village] =
+          photonAreas['Siena']!;
+      expect(read([station, province, village, town]), [
+        ('N11539665527', null),
+        ('R42398', null),
+        ('R42172', WideArea.county),
+        ('N902956008', null),
+      ]);
+
+      // Not before another province, nor before what is not a province.
+      final pisa = photonAreas['Pisa']![1];
+      expect(read([pisa, town]).first, ('R42338', WideArea.county));
+      final other = {
+        ...town,
+        'properties': {
+          ...town['properties']! as Map<String, Object?>,
+          'osm_id': 1,
+          'type': 'other',
+        },
+      };
+      expect(read([other, town]).first, ('R1', null));
+    });
+
+    test('says which places are wide areas', () {
+      expect(read(photonAreas['Toscana']!), [('R41977', WideArea.state)]);
+      expect(read(photonAreas["Isola d'Elba"]!), [
+        ('R3259001', WideArea.island),
+      ]);
+      expect(read(photonAreas['Italia']!), [('R365331', WideArea.country)]);
+      final uffizi = PhotonPlaceSearch.parse(photonUffizi);
+      expect(uffizi, hasLength(3));
+      expect(uffizi.map((found) => found.area), everyElement(isNull));
+    });
+
+    test('a kind missing or unknown is no wide area', () {
+      for (final type in [null, 'other', 'province', '', 3]) {
+        expect(
+          parse([
+            feature({'name': 'Siena', 'type': ?type}),
+          ]).single.area,
+          isNull,
+          reason: '$type',
+        );
+      }
+      const archipelago = {
+        'name': 'Arcipelago Toscano',
+        'type': 'other',
+        'osm_key': 'place',
+        'osm_value': 'archipelago',
+      };
+      expect(parse([feature(archipelago)]).single.area, isNull);
+    });
+
     test('texts from outside are cut to a sensible length', () {
       final places = parse([
         feature({'name': 'a' * 300, 'city': 'b' * 300}),

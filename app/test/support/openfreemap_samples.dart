@@ -77,6 +77,102 @@ final Uint8List ofmPng = base64Decode(
   'AAAASUVORK5CYII=',
 );
 
+/// The name of a place as both styles write it, with [between] the name in
+/// Latin letters and the one in another alphabet.
+List<Object?> _name([String between = '\n']) => [
+  'case',
+  ['has', 'name:nonlatin'],
+  [
+    'concat',
+    ['get', 'name:latin'],
+    between,
+    ['get', 'name:nonlatin'],
+  ],
+  [
+    'coalesce',
+    ['get', 'name_en'],
+    ['get', 'name'],
+  ],
+];
+
+const _roadNumber = [
+  'to-string',
+  ['get', 'ref'],
+];
+
+/// Labels of the light style (Liberty), with their real identifiers, source
+/// layers and texts, in the order it has them: null draws only an icon.
+final List<(String, String, Object?)> _lightLabels = [
+  ('road_one_way_arrow', 'transportation', null),
+  ('waterway_line_label', 'waterway', _name(' ')),
+  ('water_name_point_label', 'water_name', _name()),
+  ('poi_r1', 'poi', _name()),
+  ('poi_transit', 'poi', _name()),
+  ('highway-name-minor', 'transportation_name', _name(' ')),
+  ('highway-name-major', 'transportation_name', _name(' ')),
+  ('highway-shield-non-us', 'transportation_name', _roadNumber),
+  ('airport', 'aerodrome_label', _name()),
+  ('label_other', 'place', _name()),
+  ('label_village', 'place', _name()),
+  ('label_town', 'place', _name()),
+  ('label_state', 'place', _name()),
+  ('label_city', 'place', _name()),
+  ('label_city_capital', 'place', _name()),
+  ('label_country_3', 'place', _name()),
+  ('label_country_2', 'place', _name()),
+  ('label_country_1', 'place', _name()),
+];
+
+/// The same of the dark style, where a border comes between the labels.
+final List<(String, String, Object?)> _darkLabels = [
+  ('water_name', 'water_name', _name()),
+  ('road_oneway', 'transportation', null),
+  ('highway_name_other', 'transportation_name', _name(' ')),
+  ('highway_name_motorway', 'transportation_name', _roadNumber),
+  ('boundary_state', 'boundary', null),
+  ('place_other', 'place', _name()),
+  ('place_suburb', 'place', _name()),
+  ('place_village', 'place', _name()),
+  ('place_town', 'place', _name()),
+  ('place_city', 'place', _name()),
+  ('place_city_large', 'place', _name()),
+  ('place_state', 'place', _name()),
+  ('place_country_other', 'place', _name()),
+  ('place_country_minor', 'place', _name()),
+  ('place_country_major', 'place', _name()),
+];
+
+/// The first and the last zoom of the labels, where the styles give one.
+const Map<String, (num?, num?)> _zooms = {
+  'road_one_way_arrow': (16, null),
+  'waterway_line_label': (10, null),
+  'poi_r1': (15, null),
+  'highway-name-minor': (15, null),
+  'highway-name-major': (12.2, null),
+  'highway-shield-non-us': (8, null),
+  'airport': (10, null),
+  'label_other': (8, null),
+  'label_village': (9, null),
+  'label_town': (6, null),
+  'label_state': (5, 8),
+  'label_city': (3, null),
+  'label_city_capital': (3, null),
+  'label_country_3': (2, 9),
+  'label_country_2': (null, 9),
+  'label_country_1': (null, 9),
+  'road_oneway': (15, null),
+  'place_other': (null, 14),
+  'place_suburb': (null, 15),
+  'place_village': (null, 14),
+  'place_town': (null, 15),
+  'place_city': (null, 14),
+  'place_city_large': (null, 12),
+  'place_state': (null, 12),
+  'place_country_other': (null, 8),
+  'place_country_minor': (null, 8),
+  'place_country_major': (null, 6),
+};
+
 /// A style of OpenFreeMap: a vector source, the relief as a raster source,
 /// icons and glyphs.
 Map<String, Object?> ofmStyle({required bool dark}) => {
@@ -116,16 +212,34 @@ Map<String, Object?> ofmStyle({required bool dark}) => {
       'source-layer': 'water',
       'paint': {'fill-color': dark ? '#1b1b1d' : '#9ec3e6'},
     },
-    {
-      'id': 'place',
-      'type': 'symbol',
-      'source': 'openmaptiles',
-      'source-layer': 'place',
-      'layout': {
-        'text-field': '{name}',
-        'text-font': ['Noto Sans Regular'],
-      },
-    },
+    for (final (id, layer, text) in dark ? _darkLabels : _lightLabels)
+      if (layer == 'boundary')
+        {
+          'id': id,
+          'type': 'line',
+          'source': 'openmaptiles',
+          'source-layer': layer,
+          'paint': {'line-color': '#363636'},
+        }
+      else
+        {
+          'id': id,
+          'type': 'symbol',
+          'source': 'openmaptiles',
+          'source-layer': layer,
+          'minzoom': ?_zooms[id]?.$1,
+          'maxzoom': ?_zooms[id]?.$2,
+          'layout': {
+            if (text == null)
+              'icon-image': 'oneway'
+            else ...{
+              'text-field': text,
+              'text-font': ['Noto Sans Regular'],
+            },
+          },
+          // Without a colour the package leaves the layer out.
+          'paint': {'text-color': dark ? '#cccccc' : '#333333'},
+        },
   ],
 };
 

@@ -18,8 +18,13 @@ import 'package:itinerea/core/providers/openfreemap_map.dart';
 import 'package:itinerea/features/map/trip_map.dart' show isCancelledMapLoad;
 import 'package:latlong2/latlong.dart';
 import 'package:vector_map_tiles/vector_map_tiles.dart';
+// The package does not export what a layer writes on the map.
+// ignore: implementation_imports
+import 'package:vector_tile_renderer/src/themes/expression/expression.dart';
+// ignore: implementation_imports
+import 'package:vector_tile_renderer/src/themes/theme_layers.dart';
 import 'package:vector_tile_renderer/vector_tile_renderer.dart'
-    show ThemeLayerType;
+    show Logger, ThemeLayerType, TileFeatureType;
 
 import '../../support/fake_transport.dart';
 import '../../support/openfreemap_samples.dart';
@@ -60,7 +65,7 @@ void main() {
   group('style', () {
     test('first open: style, TileJSON and icons, all through the transport '
         'of the app (its User-Agent); no glyphs', () async {
-      final style = await openMap().style(dark: false);
+      final style = await openMap().style(dark: false, language: 'it');
 
       expect(style.theme.id, 'openfreemap-liberty');
       expect(style.providers.tileProviderBySource.keys, ['openmaptiles']);
@@ -76,7 +81,7 @@ void main() {
     });
 
     test('the relief is left out: no raster layer, no raster source', () async {
-      final style = await openMap().style(dark: false);
+      final style = await openMap().style(dark: false, language: 'it');
 
       expect(
         style.theme.layers.map((layer) => layer.type),
@@ -91,24 +96,232 @@ void main() {
     test('light and dark have ids of their own, and a version that follows '
         'their content', () async {
       final map = openMap();
-      final light = await map.style(dark: false);
-      final dark = await map.style(dark: true);
+      final light = await map.style(dark: false, language: 'it');
+      final dark = await map.style(dark: true, language: 'it');
 
       expect(dark.theme.id, 'openfreemap-dark');
       expect(light.theme.version, isNot(dark.theme.version));
-      expect((await map.style(dark: false)).theme.version, light.theme.version);
+      expect(
+        (await map.style(dark: false, language: 'it')).theme.version,
+        light.theme.version,
+      );
+    });
+
+    /// What the layer called [id] of [style] writes for a place with [tags],
+    /// the same at every zoom.
+    String? written(Style style, String id, Map<String, String> tags) => {
+      for (final layer in style.theme.layers)
+        if (layer.id == id)
+          (layer as DefaultLayer).style.symbolLayout!.text!.text.evaluate(
+            EvaluationContext(
+              () => tags,
+              TileFeatureType.point,
+              const Logger.noop(),
+              zoom: 10,
+              zoomScaleFactor: 1,
+              hasImage: (_) => false,
+            ),
+          ),
+    }.single;
+
+    // The names of the tiles, as OpenFreeMap has them (December 2026).
+    for (final (place, tags, italian, english) in [
+      (
+        'Florence',
+        {
+          'name': 'Firenze',
+          'name_en': 'Florence',
+          'name:en': 'Florence',
+          'name:it': 'Firenze',
+          'name:latin': 'Firenze',
+        },
+        'Firenze',
+        'Florence',
+      ),
+      (
+        'Athens, in another alphabet too',
+        {
+          'name': 'Αθήνα',
+          'name_en': 'Athens',
+          'name:en': 'Athens',
+          'name:it': 'Atene',
+          'name:latin': 'Athens',
+          'name:nonlatin': 'Αθήνα',
+        },
+        'Atene\nΑθήνα',
+        'Athens\nΑθήνα',
+      ),
+      (
+        'a place without an Italian name: the local one',
+        {
+          'name': 'Nord-Ouest',
+          'name_en': 'Northwest',
+          'name:en': 'Northwest',
+          'name:latin': 'Nord-Ouest',
+        },
+        'Nord-Ouest',
+        'Northwest',
+      ),
+      (
+        'the same in another alphabet: the one in Latin letters',
+        {
+          'name': 'Περιφέρεια Κρήτης',
+          'name_en': 'Crete',
+          'name:en': 'Crete',
+          'name:latin': 'Crete',
+          'name:nonlatin': 'Περιφέρεια Κρήτης',
+        },
+        'Crete\nΠεριφέρεια Κρήτης',
+        'Crete\nΠεριφέρεια Κρήτης',
+      ),
+    ]) {
+      test('names in the language of the app: $place', () async {
+        final map = openMap();
+        for (final (dark, layer) in [
+          (false, 'label_city'),
+          (true, 'place_city'),
+        ]) {
+          for (final (language, name) in [('it', italian), ('en', english)]) {
+            expect(
+              written(
+                await map.style(dark: dark, language: language),
+                layer,
+                tags,
+              ),
+              name,
+              reason: '$language, dark: $dark',
+            );
+          }
+        }
+      });
+    }
+
+    test('each language has a version of its own: the images kept with the '
+        'names of another are drawn again', () async {
+      final map = openMap();
+      final italian = await map.style(dark: false, language: 'it');
+      transport.requests.clear();
+      final english = await map.style(dark: false, language: 'en');
+
+      expect(english.theme.id, italian.theme.id);
+      expect(english.theme.version, isNot(italian.theme.version));
+      expect(transport.requests, isEmpty, reason: 'the style is the same');
+    });
+
+    // The package gives the room to the first names it draws.
+    group('the order of the names', () {
+      /// The layers with names drawn at [zoom], in order.
+      Future<Iterable<String>> names(double zoom, {required bool dark}) async =>
+          [
+            for (final layer in (await openMap().style(
+              dark: dark,
+              language: 'it',
+            )).theme.atZoom(zoom).layers)
+              if (!const {
+                'background',
+                'water',
+                'road_one_way_arrow',
+                'road_oneway',
+                'boundary_state',
+              }.contains(layer.id))
+                layer.id,
+          ];
+
+      test('up to zoom 11 the places go first, the main ones before the '
+          'others', () async {
+        expect(await names(8, dark: false), [
+          'label_country_1',
+          'label_country_2',
+          'label_country_3',
+          'label_city_capital',
+          'label_city',
+          'label_state',
+          'label_town',
+          'label_other',
+          'water_name_point_label',
+          'poi_transit',
+          'highway-shield-non-us',
+        ]);
+        expect(await names(11, dark: false), [
+          'label_city_capital',
+          'label_city',
+          'label_town',
+          'label_village',
+          'label_other',
+          'waterway_line_label',
+          'water_name_point_label',
+          'poi_transit',
+          'highway-shield-non-us',
+          'airport',
+        ]);
+        expect(await names(11, dark: true), [
+          'place_state',
+          'place_city_large',
+          'place_city',
+          'place_town',
+          'place_village',
+          'place_suburb',
+          'place_other',
+          'water_name',
+          'highway_name_other',
+          'highway_name_motorway',
+        ]);
+      });
+
+      // There the places would take the room of names of streets.
+      test('from zoom 12 it is that of the style', () async {
+        expect(await names(12, dark: false), [
+          'waterway_line_label',
+          'water_name_point_label',
+          'poi_transit',
+          'highway-shield-non-us',
+          'airport',
+          'label_other',
+          'label_village',
+          'label_town',
+          'label_city',
+          'label_city_capital',
+        ]);
+        expect(await names(16, dark: false), [
+          'waterway_line_label',
+          'water_name_point_label',
+          'poi_r1',
+          'poi_transit',
+          'highway-name-minor',
+          'highway-name-major',
+          'highway-shield-non-us',
+          'airport',
+          'label_other',
+          'label_village',
+          'label_town',
+          'label_city',
+          'label_city_capital',
+        ]);
+        expect(await names(12, dark: true), [
+          'water_name',
+          'highway_name_other',
+          'highway_name_motorway',
+          'place_other',
+          'place_suburb',
+          'place_village',
+          'place_town',
+          'place_city',
+          'place_city_large',
+          'place_state',
+        ]);
+      });
     });
 
     test(
       'the same day the copy kept is used: no request, even offline',
       () async {
-        await openMap().style(dark: false);
+        await openMap().style(dark: false, language: 'it');
         transport
           ..requests.clear()
           ..goOffline();
         now = now.add(const Duration(hours: 23));
 
-        final style = await openMap().style(dark: false);
+        final style = await openMap().style(dark: false, language: 'it');
 
         expect(style.sprites, isNotNull);
         expect(transport.requests, isEmpty);
@@ -116,11 +329,11 @@ void main() {
     );
 
     test('read again from the service the next day', () async {
-      await openMap().style(dark: false);
+      await openMap().style(dark: false, language: 'it');
       transport.requests.clear();
       now = now.add(const Duration(hours: 25));
 
-      await openMap().style(dark: false);
+      await openMap().style(dark: false, language: 'it');
 
       expect(transport.requests, hasLength(4));
     });
@@ -130,30 +343,33 @@ void main() {
         'used offline', () async {
       final right = now;
       now = DateTime.utc(2028, 1, 30);
-      await openMap().style(dark: false);
+      await openMap().style(dark: false, language: 'it');
       transport.requests.clear();
       now = right;
       final handler = transport.handler;
       transport.goOffline();
-      expect((await openMap().style(dark: false)).sprites, isNotNull);
+      expect(
+        (await openMap().style(dark: false, language: 'it')).sprites,
+        isNotNull,
+      );
       transport
         ..requests.clear()
         ..handler = handler;
 
-      await openMap().style(dark: false);
+      await openMap().style(dark: false, language: 'it');
       expect(transport.requests, hasLength(4));
-      await openMap().style(dark: false);
+      await openMap().style(dark: false, language: 'it');
       expect(transport.requests, hasLength(4), reason: 'with the right date');
     });
 
     test('offline days later: the copy kept, and the map knows it is '
         'offline', () async {
-      await openMap().style(dark: false);
+      await openMap().style(dark: false, language: 'it');
       transport.goOffline();
       now = now.add(const Duration(days: 3));
       final map = openMap();
 
-      final style = await map.style(dark: false);
+      final style = await map.style(dark: false, language: 'it');
 
       expect(style.providers.tileProviderBySource, contains('openmaptiles'));
       expect(map.offline.value, isTrue);
@@ -163,7 +379,7 @@ void main() {
       transport.goOffline();
 
       await expectLater(
-        openMap().style(dark: false),
+        openMap().style(dark: false, language: 'it'),
         throwsA(
           isA<ServiceFailure>().having(
             (failure) => failure.kind,
@@ -177,19 +393,19 @@ void main() {
     test(
       'a broken or too large answer is never kept: the copy stays',
       () async {
-        await openMap().style(dark: false);
+        await openMap().style(dark: false, language: 'it');
         now = now.add(const Duration(days: 2));
         // The Wi-Fi of a hotel, before the login.
         transport.handler = (_) => const TransportResponse(200, '<html>');
-        await openMap().style(dark: false);
+        await openMap().style(dark: false, language: 'it');
         transport.handler = (_) => throw const ServiceFailure(
           ServiceFailureKind.badResponse,
           'answer too large',
         );
-        await openMap().style(dark: false);
+        await openMap().style(dark: false, language: 'it');
         transport.goOffline();
 
-        final style = await openMap().style(dark: false);
+        final style = await openMap().style(dark: false, language: 'it');
 
         expect(style.theme.id, 'openfreemap-liberty');
       },
@@ -197,7 +413,7 @@ void main() {
 
     test('a copy cut short, as by a full disk, is not used: read again at '
         'once', () async {
-      await openMap().style(dark: false);
+      await openMap().style(dark: false, language: 'it');
       for (final file in Directory(
         '${folder.path}/style',
       ).listSync().whereType<File>()) {
@@ -206,22 +422,28 @@ void main() {
       }
       transport.requests.clear();
 
-      expect((await openMap().style(dark: false)).sprites, isNotNull);
+      expect(
+        (await openMap().style(dark: false, language: 'it')).sprites,
+        isNotNull,
+      );
       expect(transport.requests, hasLength(4));
     });
 
     test('a full disk: the map opens all the same, and the copy from before '
         'stays for when there is no network', () async {
-      await openMap().style(dark: false);
+      await openMap().style(dark: false, language: 'it');
       // A folder in the place of each file being written.
       for (final file in Directory('${folder.path}/style').listSync()) {
         Directory('${file.path}.new').createSync();
       }
       now = now.add(const Duration(days: 2));
-      expect((await openMap().style(dark: false)).sprites, isNotNull);
+      expect(
+        (await openMap().style(dark: false, language: 'it')).sprites,
+        isNotNull,
+      );
 
       transport.goOffline();
-      final style = await openMap().style(dark: false);
+      final style = await openMap().style(dark: false, language: 'it');
       expect(style.theme.id, 'openfreemap-liberty');
     });
 
@@ -229,7 +451,7 @@ void main() {
       transport.handler = (_) => const TransportResponse(200, '<html>');
 
       await expectLater(
-        openMap().style(dark: false),
+        openMap().style(dark: false, language: 'it'),
         throwsA(isA<ServiceFailure>()),
       );
     });
@@ -242,7 +464,10 @@ void main() {
 
     setUp(() async {
       map = openMap();
-      provider = (await map.style(dark: false)).providers.get('openmaptiles');
+      provider = (await map.style(
+        dark: false,
+        language: 'it',
+      )).providers.get('openmaptiles');
       transport.requests.clear();
     });
 
@@ -448,7 +673,10 @@ void main() {
     setUp(() async {
       map = openMap();
       places = OpenFreeMapPlaces(map);
-      provider = (await map.style(dark: false)).providers.get('openmaptiles');
+      provider = (await map.style(
+        dark: false,
+        language: 'it',
+      )).providers.get('openmaptiles');
       transport.requests.clear();
       tiles = (_) => TransportResponse.bytes(200, ofmPlacesTile([hotel]));
     });
@@ -682,7 +910,9 @@ void main() {
         tileFolder: Directory('${folder.path}/tiles'),
         now: () => now.add(tester.binding.clock.now().difference(start)),
       );
-      final style = await tester.runAsync(() => map.style(dark: false));
+      final style = await tester.runAsync(
+        () => map.style(dark: false, language: 'it'),
+      );
       provider = style!.providers.get('openmaptiles');
       transport.goOffline();
     }
@@ -693,7 +923,7 @@ void main() {
     /// "Offline" with every tile there: only the TileJSON did not come.
     Future<void> loseTheRest(WidgetTester tester) async {
       now = now.add(const Duration(days: 2));
-      await tester.runAsync(() => map.style(dark: false));
+      await tester.runAsync(() => map.style(dark: false, language: 'it'));
       expect(map.offline.value, isTrue);
     }
 
@@ -794,7 +1024,7 @@ void main() {
         ofmFlorenceTile(tilesVersion),
       ]);
       // As when the theme changes: the style and the TileJSON pass too.
-      await tester.runAsync(() => map.style(dark: true));
+      await tester.runAsync(() => map.style(dark: true, language: 'it'));
       final then = await asked(tester, seconds: 585);
 
       expect(first.length + then.length, inInclusiveRange(9, 11));
@@ -1171,7 +1401,7 @@ void main() {
     }) => tester.runAsync(() {
       Future<void> run() async {
         map = openMap();
-        style = await map.style(dark: false);
+        style = await map.style(dark: false, language: 'it');
         provider = style.providers.get('openmaptiles');
         controller = MapController();
         again = Completer<void>();
@@ -1345,7 +1575,7 @@ void main() {
   ) async {
     await tester.runAsync(() async {
       final map = openMap();
-      final style = await map.style(dark: false);
+      final style = await map.style(dark: false, language: 'it');
       var layers = 0;
       // A new layer each time: new caches in memory, the same folder.
       Future<int> showMap() async {
@@ -1442,7 +1672,7 @@ void main() {
 
       // As after a restart: only the files of the package are left (R14).
       final restarted = openMap();
-      await restarted.style(dark: false);
+      await restarted.style(dark: false, language: 'it');
       transport.requests.clear();
       final answer = await OpenFreeMapPlaces(restarted)
           .places(inTile(8704, 5972), language: 'it');

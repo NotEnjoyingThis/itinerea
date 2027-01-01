@@ -1,7 +1,7 @@
 # Itinerea — Avanzamento
 
 > Questo documento dice **a che punto siamo**. Che cosa va costruito e perché sta in [`PRD.md`](PRD.md); le decisioni prese e i punti aperti stanno in [`DECISIONS.md`](DECISIONS.md).
-> Si aggiorna alla fine di ogni milestone e di ogni passo di quella in corso. Ultimo aggiornamento: **30/12/2026**.
+> Si aggiorna alla fine di ogni milestone e di ogni passo di quella in corso. Ultimo aggiornamento: **01/01/2027**.
 
 ## Dove siamo
 
@@ -75,7 +75,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 | PR | Contenuto | Stato |
 |---|---|---|
 | 1 | La mappa: "Offline" che restava con la rete tornata; inquadratura che non seguiva la dimensione della finestra o il telefono ruotato; Tab che non faceva dire "Livelli" e i segnaposti; messaggi dei livelli coperti dal loro menu; clic sulla mappa vuota che chiude il dettaglio (F1.7, F1.5, PRD 5.4) | **Fatta** il 30/12/2026 (PR n. 60) |
-| 2 | Destinazioni e nomi: "Lucca" che dava solo la provincia, nomi in inglese sulla mappa, la destinazione segnata sulla mappa (F1.1, F1.7) | Da fare |
+| 2 | Destinazioni e nomi: "Lucca" che dava solo la provincia, città e provincia scritte uguali cercando una tappa, nomi in inglese sulla mappa, la destinazione segnata sulla mappa (F1.1, F1.2, F1.7) | **Fatta** il 01/01/2027 |
 | 3 | Percorsi senza connessione e orari (F1.5, F1.2) | Da fare |
 | 3b | La mappa scura ricavata da Liberty (F1.7) | Da fare |
 | 4 | Documenti che chiudono M4, con gli esiti delle prove a mano | Da fare |
@@ -114,7 +114,7 @@ Il piano di M6 si scrive quando la milestone inizia. Un passo è già deciso (23
 
 | Passo | Contenuto | Stato |
 |---|---|---|
-| 1 | **Obbligatorio: senza, la beta non esce.** Nuovo servizio per la ricerca delle tappe (F1.2), perché il Photon pubblico non è adatto a un'app distribuita (PRD 16.1, R18). Nello stesso passo, il modo di cambiare o spegnere un servizio senza aggiornare l'app, come chiede Nominatim (R17). Candidati: Transitous; Nominatim con "Cerca"; Photon installato dall'utente | Da fare |
+| 1 | **Obbligatorio: senza, la beta non esce.** Nuovo servizio per la ricerca delle tappe (F1.2), perché il Photon pubblico non è adatto a un'app distribuita (PRD 16.1, R18). Nello stesso passo, il modo di cambiare o spegnere un servizio senza aggiornare l'app, come chiede Nominatim (R17). Candidati: Transitous; Nominatim con "Cerca"; Photon installato dall'utente. Il nuovo servizio va provato anche con questo caso: in un viaggio con destinazione Lucca, cercando "Uffizi" deve uscire il museo di Firenze ([`DECISIONS.md`](DECISIONS.md), 31/12/2026) | Da fare |
 
 È il primo perché le Impostazioni (F1.15) dipendono dal servizio scelto.
 

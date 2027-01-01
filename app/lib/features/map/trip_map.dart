@@ -60,12 +60,16 @@ class BaseMap {
   watchOffline;
 }
 
-/// The base map for the light theme (false) or the dark one (true). Tests
-/// replace it with a plain background: they never reach the network.
-final baseMapProvider = FutureProvider.autoDispose.family<BaseMap, bool>(
-  (ref, dark) async {
+/// How the base map looks: for the light theme or the dark one, with the
+/// names in the language of the app.
+typedef MapLook = ({bool dark, String language});
+
+/// The base map with a look. Tests replace it with a plain background: they
+/// never reach the network.
+final baseMapProvider = FutureProvider.autoDispose.family<BaseMap, MapLook>(
+  (ref, look) async {
     final map = await ref.watch(openFreeMapProvider.future);
-    final style = await map.style(dark: dark);
+    final style = await map.style(dark: look.dark, language: look.language);
     return BaseMap(
       layer: map.layer(style),
       offline: map.offline,
@@ -253,11 +257,17 @@ mixin _AppMap<T extends ConsumerStatefulWidget>
     );
   }
 
-  /// What the base map of the theme, [dark] or not, says about itself:
-  /// offline, or not available and why. It keeps [gap] above it.
+  /// The look of the base map now.
+  MapLook get _look => (
+    dark: Theme.of(context).brightness == Brightness.dark,
+    language: Localizations.localeOf(context).languageCode,
+  );
+
+  /// What the base map with [look] says about itself: offline, or not
+  /// available and why. It keeps [gap] above it.
   Widget _baseNotice(
     AsyncValue<BaseMap> base, {
-    required bool dark,
+    required MapLook look,
     double gap = 0,
   }) => switch (base) {
     AsyncData(:final value) => ValueListenableBuilder(
@@ -278,7 +288,7 @@ mixin _AppMap<T extends ConsumerStatefulWidget>
         offline:
             error is ServiceFailure &&
             error.kind == ServiceFailureKind.noConnection,
-        onRetry: () => ref.invalidate(baseMapProvider(dark)),
+        onRetry: () => ref.invalidate(baseMapProvider(look)),
       ),
     ),
     _ => const SizedBox.shrink(),
@@ -580,7 +590,11 @@ class _TripMapState extends ConsumerState<TripMap>
     if (points.isEmpty) return null;
     return _fitPoints(
       points,
-      padding: _room(),
+      // Around an area there are no markers to keep clear of the controls: it
+      // only stays beside the details, a little inside the map.
+      padding: destination == null
+          ? _room()
+          : EdgeInsets.fromLTRB(_coveredIn(_size.width) + 16, 16, 16, 16),
       // A stop alone keeps the zoom, unless the map is far away.
       singleZoom: destination != null
           ? 12
@@ -977,14 +991,14 @@ class _TripMapState extends ConsumerState<TripMap>
     final content = fresh ?? _last;
     if (content == null) return ColoredBox(color: background);
     _last = content;
-    final (:open, :shown, destination: _) = content;
-    final dark = theme.brightness == Brightness.dark;
-    final base = ref.watch(baseMapProvider(dark));
+    final (:open, :shown, :destination) = content;
+    final look = _look;
+    final base = ref.watch(baseMapProvider(look));
     // The places are in the tiles of the base map: they are read when it
     // comes, also with "Try again".
     ref
       ..watch(poiProvider)
-      ..listen(baseMapProvider(dark), (_, base) {
+      ..listen(baseMapProvider(look), (_, base) {
         if (base.hasValue) _readPlaces();
       });
     if (base.value?.offline case final offline when offline != _offline) {
@@ -1051,6 +1065,8 @@ class _TripMapState extends ConsumerState<TripMap>
                     children: [
                       ?base.value?.layer,
                       PolylineLayer(polylines: _polylines(lines)),
+                      if (destination?.coordinates != null)
+                        _DestinationMarker(destination!),
                       if (_groups.isNotEmpty)
                         _FromZoom(
                           placesZoom.toDouble(),
@@ -1153,7 +1169,7 @@ class _TripMapState extends ConsumerState<TripMap>
                       ),
                       KeyedSubtree(
                         key: _notice,
-                        child: _baseNotice(base, dark: dark, gap: 8),
+                        child: _baseNotice(base, look: look, gap: 8),
                       ),
                       if (base.value case final base? when !_layersOpen)
                         _noticeOnMap(base.offline),
@@ -1198,6 +1214,68 @@ class _FromZoom extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       MapCamera.of(context).zoom < zoom ? const SizedBox.shrink() : child;
+}
+
+/// The marker of the destination of a trip without a stop on the map: its
+/// name at the centre of the area (F1.7). In the colours of the app, unlike
+/// the stops. It does nothing: what is under it gets the taps.
+class _DestinationMarker extends StatelessWidget {
+  const _DestinationMarker(this.destination);
+
+  /// The destination: it has a position.
+  final PlaceSnapshot destination;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return IgnorePointer(
+      child: MarkerLayer(
+        markers: [
+          Marker(
+            point: destination.coordinates!.latLng,
+            // At most what the details leave free on the narrowest map, and
+            // room for two lines of very large text.
+            width: 208,
+            height: 160,
+            child: Center(
+              child: Semantics(
+                container: true,
+                label: AppLocalizations.of(context)
+                    .mapDestinationLabel(destination.name),
+                child: ExcludeSemantics(
+                  child: _Floating(
+                    key: const Key('mapDestination'),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          Icon(
+                            Icons.place_rounded,
+                            size: 20,
+                            color: theme.colorScheme.primary,
+                          ),
+                          Flexible(
+                            child: Text(
+                              destination.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelLarge,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// The markers of the places of the layers, under those of the stops (F1.7).
@@ -1735,8 +1813,8 @@ class _EditRouteMapState extends ConsumerState<EditRouteMap>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-    final base = ref.watch(baseMapProvider(dark));
+    final look = _look;
+    final base = ref.watch(baseMapProvider(look));
     final onRoads = widget.step.route != null;
     return Semantics(
       container: true,
@@ -1804,7 +1882,7 @@ class _EditRouteMapState extends ConsumerState<EditRouteMap>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 8,
                       children: [
-                        _baseNotice(base, dark: dark),
+                        _baseNotice(base, look: look),
                         if (!onRoads && !widget.calculating)
                           const _StraightLegend(),
                       ],

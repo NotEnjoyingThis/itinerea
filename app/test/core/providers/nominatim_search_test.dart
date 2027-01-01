@@ -142,21 +142,124 @@ void main() {
       expect(places.map((found) => found.place.name), ['Sardegna']);
     });
 
+    List<(String, String?, WideArea?)> read(String name) => [
+      for (final PlaceSuggestion(:place, :area) in parse(nominatimAreas[name]!))
+        (place.name, place.osmId, area),
+    ];
+
+    test('a town and its province are two, the town first', () {
+      // The service gives the province first. An address with a postcode is
+      // the same as without: "Loches" is one place.
+      expect(read('Lucca'), [
+        ('Lucca', 'R42659', null),
+        ('Lucca', 'R42614', WideArea.county),
+        ('Loches', 'R169923', null),
+      ]);
+      expect(read('Siena'), [
+        ('Siena', 'R42398', null),
+        ('Siena', 'R42172', WideArea.county),
+      ]);
+      // The village in Michigan stays where it was: it is another Verona.
+      expect(read('Verona'), [
+        ('Verona', 'R44830', null),
+        ('Verona', 'R44107', WideArea.county),
+        ('Beroun', 'R442333', null),
+        ('Verona', 'N153962174', null),
+        ('Véronne', 'R80300', null),
+      ]);
+    });
+
     test('places nobody could tell apart are one, the first', () {
-      // As the service answers "Sardegna": the region, then the island.
+      // A city, a district and an arrondissement; a region and its island.
+      expect(read('Parigi'), [('Parigi', 'R7444', null)]);
+      expect(read('Sardegna'), [('Sardegna', 'R7361997', WideArea.state)]);
+      expect(read('Toscana'), [('Toscana', 'R41977', WideArea.state)]);
+    });
+
+    test('a town goes first also when its address says more', () {
+      final [province as Map<String, Object?>, town as Map<String, Object?>] =
+          nominatimAreas['Siena']!;
       final places = parse([
-        nominatimSardegna,
+        province,
+        // Not a town, though it is in the province and has its name.
         {
-          ...nominatimSardegna,
-          'osm_id': 6847723,
-          'category': 'place',
-          'type': 'island',
-          'lat': '40.0615028',
-          'lon': '9.0975894',
+          ...town,
+          'osm_id': 1,
+          'addresstype': 'railway',
+          'display_name': 'Siena, Viale Mazzini, Siena, Toscana, 53100, Italia',
+        },
+        {
+          ...town,
+          'display_name': 'Siena, Terre di Siena, Siena, Toscana, Italia',
         },
       ]);
 
-      expect(places.single.place.osmId, 'R7361997');
+      expect(places.map((found) => found.place.osmId), [
+        'R42398',
+        'R42172',
+        'R1',
+      ]);
+    });
+
+    test('every kind of town goes before its province', () {
+      final [province as Map<String, Object?>, town as Map<String, Object?>] =
+          nominatimAreas['Siena']!;
+      for (final type in ['city', 'town', 'village']) {
+        expect(
+          parse([
+            province,
+            {...town, 'addresstype': type},
+          ]).map((found) => found.place.osmId),
+          ['R42398', 'R42172'],
+          reason: type,
+        );
+      }
+    });
+
+    test('only the town of the province goes before it', () {
+      final [province as Map<String, Object?>, town as Map<String, Object?>] =
+          nominatimAreas['Siena']!;
+      for (final (name, address) in [
+        // The same name, elsewhere.
+        ('Siena', 'Siena, Yaba, Boucle du Mouhoun, Burkina Faso'),
+        // In the province, with another name.
+        ('Pienza', 'Pienza, Siena, Toscana, 53026, Italia'),
+      ]) {
+        expect(
+          parse([
+            province,
+            {...town, 'name': name, 'display_name': address},
+          ]).map((found) => found.place.osmId),
+          ['R42172', 'R42398'],
+          reason: address,
+        );
+      }
+    });
+
+    test('says which places are wide areas', () {
+      for (final (type, area) in [
+        ('country', WideArea.country),
+        ('state', WideArea.state),
+        ('region', WideArea.state),
+        ('province', WideArea.county),
+        ('state_district', WideArea.county),
+        ('county', WideArea.county),
+        ('island', WideArea.island),
+        ('city', null),
+        ('municipality', null),
+        (null, null),
+        (3, null),
+      ]) {
+        expect(
+          parse([
+            {...nominatimKyoto, 'addresstype': type},
+          ]).single.area,
+          area,
+          reason: '$type',
+        );
+      }
+      // Five villages that somebody calls a region: a point, no borders.
+      expect(parse([nominatimCinqueTerre]).single.area, isNull);
     });
 
     test('same name, other place: both', () {

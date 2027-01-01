@@ -157,13 +157,22 @@ class PlaceResults extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            subtitle: switch (suggestion.place.address) {
-              final String address => Text(
-                address,
-                maxLines: 2,
+            subtitle: switch ([
+              ?switch (suggestion.area) {
+                WideArea.county => l10n.placeAreaCounty,
+                WideArea.state => l10n.placeAreaState,
+                WideArea.island => l10n.placeAreaIsland,
+                WideArea.country => l10n.placeAreaCountry,
+                null => null,
+              },
+              ?suggestion.place.address,
+            ]) {
+              [] => null,
+              final lines => Text(
+                lines.join('\n'),
+                maxLines: lines.length + 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              null => null,
             },
             onTap: () => onPicked(suggestion),
           ),

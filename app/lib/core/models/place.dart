@@ -219,11 +219,26 @@ class PlaceSnapshot {
   };
 }
 
+/// The kinds of place that hold many towns (F1.1, F1.2).
+enum WideArea {
+  /// A province, a county, a prefecture.
+  county,
+
+  /// A region, or a state of a federation.
+  state,
+
+  /// An island.
+  island,
+
+  /// A country.
+  country,
+}
+
 /// A place found by a search: while the user types the name of a stop
 /// (F1.2), or when they search a destination of the trip (F1.1).
 class PlaceSuggestion {
   /// Creates a suggestion.
-  const PlaceSuggestion({required this.place, this.category});
+  const PlaceSuggestion({required this.place, this.category, this.area});
 
   /// The place, with name, position, address and OpenStreetMap identifier.
   final PlaceSnapshot place;
@@ -231,6 +246,10 @@ class PlaceSuggestion {
   /// Kind of place as an OpenStreetMap tag, for example tourism:museum or
   /// amenity:restaurant. Used to choose an icon.
   final String? category;
+
+  /// What a wide area is, to tell the province of Lucca from the town in the
+  /// list; null for any other place. Never saved in a trip.
+  final WideArea? area;
 }
 
 /// Opening hours and contacts of a place, as OpenStreetMap has them

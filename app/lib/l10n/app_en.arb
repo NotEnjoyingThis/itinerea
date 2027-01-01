@@ -830,6 +830,22 @@
   "@placeSearchNoResults": {
     "description": "Shown when the place search finds nothing."
   },
+  "placeAreaCounty": "Province or county",
+  "@placeAreaCounty": {
+    "description": "Under the name of a place found by a search of places, when it is a province, a county or a prefecture: it tells the province of Lucca from the town. The address follows on the next line."
+  },
+  "placeAreaState": "Region or state",
+  "@placeAreaState": {
+    "description": "Under the name of a place found by a search of places, when it is a region or a state of a federation, such as Tuscany or Texas."
+  },
+  "placeAreaIsland": "Island",
+  "@placeAreaIsland": {
+    "description": "Under the name of a place found by a search of places, when it is an island."
+  },
+  "placeAreaCountry": "Country",
+  "@placeAreaCountry": {
+    "description": "Under the name of a place found by a search of places, when it is a country."
+  },
   "placeSearchOffline": "No connection: places cannot be searched.",
   "@placeSearchOffline": {
     "description": "Shown when the place search cannot work because there is no network."
@@ -1772,6 +1788,16 @@
   "mapUnavailable": "Map not available: the service is not answering",
   "@mapUnavailable": {
     "description": "In place of the map, when the map service sent nothing usable. The stops still show on a plain background."
+  },
+  "mapDestinationLabel": "Destination: {name}",
+  "@mapDestinationLabel": {
+    "description": "What screen readers say for the marker with the name of the destination of a trip, on the map of a trip without stops.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Lucca"
+      }
+    }
   },
   "mapUnplaced": "{count, plural, =1{1 stop without a position} other{{count} stops without a position}}",
   "@mapUnplaced": {
