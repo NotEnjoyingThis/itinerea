@@ -76,7 +76,7 @@ Il piano in 9 passi è approvato dall'utente dal 05/12/2026 ([`DECISIONS.md`](DE
 |---|---|---|
 | 1 | La mappa: "Offline" che restava con la rete tornata; inquadratura che non seguiva la dimensione della finestra o il telefono ruotato; Tab che non faceva dire "Livelli" e i segnaposti; messaggi dei livelli coperti dal loro menu; clic sulla mappa vuota che chiude il dettaglio (F1.7, F1.5, PRD 5.4) | **Fatta** il 30/12/2026 (PR n. 60) |
 | 2 | Destinazioni e nomi: "Lucca" che dava solo la provincia, città e provincia scritte uguali cercando una tappa, nomi in inglese sulla mappa, la destinazione segnata sulla mappa (F1.1, F1.2, F1.7) | **Fatta** il 01/01/2027 (PR n. 61) |
-| 3 | Percorsi, orari e telefono: il motivo per cui un percorso aspetta detto anche nel dettaglio della tratta; orari di apertura in parole; menu "Copia" e "Chiama" per il telefono sul PC; il limite di Google Maps nel browser (F1.2, F1.3, F1.5, F1.7, F1.12) | **Fatta** il 02/01/2027 |
+| 3 | Percorsi, orari e telefono: il motivo per cui un percorso aspetta detto anche nel dettaglio della tratta; orari di apertura in parole; menu "Copia" e "Chiama" per il telefono sul PC; il limite di Google Maps nel browser (F1.2, F1.3, F1.5, F1.7, F1.12) | **Fatta** il 02/01/2027 (PR n. 62) |
 | 3a | L'errore raro su Windows mentre l'app si chiude (PRD 9.5, punti aperti di [`DECISIONS.md`](DECISIONS.md)) | Da fare |
 | 3b | La mappa scura ricavata da Liberty (F1.7) | Da fare |
 | 4 | Documenti che chiudono M4, con gli esiti delle prove a mano | Da fare |
