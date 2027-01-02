@@ -987,7 +987,7 @@ void main() {
       await waitForDetails(tester);
       expect(asked(), ['N2']);
       for (final text in [
-        '24/7',
+        'Always open',
         '+39 055 1234',
         'https://hotel.example',
         'From OpenStreetMap, updated on',
@@ -999,9 +999,32 @@ void main() {
 
       await tapKey(tester, 'placeCardClose');
       await open(tester, _hotel);
-      expect(onCard('24/7'), findsOneWidget);
+      expect(onCard('Always open'), findsOneWidget);
       await waitForDetails(tester);
       expect(asked(), ['N2']);
+    });
+
+    testWidgets('writes the hours in words, or as they are if it does not '
+        'understand them', (tester) async {
+      tags['N2'] = {'opening_hours': 'Mo-Su 09:00-19:00; PH off'};
+      tags['W3'] = {'opening_hours': 'sunrise-sunset'};
+      await createTrip();
+      await openMap(tester);
+      await toggleLayers(tester, [PoiLayer.hotels, PoiLayer.attractions]);
+
+      await open(tester, _hotel);
+      await waitForDetails(tester);
+      expect(
+        onCard('Mon–Sun: 9:00 AM–7:00 PM\npublic holidays: closed'),
+        findsOneWidget,
+      );
+
+      await open(tester, _church);
+      await waitForDetails(tester);
+      // The requests go more than a second apart.
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(onCard('sunrise-sunset'), findsOneWidget);
     });
 
     testWidgets('kept with a date in the future says that their date is '
@@ -1023,7 +1046,7 @@ void main() {
       await open(tester, _hotel);
       await waitForDetails(tester);
 
-      expect(onCard('24/7'), findsOneWidget);
+      expect(onCard('Always open'), findsOneWidget);
       expect(
         onCard(
           'From OpenStreetMap, update date unknown: they may have changed',
@@ -1051,7 +1074,7 @@ void main() {
       await open(tester, _hotel);
       await waitForDetails(tester);
 
-      expect(onCard('24/7'), findsOneWidget);
+      expect(onCard('Always open'), findsOneWidget);
       expect(onCard('From OpenStreetMap, updated on'), findsOneWidget);
     });
 
@@ -1158,7 +1181,7 @@ void main() {
 
       transport.handler = service;
       await askAgain(tester);
-      expect(onCard('24/7'), findsOneWidget);
+      expect(onCard('Always open'), findsOneWidget);
       expect(find.byKey(const Key('placeDetailsRetry')), findsNothing);
     });
 
@@ -1178,7 +1201,7 @@ void main() {
       await open(tester, _hotel);
       await waitForDetails(tester);
 
-      expect(onCard('24/7'), findsNothing);
+      expect(onCard('Always open'), findsNothing);
       expect(
         onCard('I could not download hours and contacts.'),
         findsOneWidget,

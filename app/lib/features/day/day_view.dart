@@ -18,7 +18,6 @@ import '../../core/models/place.dart';
 import '../../core/models/stop.dart';
 import '../../core/models/time.dart';
 import '../../core/models/trip.dart';
-import '../../core/net/http_transport.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/time/timezones.dart';
 import '../../core/widgets/messages.dart';
@@ -603,9 +602,7 @@ class DayViewState extends ConsumerState<DayView> {
                     children: [
                       _Fact(
                         icon: Icons.cloud_off_rounded,
-                        text: reason == ServiceFailureKind.busy
-                            ? l10n.dayRoutesBusy
-                            : l10n.dayRoutesNoConnection,
+                        text: routesStoppedText(l10n, reason),
                       ),
                       TextButton(
                         key: const Key('dayRoutesRetry'),

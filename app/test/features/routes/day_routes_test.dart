@@ -734,6 +734,58 @@ void main() {
       expect(routing.calls, hasLength(2));
       expect(routing.calls.last.from.lat, _uffizi.lat);
     });
+
+    test('stopped by ${kind.name}, the legs that wait for a route say why, '
+        'and no other', () async {
+      await createDay([_uffizi, _duomo, _pitti, _bargello]);
+      final [first, _, last] = await storedLegs();
+      for (final (leg, mode, waypoints) in [
+        (first, LegMode.walk, const <Coordinates>[]),
+        // Edited by hand for another means: only the user replaces it.
+        (last, LegMode.bike, const [_pisa]),
+      ]) {
+        await (await legs()).saveRoute(
+          tripId: trip,
+          dayId: day,
+          leg: leg,
+          route: leg.routeOf(
+            const RouteCalculation(
+              geometry: '',
+              durationMin: 40,
+              distanceM: 900,
+            ),
+            mode: mode,
+            provider: 'valhalla-fossgis',
+            now: DateTime.now(),
+            waypoints: waypoints,
+          ),
+        );
+      }
+      await open();
+      Future<List<ServiceFailureKind?>> waiting() async => [
+        for (final leg in await storedLegs())
+          routes().waitsFor(leg, LegMode.walk),
+      ];
+      expect(await waiting(), [null, null, null], reason: 'not stopped');
+
+      routing.fail(ServiceFailure(kind));
+      await pumpEventQueue();
+      expect(await waiting(), [null, kind, null]);
+      // Nothing is calculated for a train, or for a means to be chosen.
+      for (final mode in [LegMode.train, null]) {
+        expect(routes().waitsFor((await storedLegs())[1], mode), isNull);
+      }
+
+      routes().recalculate((await storedLegs()).last, LegMode.walk);
+      await pumpEventQueue();
+      routing.fail(ServiceFailure(kind));
+      await pumpEventQueue();
+      expect(await waiting(), [null, kind, kind], reason: 'asked by the user');
+
+      routes().retry();
+      await pumpEventQueue();
+      expect(await waiting(), [null, null, null]);
+    });
   }
 
   /// What starts the calculation again once it has stopped.
@@ -789,7 +841,10 @@ void main() {
             routing.fail(ServiceFailure(kind));
             await pumpEventQueue();
             expect(state().stoppedBy, kind);
-            expect((await storedLegs()).single.route?.durationMin, 40);
+            final waiting = (await storedLegs()).single;
+            expect(waiting.route?.durationMin, 40);
+            // Shown by the details of the leg: reading it forgets nothing.
+            expect(routes().waitsFor(waiting, LegMode.walk), kind);
             await restart();
           }
           expect(routing.calls, hasLength(3));

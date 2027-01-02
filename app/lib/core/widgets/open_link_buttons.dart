@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,7 +9,8 @@ import '../../l10n/generated/app_localizations.dart';
 import '../net/open_link.dart';
 
 /// Opens the phone app with the number of a place, without calling (F1.12);
-/// with more than one number it asks which.
+/// with more than one number it asks which. On a computer, which often has no
+/// app that calls and does not say so, it offers to copy the number too.
 class OpenPhoneButton extends ConsumerWidget {
   /// Creates the button for [numbers], from [parsePhoneNumbers].
   const OpenPhoneButton(this.numbers, {super.key});
@@ -29,6 +31,30 @@ class OpenPhoneButton extends ConsumerWidget {
     Future<void> open(String number) =>
         _show(context, ref.read(linkOpenerProvider).openPhone(number), number);
     const icon = Icon(Icons.call_outlined);
+    if (const {
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+    }.contains(defaultTargetPlatform)) {
+      return PopupMenuButton<VoidCallback>(
+        key: const Key('openPhone'),
+        tooltip: l10n.phoneMenu,
+        icon: icon,
+        onSelected: (action) => action(),
+        itemBuilder: (_) => [
+          for (final number in numbers) ...[
+            PopupMenuItem(
+              value: () => Clipboard.setData(ClipboardData(text: number)),
+              child: Text(l10n.phoneCopy(number)),
+            ),
+            PopupMenuItem(
+              value: () => open(number),
+              child: Text(l10n.phoneCall(number)),
+            ),
+          ],
+        ],
+      );
+    }
     return numbers.length == 1
         ? IconButton(
             key: const Key('openPhone'),

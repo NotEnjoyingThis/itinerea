@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models/ids.dart';
 import '../../core/models/stop.dart';
 import '../../core/models/time.dart';
+import '../../core/net/http_transport.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/commit_field.dart';
 import '../../core/widgets/honesty_label.dart';
@@ -210,6 +211,7 @@ class LegPanel extends ConsumerWidget {
               leg: leg,
               mode: mode,
               status: routeStatus,
+              waitsFor: ref.read(routes.notifier).waitsFor(leg, mode),
               onRecalculate: () =>
                   ref.read(routes.notifier).recalculate(leg, mode),
               onUseCalculated: () => change((legs) => legs.clearDuration(leg)),
@@ -393,6 +395,7 @@ class _RouteSection extends StatelessWidget {
     required this.leg,
     required this.mode,
     required this.status,
+    required this.waitsFor,
     required this.onRecalculate,
     required this.onUseCalculated,
     required this.onEdit,
@@ -404,6 +407,10 @@ class _RouteSection extends StatelessWidget {
 
   /// Where its calculation stands while the day is open.
   final LegRouteStatus? status;
+
+  /// Why it waits to be calculated, if it does: the day says so at its top,
+  /// which these details cover on a phone.
+  final ServiceFailureKind? waitsFor;
 
   /// Calculates the route again, at once.
   final VoidCallback onRecalculate;
@@ -429,7 +436,11 @@ class _RouteSection extends StatelessWidget {
         (fit == RouteFit.fits || fit == RouteFit.otherPreferences);
     final status = this.status;
     final calculating = status == LegRouteStatus.calculating;
-    final problem = status == null ? null : legRouteProblem(l10n, status, mode);
+    final problem = switch ((status, waitsFor)) {
+      (final status?, _) => legRouteProblem(l10n, status, mode),
+      (null, final reason?) => routesStoppedText(l10n, reason),
+      (null, null) => null,
+    };
     final edited = route != null && route.editedByUser;
     // Only the user replaces a route edited by hand: "Recalculate" gives the
     // proposed one, "Edit route" keeps its waypoints.

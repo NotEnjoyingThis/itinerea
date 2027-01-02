@@ -830,7 +830,7 @@ void main() {
       await tapKey(tester, 'legOpenInNavigator');
 
       expect(appsShown(tester), [
-        'Google Maps: Gets the start, the stops and the destination · Without the app installed, the browser shows only 3 stops between',
+        'Google Maps: Gets the start, the stops and the destination · Without the app installed, the browser may show only 3 stops between',
         'OpenStreetMap: Gets the start and the destination · 4 waypoints are lost',
         'Waze: Gets only the destination · 4 waypoints are lost',
         'Another app: Gets only the destination: you choose the app on Android · 4 waypoints are lost',
@@ -1082,7 +1082,7 @@ void main() {
       await tapKey(tester, 'navigator-googleMaps');
 
       expect(appsShown(tester), [
-        '1. Uffizi → Waypoint 10: Car · 9 stops between · Without the app installed, the browser shows only 3 stops between',
+        '1. Uffizi → Waypoint 10: Car · 9 stops between · Without the app installed, the browser may show only 3 stops between',
         '2. Waypoint 10 → Siena: Car',
       ]);
     }, variant: _onAndroid);
