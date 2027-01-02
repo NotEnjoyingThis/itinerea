@@ -4,6 +4,7 @@
 // (F1.12): the whole app on a database in memory.
 
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,6 +108,10 @@ void main() {
       await tester.pump();
       expect((await saved()).phone, '+39 055 294883');
       await tapKey(tester, 'openPhone');
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        await tester.tap(find.text('Call 05523885'));
+        await tester.pumpAndSettle();
+      }
 
       await tester.enterText(find.byKey(const Key('stopWebsite')), 'uffizi.it');
       await tester.pump();
@@ -138,6 +143,46 @@ void main() {
 
     expect(trip.links.opened, ['tel:05523885']);
   });
+
+  // Windows answers that the link was opened also when no app calls.
+  testWidgets('on a computer a menu copies a number, or calls it', (
+    tester,
+  ) async {
+    final copied = clipboard(tester);
+    final trip = await openStop(tester, phone: '+39 055 294883; 055 23885');
+    await tapKey(tester, 'openPhone');
+    expect(
+      [
+        for (final item in tester.widgetList<PopupMenuItem<VoidCallback>>(
+          find.byType(PopupMenuItem<VoidCallback>),
+        ))
+          (item.child! as Text).data,
+      ],
+      [
+        'Copy +39055294883',
+        'Call +39055294883',
+        'Copy 05523885',
+        'Call 05523885',
+      ],
+    );
+
+    await tester.tap(find.text('Copy +39055294883'));
+    await tester.pumpAndSettle();
+    expect(copied, ['+39055294883']);
+    expect(trip.links.opened, isEmpty);
+
+    await tapKey(tester, 'openPhone');
+    await tester.tap(find.text('Call 05523885'));
+    await tester.pumpAndSettle();
+    expect(trip.links.opened, ['tel:05523885']);
+    expect(copied, hasLength(1));
+
+    trip.links.works = false;
+    await tapKey(tester, 'openPhone');
+    await tester.tap(find.text('Call 05523885'));
+    await tester.pumpAndSettle();
+    expect(find.text('No app opened 05523885'), findsOneWidget);
+  }, variant: TargetPlatformVariant.desktop());
 
   testWidgets('one that does not open can be copied', (tester) async {
     final copied = clipboard(tester);

@@ -559,6 +559,37 @@ void main() {
       expect(transport.requests.map((uri) => uri.path), ['/api/', '/lookup']);
     });
 
+    testWidgets('the hours are also in words, under the field that keeps the '
+        'format of OpenStreetMap', (tester) async {
+      const hours = 'Mo-Su 09:00-19:00; PH off';
+      final trip = await createTrip(
+        at: [const PlaceSnapshot(name: 'Uffizi', openingHours: hours)],
+      );
+      await openTrip(tester, trip.trip);
+      await openDetails(tester, 'Uffizi');
+      String? inWords() => tester
+          .widgetList<Text>(find.byKey(const Key('openingHoursInWords')))
+          .singleOrNull
+          ?.data;
+
+      expect(field(tester, 'stopOpeningHours'), hours);
+      expect(inWords(), 'Mon–Sun: 9:00 AM–7:00 PM\npublic holidays: closed');
+
+      // Not understood, they are in the field and nowhere else.
+      for (final (text, words) in [
+        ('24/7', 'Always open'),
+        ('sunrise-sunset', null),
+        ('', null),
+      ]) {
+        final box = find.byKey(const Key('stopOpeningHours'));
+        await tester.ensureVisible(box);
+        await tester.enterText(box, text);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(inWords(), words, reason: text);
+      }
+    });
+
     testWidgets('a place without them leaves the fields empty and editable', (
       tester,
     ) async {

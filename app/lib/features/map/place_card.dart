@@ -13,6 +13,7 @@ import '../../core/widgets/open_link_buttons.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../day/add_stop_sheet.dart' show placeIcon;
 import '../day/place_details_actions.dart';
+import '../day/schedule_text.dart';
 
 /// The name of [place] or, when it has none, what it is.
 String placeName(AppLocalizations l10n, MapPlace place) =>
@@ -308,7 +309,12 @@ class _PlaceCardState extends ConsumerState<PlaceCard> {
           ),
       ],
       if (known?.openingHours case final hours?)
-        (Icons.schedule_rounded, l10n.placeOpeningHours, hours, null),
+        (
+          Icons.schedule_rounded,
+          l10n.placeOpeningHours,
+          openingHoursText(context, hours) ?? hours,
+          null,
+        ),
       if (known?.phone case final phone?)
         (
           Icons.phone_outlined,

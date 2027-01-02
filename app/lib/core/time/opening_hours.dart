@@ -15,21 +15,22 @@ const int _day = 24 * 60;
 /// ranges and lists; months and dates (`Apr-Oct`, `Dec 25`, `Dec 24-26`),
 /// optionally followed by `:`; one or more times, also past midnight; `off`
 /// and `closed`. Rules are separated by `;`, and a later rule replaces the
-/// earlier ones on the days it names. Public and school holidays (`PH`,
-/// `SH`) are ignored: the app does not know them, so they never give a
-/// warning.
+/// earlier ones on the days it names. The [rules] keep public and school
+/// holidays (`PH`, `SH`), but [openOn] ignores them: the app does not know
+/// when they are, so they never give a warning.
 ///
 /// Anything else makes [parse] return null: the text is then shown as it
 /// is, "not verified", and gives no warning (PRD F1.3). Better no warning
 /// than a wrong one.
 class OpeningHours {
-  const OpeningHours._(this._rules);
+  const OpeningHours._(this.rules);
 
-  final List<_Rule> _rules;
+  /// The rules, in the order they are written.
+  final List<OpeningRule> rules;
 
   /// Reads [text]; null if it is outside what the app understands.
   static OpeningHours? parse(String text) {
-    final rules = <_Rule>[];
+    final rules = <OpeningRule>[];
     try {
       for (final part in text.split(';')) {
         final source = part.trim();
@@ -39,8 +40,49 @@ class OpeningHours {
       return null;
     }
     // Nothing left once the holidays are set aside: nothing is known.
-    if (rules.every((rule) => rule.weekdays?.isEmpty ?? false)) return null;
+    if (rules.every(
+      (rule) => rule.weekdays?.every((range) => range.from > 7) ?? false,
+    )) {
+      return null;
+    }
     return OpeningHours._(rules);
+  }
+
+  /// True if the [rules], read one after the other, say when the place is
+  /// open. A later rule replaces the earlier ones on the days it names, and
+  /// that is clear only as an exception: "Mo-Fr 09:00-18:00; We off". In
+  /// "Mo-Fr 09:00-13:00; Mo-Fr 15:00-19:00" the place seems open twice a day
+  /// but is open only in the afternoon, and in "Su off; Mo-Su 10:00-18:00"
+  /// it seems closed on Sunday but never is.
+  bool get readsRuleByRule {
+    // The rules that hold on some day, with the dates and the days they name
+    // that do.
+    final holding = <Object>{};
+    for (
+      var date = DateTime.utc(2024);
+      date.year == 2024;
+      date = date.add(const Duration(days: 1))
+    ) {
+      final at = date.month * 100 + date.day;
+      for (var day = 1; day <= OpeningRule.schoolHolidays; day++) {
+        final named = [
+          for (final rule in rules)
+            if (rule._names(at, day)) rule,
+        ];
+        if (named.isEmpty) continue;
+        final held = named.removeLast();
+        if (named.any((rule) => rule._seemsAddedTo(held))) return false;
+        holding
+          ..add(held)
+          ..addAll([...?held.dates].where((range) => range.contains(at)))
+          ..addAll(
+            [...?held.weekdays].where((range) => OpeningRule._has(range, day)),
+          );
+      }
+    }
+    return rules.every(
+      (rule) => holding.containsAll([rule, ...?rule.dates, ...?rule.weekdays]),
+    );
   }
 
   /// When the place is open on [date], by start: the times of that day, and
@@ -55,7 +97,7 @@ class OpeningHours {
   // The last rule that names the day decides it.
   List<OpenSpan> _spansOf(LocalDate date) {
     var spans = const <OpenSpan>[];
-    for (final rule in _rules) {
+    for (final rule in rules) {
       if (rule.appliesTo(date)) spans = rule.spans;
     }
     return spans;
@@ -63,37 +105,62 @@ class OpeningHours {
 }
 
 /// One rule of the text, between two `;`.
-class _Rule {
-  const _Rule({required this.spans, this.dates, this.weekdays});
+class OpeningRule {
+  /// Creates a rule.
+  const OpeningRule({required this.spans, this.dates, this.weekdays});
 
-  /// Dates it applies to; null for any date.
-  final List<_DateRange>? dates;
+  /// The public holidays (`PH`), among the [weekdays].
+  static const publicHolidays = 8;
 
-  /// Days of the week it applies to, from 1 (Monday); null for any day,
-  /// empty for a rule about holidays only, which applies to no day.
-  final Set<int>? weekdays;
+  /// The school holidays (`SH`), among the [weekdays].
+  static const schoolHolidays = 9;
+
+  /// Dates it applies to, each written as month * 100 + day; null for any
+  /// date. Whole months go from 1 to 31.
+  final List<OpeningRange>? dates;
+
+  /// Days of the week it applies to, from 1 (Monday), and the holidays it
+  /// names, [publicHolidays] and [schoolHolidays]; null for any day.
+  final List<OpeningRange>? weekdays;
 
   /// When the place is open; empty when it is closed. A span may end after
   /// midnight, up to 48:00.
   final List<OpenSpan> spans;
 
+  /// True if it names [date], as a date or as a day of the week.
   bool appliesTo(LocalDate date) =>
+      _names(date.month * 100 + date.day, date.weekday);
+
+  bool _names(int date, int day) =>
       (dates?.any((range) => range.contains(date)) ?? true) &&
-      (weekdays?.contains(date.weekday) ?? true);
+      (weekdays?.any((range) => _has(range, day)) ?? true);
+
+  // No range has the holidays inside, not even "Su-Th".
+  static bool _has(OpeningRange range, int day) =>
+      range.from == day || day <= DateTime.sunday && range.contains(day);
+
+  /// True if both are open, and never at the same time.
+  bool _seemsAddedTo(OpeningRule other) =>
+      spans.isNotEmpty &&
+      other.spans.isNotEmpty &&
+      !spans.any((a) => other.spans.any((b) => a.from < b.to && b.from < a.to));
 }
 
-/// Dates from [from] to [to], both included, written as month * 100 + day.
-/// A range that wraps the end of the year has [from] after [to].
-class _DateRange {
-  const _DateRange(this.from, this.to);
+/// Days from [from] to [to], both included, as they are written. A range
+/// that wraps the end of the week or of the year has [from] after [to].
+class OpeningRange {
+  /// Creates a range.
+  const OpeningRange(this.from, this.to);
 
+  /// The first day.
   final int from;
+
+  /// The last day.
   final int to;
 
-  bool contains(LocalDate date) {
-    final key = date.month * 100 + date.day;
-    return from <= to ? key >= from && key <= to : key >= from || key <= to;
-  }
+  /// True if [day] is in it.
+  bool contains(int day) =>
+      from <= to ? day >= from && day <= to : day >= from || day <= to;
 }
 
 /// Reads one rule. Throws a [FormatException] for anything it does not know.
@@ -127,8 +194,8 @@ class _RuleReader {
   static final _weekday = RegExp(r'(Mo|Tu|We|Th|Fr|Sa|Su|PH|SH)\b');
   static final _clock = RegExp(r'(\d{1,2}):([0-5]\d)');
 
-  _Rule read() {
-    if (_text == '24/7') return const _Rule(spans: [(from: 0, to: _day)]);
+  OpeningRule read() {
+    if (_text == '24/7') return const OpeningRule(spans: [(from: 0, to: _day)]);
     final dates = _readDates();
     if (dates != null) _literal(':');
     final weekdays = _readWeekdays();
@@ -138,14 +205,14 @@ class _RuleReader {
       throw FormatException('Unknown opening hours', _text, _at);
     }
     // Days named without times are open all day.
-    return _Rule(
+    return OpeningRule(
       dates: dates,
       weekdays: weekdays,
       spans: spans ?? const [(from: 0, to: _day)],
     );
   }
 
-  List<_DateRange>? _readDates() {
+  List<OpeningRange>? _readDates() {
     final first = _readDateRange();
     if (first == null) return null;
     final ranges = [first];
@@ -156,14 +223,14 @@ class _RuleReader {
   }
 
   // Jan · Jan-Mar · Dec 25 · Dec 24-26 · Dec 25-Jan 6
-  _DateRange? _readDateRange() {
+  OpeningRange? _readDateRange() {
     final startMonth = _readMonth();
     if (startMonth == null) return null;
     final startDay = _readDayNumber();
     if (!_literal('-')) {
       return startDay == null
-          ? _DateRange(startMonth * 100 + 1, startMonth * 100 + 31)
-          : _DateRange(
+          ? OpeningRange(startMonth * 100 + 1, startMonth * 100 + 31)
+          : OpeningRange(
               startMonth * 100 + startDay,
               startMonth * 100 + startDay,
             );
@@ -172,30 +239,27 @@ class _RuleReader {
     final endDay = _readDayNumber();
     if (startDay == null) {
       if (endMonth == null || endDay != null) _fail();
-      return _DateRange(startMonth * 100 + 1, endMonth * 100 + 31);
+      return OpeningRange(startMonth * 100 + 1, endMonth * 100 + 31);
     }
-    return _DateRange(
+    return OpeningRange(
       startMonth * 100 + startDay,
       (endMonth ?? startMonth) * 100 + (endDay ?? _fail()),
     );
   }
 
-  Set<int>? _readWeekdays() {
+  List<OpeningRange>? _readWeekdays() {
     final firstDay = _readWeekday();
     if (firstDay == null) return null;
     var day = firstDay;
-    final days = <int>{};
+    final days = <OpeningRange>[];
     while (true) {
       if (_literal('-')) {
         final last = _readWeekday() ?? _fail();
         // Holidays have no range.
         if (day > 7 || last > 7) _fail();
-        for (var each = day; ; each = each % 7 + 1) {
-          days.add(each);
-          if (each == last) break;
-        }
-      } else if (day <= 7) {
-        days.add(day);
+        days.add(OpeningRange(day, last));
+      } else {
+        days.add(OpeningRange(day, day));
       }
       if (!_literal(',')) return days;
       day = _readWeekday() ?? _fail();
@@ -247,13 +311,13 @@ class _RuleReader {
     return day >= 1 && day <= 31 ? day : _fail();
   }
 
-  /// 1 to 7 for Monday to Sunday, 8 and 9 for public and school holidays.
+  /// 1 to 7 for Monday to Sunday, or one of the holidays.
   int? _readWeekday() {
     final match = _match(_weekday);
     if (match == null) return null;
     return switch (match[1]!) {
-      'PH' => 8,
-      'SH' => 9,
+      'PH' => OpeningRule.publicHolidays,
+      'SH' => OpeningRule.schoolHolidays,
       final day => _weekdays.indexOf(day) + 1,
     };
   }

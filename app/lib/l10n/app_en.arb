@@ -874,6 +874,84 @@
   "@placeOpeningHoursHelp": {
     "description": "Help under the opening hours: they are written in the format of OpenStreetMap. Keep the example as it is: the day names of that format are always in English."
   },
+  "openingAlways": "Always open",
+  "@openingAlways": {
+    "description": "Opening hours of a place that never closes."
+  },
+  "openingRuleHours": "{days}: {hours}",
+  "@openingRuleHours": {
+    "description": "A line of the opening hours of a place: when it is open on some days. The days can also be dates or holidays; more than one time is separated by commas.",
+    "placeholders": {
+      "days": {
+        "type": "String",
+        "example": "Mon–Fri"
+      },
+      "hours": {
+        "type": "String",
+        "example": "9:00 AM–7:00 PM"
+      }
+    }
+  },
+  "openingRuleAllDay": "{days}: all day",
+  "@openingRuleAllDay": {
+    "description": "A line of the opening hours of a place: open all day and night on some days. The days can also be dates or holidays.",
+    "placeholders": {
+      "days": {
+        "type": "String",
+        "example": "Sat–Sun"
+      }
+    }
+  },
+  "openingRuleClosed": "{days}: closed",
+  "@openingRuleClosed": {
+    "description": "A line of the opening hours of a place: closed on some days. The days can also be dates or holidays.",
+    "placeholders": {
+      "days": {
+        "type": "String",
+        "example": "public holidays"
+      }
+    }
+  },
+  "openingRange": "{from}–{to}",
+  "@openingRange": {
+    "description": "In the opening hours of a place: days of the week, months or dates from the first to the last.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Mon"
+      },
+      "to": {
+        "type": "String",
+        "example": "Fri"
+      }
+    }
+  },
+  "openingDaysInDates": "{days} ({dates})",
+  "@openingDaysInDates": {
+    "description": "In the opening hours of a place: days of the week, only in some months or dates.",
+    "placeholders": {
+      "days": {
+        "type": "String",
+        "example": "Tue–Sun"
+      },
+      "dates": {
+        "type": "String",
+        "example": "April–October"
+      }
+    }
+  },
+  "openingEveryDay": "every day",
+  "@openingEveryDay": {
+    "description": "In the opening hours of a place, before the times: they are the same every day."
+  },
+  "openingPublicHolidays": "public holidays",
+  "@openingPublicHolidays": {
+    "description": "In the opening hours of a place, before the times or 'closed', also after days of the week: Sun, public holidays."
+  },
+  "openingSchoolHolidays": "school holidays",
+  "@openingSchoolHolidays": {
+    "description": "In the opening hours of a place, before the times or 'closed', also after days of the week: Sun, school holidays."
+  },
   "placePhone": "Phone",
   "@placePhone": {
     "description": "Label of the phone number of the place of a stop."
@@ -1196,7 +1274,7 @@
   },
   "stopTimes": "{start}–{end}",
   "@stopTimes": {
-    "description": "When a stop starts and ends.",
+    "description": "When a stop starts and ends, or when a place opens and closes.",
     "placeholders": {
       "start": {
         "type": "String",
@@ -1727,11 +1805,11 @@
   },
   "dayRoutesNoConnection": "Routes not calculated: no connection.",
   "@dayRoutesNoConnection": {
-    "description": "Note of a day whose routes could not be calculated without a connection; a Retry button follows."
+    "description": "Note of a day whose routes could not be calculated without a connection, also in the details of a leg that waits for its route; a Retry button follows."
   },
   "dayRoutesBusy": "Routes not calculated: the service is busy. Try again shortly.",
   "@dayRoutesBusy": {
-    "description": "Note of a day whose routes could not be calculated because the routing service asks to slow down; a Retry button follows."
+    "description": "Note of a day whose routes could not be calculated because the routing service asks to slow down, also in the details of a leg that waits for its route; a Retry button follows."
   },
   "dayRoutesLegend": "≈ estimate by {service}, without traffic",
   "@dayRoutesLegend": {
@@ -2422,7 +2500,7 @@
   "@navigatorOnlyByCar": {
     "description": "Why a navigation app cannot be chosen on foot, by bicycle or by public transport."
   },
-  "navigatorBrowserLimit": "Without the app installed, the browser shows only 3 stops between",
+  "navigatorBrowserLimit": "Without the app installed, the browser may show only 3 stops between",
   "@navigatorBrowserLimit": {
     "description": "Under Google Maps on Android, for a route with more than 3 stops between the start and the destination."
   },
@@ -2542,6 +2620,30 @@
   "phoneChoose": "Open a number in the phone app",
   "@phoneChoose": {
     "description": "Button beside the phone of a place with more than one number: shows them."
+  },
+  "phoneMenu": "Copy or call the number",
+  "@phoneMenu": {
+    "description": "Button beside the phone of a place, on a computer: a menu with 'Copy' and 'Call' for each number."
+  },
+  "phoneCopy": "Copy {number}",
+  "@phoneCopy": {
+    "description": "Menu beside the phone of a place, on a computer: copies the number.",
+    "placeholders": {
+      "number": {
+        "type": "String",
+        "example": "+39055294883"
+      }
+    }
+  },
+  "phoneCall": "Call {number}",
+  "@phoneCall": {
+    "description": "Menu beside the phone of a place, on a computer: gives the number to the app that calls, if there is one.",
+    "placeholders": {
+      "number": {
+        "type": "String",
+        "example": "+39055294883"
+      }
+    }
   },
   "linkOpen": "Open {address}",
   "@linkOpen": {

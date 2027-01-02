@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart' hide Route;
 
 import '../../core/models/route.dart';
 import '../../core/models/stop.dart';
+import '../../core/net/http_transport.dart';
 import '../../core/widgets/honesty_label.dart';
 import '../../l10n/generated/app_localizations.dart';
 import '../routes/day_routes.dart';
@@ -70,6 +71,12 @@ String? legRouteProblem(
   LegRouteStatus.noRoute => l10n.legRouteNoRoute(mode.name),
   LegRouteStatus.failed => l10n.legRouteFailed,
 };
+
+/// Why the routes of a day are not calculated, once [reason] stopped them.
+String routesStoppedText(AppLocalizations l10n, ServiceFailureKind reason) =>
+    reason == ServiceFailureKind.busy
+    ? l10n.dayRoutesBusy
+    : l10n.dayRoutesNoConnection;
 
 /// The warnings of a calculated [route] (F1.5): unpaved roads, roads it
 /// uses though its preferences avoid them, a curvy route not found.

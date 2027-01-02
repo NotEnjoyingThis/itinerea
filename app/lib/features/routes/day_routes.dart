@@ -147,6 +147,22 @@ class DayRoutes extends Notifier<DayRoutesState> {
     retry();
   }
 
+  /// Why the route of [leg] travelled by [mode] is not being calculated: the
+  /// reason the calculation stopped for; null for a leg that does not wait.
+  ///
+  /// It only reads: [_wanted] would forget a "Recalculate" that was stopped.
+  ServiceFailureKind? waitsFor(DayLeg leg, LegMode? mode) =>
+      leg.routeRequest(mode) != null && _needsRoute(leg, mode)
+      ? state.stoppedBy
+      : null;
+
+  /// True if the user asked for the route of [leg], or it has neither one
+  /// that fits [mode] nor one edited by hand.
+  bool _needsRoute(DayLeg leg, LegMode? mode) =>
+      _asked.contains(_keyOf(leg)) ||
+      !(leg.route?.editedByUser ?? false) &&
+          leg.routeFit(mode) != RouteFit.fits;
+
   static _AskedLeg _keyOf(DayLeg leg) =>
       (from: leg.from.slotId, to: leg.to.slotId, legId: leg.legId);
 
@@ -233,9 +249,7 @@ class DayRoutes extends Notifier<DayRoutesState> {
       _asked.remove(_keyOf(leg));
       return null;
     }
-    if (_asked.contains(_keyOf(leg))) return request;
-    final edited = leg.route?.editedByUser ?? false;
-    return edited || leg.routeFit(mode) == RouteFit.fits ? null : request;
+    return _needsRoute(leg, mode) ? request : null;
   }
 
   /// Shows [waiting] as being calculated, and nothing else.

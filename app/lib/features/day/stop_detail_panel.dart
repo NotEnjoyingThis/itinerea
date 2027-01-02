@@ -811,6 +811,12 @@ class _PlaceInfoState extends ConsumerState<_PlaceInfo> {
             (stops) => stops.setOpeningHours(stop.stopId, text),
           ),
         ),
+        if (openingHoursText(context, place.openingHours ?? '')
+            case final words?)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 12),
+            child: Text(words, key: const Key('openingHoursInWords')),
+          ),
         differs('hoursDiffer', place.openingHours, own?.openingHours),
         const SizedBox(height: 12),
         _CommitField(

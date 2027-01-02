@@ -289,6 +289,120 @@ void main() {
     expect(find.text('Calculating the route…'), findsNWidgets(2));
   });
 
+  // A bug: only the top of the day said why, and the details of the leg cover
+  // it on a phone.
+  group('without a connection, the details of a leg', () {
+    const why = 'Routes not calculated: no connection.';
+
+    Finder inDetails(String text) =>
+        find.descendant(of: find.byType(LegPanel), matching: find.text(text));
+
+    Future<void> goOffline(WidgetTester tester) async {
+      routing.fail(const ServiceFailure(ServiceFailureKind.noConnection));
+      await settle(tester);
+    }
+
+    testWidgets('say why it waits, until it is calculated', (tester) async {
+      final [a, b, c] = await createDay([_uffizi, _duomo, _pitti]);
+      await openDay(tester);
+      routing.answer(12);
+      await settle(tester);
+      await goOffline(tester);
+
+      await tapKey(tester, legKey(a, b));
+      expect(inDetails('Calculated duration: 12 min'), findsOneWidget);
+      expect(inDetails(why), findsNothing, reason: 'it has its route');
+      await tapKey(tester, 'closeLegDetail');
+
+      await tapKey(tester, legKey(b, c));
+      expect(inDetails(why).hitTestable(), findsOneWidget);
+      await tester.tap(find.byKey(const Key('legRouteRetry')));
+      await tester.pump();
+      expect(inDetails(why), findsNothing);
+      expect(inDetails('Calculating the route…'), findsOneWidget);
+      await goOffline(tester);
+      expect(inDetails(why), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('legRouteRetry')));
+      await tester.pump();
+      routing.answer(15);
+      await settle(tester);
+      expect(inDetails(why), findsNothing);
+      expect(inDetails('Calculated duration: 15 min'), findsOneWidget);
+    });
+
+    testWidgets('say why a route edited by hand is not calculated again, and '
+        'it is when the app comes back with one', (tester) async {
+      final [a, b] = await createDay([_uffizi, _duomo]);
+      final leg = (await storedLegs()).single;
+      await (await legs()).saveEditedRoute(
+        tripId: trip,
+        dayId: day,
+        leg: leg,
+        profile: null,
+        route: leg.routeOf(
+          const RouteCalculation(geometry: '', durationMin: 40, distanceM: 900),
+          mode: LegMode.walk,
+          provider: 'valhalla-fossgis',
+          now: DateTime.now(),
+          waypoints: const [_pitti],
+        ),
+      );
+      await openDay(tester);
+      await tapKey(tester, legKey(a, b));
+      expect(inDetails(why), findsNothing);
+
+      await tester.tap(find.byKey(const Key('legRouteRecalculate')));
+      await tester.pump();
+      await goOffline(tester);
+      expect(inDetails(why).hitTestable(), findsOneWidget);
+      // The route of before is still there, and still counts.
+      expect(inDetails('Calculated duration: 40 min'), findsOneWidget);
+
+      await background(tester, on: true);
+      for (final state in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      expect(routing.calls, hasLength(2));
+      routing.answer(11);
+      await settle(tester);
+      expect(inDetails(why), findsNothing);
+      expect(inDetails('Calculated duration: 11 min'), findsOneWidget);
+      expect((await storedLegs()).single.route?.editedByUser, isFalse);
+    });
+
+    testWidgets('or with a busy service, say which of the two', (tester) async {
+      final [a, b] = await createDay([_uffizi, _duomo]);
+      await openDay(tester);
+      routing.fail(const ServiceFailure(ServiceFailureKind.busy));
+      await settle(tester);
+      const busy =
+          'Routes not calculated: the service is busy. Try again shortly.';
+      expect(find.text(busy), findsOneWidget);
+
+      await tapKey(tester, legKey(a, b));
+      expect(inDetails(busy).hitTestable(), findsOneWidget);
+      expect(find.text(why), findsNothing);
+    });
+
+    testWidgets('show an error of its own first', (tester) async {
+      final [a, b, _] = await createDay([_uffizi, _duomo, _pitti]);
+      await openDay(tester);
+      routing.fail(const RouteFailure(RouteFailureKind.noRoute));
+      await settle(tester);
+      await goOffline(tester);
+
+      await tapKey(tester, legKey(a, b));
+      expect(inDetails('No route on foot between these stops'), findsOneWidget);
+      expect(inDetails(why), findsNothing);
+    });
+  });
+
   testWidgets('a route calculated long ago shows its date, and can be '
       'calculated again', (tester) async {
     final [a, b] = await createDay([_uffizi, _duomo]);
